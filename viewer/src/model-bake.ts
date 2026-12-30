@@ -18,7 +18,8 @@ export function bake(from: BufferGeometry, matrix: Matrix4, uv: boolean, colours
   g.setIndex(index);
   if (from.getAttribute('normal')) g.setAttribute('normal', take('normal', 3, 0));
   if (uv) g.setAttribute('uv', take('uv', 2, 0));
-  if (colours) g.setAttribute('color', take('color', 3, 1));
+  // (the fourth number is how much of a see-through surface is seen, or on a vehicle how much light reaches it: vehicle-look.ts)
+  if (colours) g.setAttribute('color', take('color', 4, 1));
   g.applyMatrix4(matrix);
   if (!from.getAttribute('normal')) g.computeVertexNormals();
   return g;

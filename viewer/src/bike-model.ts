@@ -16,7 +16,6 @@
  */
 import {
   BufferGeometry,
-  CircleGeometry,
   Group,
   Matrix4,
   Mesh,
@@ -35,11 +34,18 @@ import { takePlace } from './car.ts';
 import { TailLight } from './headlights.ts';
 import { Rider, type RiderLimbs } from './rider.ts';
 import type { BikeLook } from './settings.ts';
+import { groundShade, metalMaterial, paintMaterial, STAND } from './vehicle-look.ts';
 import type { VehiclePose } from './vehicle.ts';
+
+/** How much wider the dark spot on the ground is than under an upright bike: more as it leans. */
+const shadeWidth = (roll: number): number => 1 + 1.1 * Math.abs(Math.sin(roll));
 
 /** What a design builds into: the moving groups and the makers of materials and geometry (disposed with the model). */
 export interface BikeBuild {
   parts: Parts;
+  /** The paint, which the player can change (vehicle-paint.ts), and bare metal, dull at `roughness` 0.6. */
+  paint(color: number): Material;
+  metal(color: number, roughness?: number): Material;
   phong(color: number, shininess?: number, specular?: number): MeshPhongMaterial;
   lambert(color: number): MeshLambertMaterial;
   /** A material that ignores the light (lamps). */
@@ -118,7 +124,7 @@ export class BikeModel {
   private readonly front = new Group();
   private readonly rear = new Group();
   private readonly shadow: Mesh;
-  private readonly owned: (BufferGeometry | Material)[] = [];
+  private readonly owned: { dispose(): void }[] = [];
   // the rider
   private readonly person = new Rider();
   private readonly rider = this.person.root;
@@ -163,6 +169,8 @@ export class BikeModel {
     const parts = new Parts(this.owned);
     const { limbs, wind, hat } = d.build({
       parts,
+      paint: (color) => mat(paintMaterial({ color }, undefined, 0)),
+      metal: (color, roughness) => mat(metalMaterial({ color }, roughness)),
       phong: (color, shininess = 60, specular = 0x777777) => mat(new MeshPhongMaterial({ color, shininess, specular })),
       lambert: (color) => mat(new MeshLambertMaterial({ color })),
       glow: (color) => mat(new MeshBasicMaterial({ color })),
@@ -185,12 +193,8 @@ export class BikeModel {
     this.person.addLimbs(limbs, this.geo(new SphereGeometry(1, 10, 8)), d.toeDown);
 
     // the contact shadow, on the ground under the wheels
-    this.shadow = new Mesh(
-      this.geo(new CircleGeometry(1, 24).rotateX(-Math.PI / 2)),
-      mat(new MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.35, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8 })),
-    );
+    this.shadow = groundShade(0.5, BIKE.length, (part) => this.owned.push(part), 0.6);
     this.shadow.rotation.order = 'YXZ';
-    this.shadow.renderOrder = 1;
     this.root.add(this.shadow);
   }
 
@@ -233,7 +237,7 @@ export class BikeModel {
     const p = b.position;
     this.shadow.position.set(p.x, p.y + 0.04, p.z);
     this.shadow.rotation.set(b.groundPitch, b.yaw, 0);
-    this.shadow.scale.set(0.32 + 0.45 * Math.abs(Math.sin(b.roll)), 1, BIKE.length * 0.5);
+    this.shadow.scale.x = shadeWidth(b.roll);
     // the rider
     const k = dt > 0 ? Math.min(1, dt * 6) : 1;
     this.stand += ((b.grounded || b.crash ? 0 : 1) - this.stand) * k;
@@ -253,14 +257,14 @@ export class BikeModel {
     this.swingarm.rotation.x = 0;
     this.shadow.position.set(pose.x, pose.y + 0.04, pose.z);
     this.shadow.rotation.set(0, pose.yaw, 0);
-    this.shadow.scale.set(0.32 + 0.45 * Math.abs(Math.sin(pose.roll)), 1, BIKE.length * 0.5);
+    this.shadow.scale.x = shadeWidth(pose.roll);
     this.stand = 0;
     this.back = pose.pitch > 0.25 ? Math.min(1, (pose.pitch - 0.1) / 0.6) : 0;
     this.ride();
   }
 
   private setPose(pose: VehiclePose): void {
-    this.frame.position.set(pose.x, pose.y, pose.z);
+    this.frame.position.set(pose.x, pose.y + STAND, pose.z);
     this.frame.rotation.set(pose.pitch, pose.yaw, -pose.roll);
   }
 

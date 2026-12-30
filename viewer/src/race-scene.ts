@@ -39,6 +39,7 @@ import { BikeModel } from './bike-model.ts';
 import { KartModel } from './kart-model.ts';
 import type { BikeLook } from './settings.ts';
 import { CarModel } from './car.ts';
+import { STAND } from './vehicle-look.ts';
 import { Collider } from './collider.ts';
 import type { Leg, RoadLevel } from './gate-level.ts';
 import type { GhostPose } from './ghost.ts';
@@ -347,7 +348,7 @@ export class GhostCar {
     if (!p) return;
     if (vehicle === 'bike') return this.bike.showPose(p);
     if (vehicle === 'kart') return this.kart.showPose(p);
-    root.position.set(p.x, p.y, p.z);
+    root.position.set(p.x, p.y + STAND, p.z);
     root.rotation.set(p.pitch, p.yaw, -p.roll);
   }
 }

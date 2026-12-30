@@ -34,9 +34,9 @@ export function steeringHead(rake: number, length: number, axle: Vector3 = v3(0,
 /** Geometry gathered per material and group, merged into one mesh each. */
 export class Parts {
   private readonly lists = new Map<Group, Map<Material, BufferGeometry[]>>();
-  private readonly owned: (BufferGeometry | Material)[];
+  private readonly owned: { dispose(): void }[];
   private base: Matrix4 | undefined;
-  constructor(owned: (BufferGeometry | Material)[]) {
+  constructor(owned: { dispose(): void }[]) {
     this.owned = owned;
   }
 

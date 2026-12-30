@@ -6,14 +6,14 @@
  *
  * Its frame: origin on the ground under the middle between the axles, forward −z. Parts are merged per material.
  */
-import { BoxGeometry, CircleGeometry, CylinderGeometry, Group, LatheGeometry, Mesh, MeshBasicMaterial, MeshLambertMaterial, MeshPhongMaterial, SphereGeometry, TorusGeometry, Vector2, type BufferGeometry, type Material, type Vector3 } from 'three';
+import { BoxGeometry, CylinderGeometry, Group, LatheGeometry, Mesh, MeshBasicMaterial, MeshLambertMaterial, MeshPhongMaterial, SphereGeometry, TorusGeometry, Vector2, type BufferGeometry, type Material, type Vector3 } from 'three';
 import { buildRider } from './bike-naked.ts';
 import { at, Parts, skin, v3 } from './bike-parts.ts';
 import { curve, loft } from './car.ts';
 import { TailLight } from './headlights.ts';
 import { Rider } from './rider.ts';
-import { mirrorSky } from './sky-mirror.ts';
-import { MODEL_PAINT, PAINT } from './vehicle-paint.ts';
+import { groundShade, metalMaterial, paintMaterial, STAND } from './vehicle-look.ts';
+import { MODEL_PAINT } from './vehicle-paint.ts';
 import { KART, type DrawnVehicle, type Vehicle, type VehiclePose } from './vehicle.ts';
 
 const AXLE = KART.wheelbase / 2;
@@ -69,7 +69,7 @@ export class KartModel {
   private readonly hat: Group | undefined;
   private readonly wind: ((speed: number, time: number) => void) | undefined;
   private windTime = 0;
-  private readonly owned: (BufferGeometry | Material)[] = [];
+  private readonly owned: { dispose(): void }[] = [];
 
   constructor() {
     this.root.name = 'kart';
@@ -127,14 +127,13 @@ export class KartModel {
 
   private build(p: Parts): void {
     const K = this.root;
-    const paint = this.phong(MODEL_PAINT.kart, 70, 0x8a8a8a);
-    paint.name = PAINT;
-    mirrorSky(paint, 0.05, 0.75);
-    const steel = this.phong(0xb9bdc3, 90, 0xffffff);
+    // (its bodywork is low everywhere: the shade near the ground would darken all of it)
+    const paint = this.mat(paintMaterial({ color: MODEL_PAINT.kart }, 0.2, 0.3));
+    const steel = this.mat(metalMaterial({ color: 0xb9bdc3 }));
     const frame = this.phong(0x2b2e33, 60, 0x777777);
     const plastic = this.phong(0x17181b, 25, 0x3a3a3a);
     const engine = this.phong(0x7d828a, 50, 0x999999);
-    const rim = this.phong(0xc9ccd1, 90, 0xffffff);
+    const rim = this.mat(metalMaterial({ color: 0xc9ccd1 }, 0.35));
     const tyre = this.lambert(0x141414);
     const white = this.phong(0xeceef0, 60, 0x8a8a8a);
     const lamp = this.mat(new MeshBasicMaterial({ color: 0xfff6d8 }));
@@ -284,13 +283,9 @@ export class KartModel {
 
   /** The contact shadow. */
   private addShadow(): void {
-    const blob = new Mesh(
-      this.geo(new CircleGeometry(1, 24).rotateX(-Math.PI / 2).scale(KART.width * 0.56, 1, KART.length * 0.53)),
-      this.mat(new MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.35, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8 })),
-    );
-    blob.position.set(0, 0.035, -0.1);
-    blob.renderOrder = 1;
-    this.root.add(blob);
+    const shade = groundShade(KART.width, KART.length, (part) => this.owned.push(part), 0.72);
+    shade.position.z = -0.1;
+    this.root.add(shade);
   }
 
   /** The hands on the wheel, the feet on the pedals. */
@@ -306,7 +301,7 @@ export class KartModel {
 
   /** Moves the model to the vehicle's pose, `dt` s after the last time. */
   sync(v: DrawnVehicle & Pick<Vehicle, 'speed'>, dt = 0): void {
-    this.root.position.copy(v.position);
+    this.root.position.copy(v.position).y += STAND;
     this.root.rotation.set(v.pitch, v.yaw, -v.roll);
     for (const { pivot, spin } of this.fronts) {
       pivot.rotation.y = -v.steer;
@@ -322,7 +317,7 @@ export class KartModel {
 
   /** A ghost's pose: the wheels and the steering wheel straight. */
   showPose(p: VehiclePose): void {
-    this.root.position.set(p.x, p.y, p.z);
+    this.root.position.set(p.x, p.y + STAND, p.z);
     this.root.rotation.set(p.pitch, p.yaw, -p.roll);
   }
 

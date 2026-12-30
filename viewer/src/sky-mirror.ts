@@ -19,12 +19,16 @@ export const skyMirrorUniforms = () => ({
   vtMirrorLand: { value: new Vector3(...LIGHT_LOOKS.sunny.mirror.land) },
 });
 
-/** `vtSkyMirror(r, p)`: linear colour seen from `p` along the world direction `r`. Put it after `#include <common>`. */
+/** `vtSkyMirror(r, p)`: linear colour seen from `p` along the world direction `r`; `vtSkySoft(r)`: the same blurred, for what is not smooth. Put it after `#include <common>`. */
 export const SKY_MIRROR_GLSL = /* glsl */ `
 uniform vec3 vtMirrorLow;
 uniform vec3 vtMirrorHigh;
 uniform vec3 vtMirrorCloud;
 uniform vec3 vtMirrorLand;
+vec3 vtSkySoft(vec3 r) {
+  vec3 sky = mix(vtMirrorLow, vtMirrorHigh, smoothstep(0.1, 0.95, r.y));
+  return mix(vec3(0.11, 0.108, 0.1) * vtMirrorLand, sky, smoothstep(-0.3, 0.35, r.y));
+}
 vec3 vtSkyMirror(vec3 r, vec3 p) {
   vec3 sky = mix(vtMirrorLow, vtMirrorHigh, smoothstep(0.0, 0.7, r.y));
 #ifdef VT_CLOUDS
