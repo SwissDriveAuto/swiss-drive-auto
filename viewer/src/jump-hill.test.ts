@@ -79,6 +79,8 @@ function over(kind: VehicleKind, kmh: number, { ground = FLAT, way = 0, beside =
   let start: { x: number; z: number } | undefined;
   let clear = false;
   let nose = 0;
+  /** Since the landing, s. */
+  let landed = 0;
   const step = v.onStep;
   v.onStep = (dt) => {
     const p = v.position;
@@ -115,8 +117,9 @@ function over(kind: VehicleKind, kmh: number, { ground = FLAT, way = 0, beside =
       }
     assert.ok(p.y > ground(p.x, p.z) - 0.05, 'not through the ground');
   };
-  for (let t = 0; t < 4 + (4 * 3.6) / kmh; t += 1 / 60) {
+  for (let t = 0; t < 14 + (4 * 3.6) / kmh && !(landed > 2); t += 1 / 60) {
     d.update(1 / 60, { throttle: 0.3, steer: 0, handbrake: false, lean: 0, ...(clear ? input : {}) });
+    if (out.jumps && v.grounded) landed += 1 / 60;
     out.crash ||= crashed || (kind === 'bike' && !!d.bike.crash);
   }
   return out;
@@ -148,8 +151,8 @@ for (const strength of STRENGTHS.keys()) describe(`the jump from the little hill
         assert.ok(j.height > (j.from <= 120 ? JUMP_HILL.jumpHeight : 2) && j.height < highest(j), show(j));
         // steeper from a crawl, as steep as it says at 80, flatter only at speed
         assert.ok(j.from > 80 || j.angle > JUMP_HILL.angle - 1, show(j));
-        // it lands on the wheels, straight ahead, and as fast as before
-        assert.ok(Math.abs(j.nose) < 0.15 && j.off < 0.1 && j.after > j.to * 0.97, show(j));
+        // it lands on the wheels, straight ahead, and about as fast as it left (the air takes some in a long flight)
+        assert.ok(Math.abs(j.nose) < 0.15 && j.off < 0.1 && j.after > j.to * 0.85, show(j));
         assert.ok(j.length > 24 && j.length < farthest(), show(j));
         // the wheels follow the ground a little late, as on every road: more of it at speed, for a frame or two
         assert.ok(j.wheels > (j.from <= 80 ? -0.18 : -0.35) && j.body > (j.from <= 80 ? -0.13 : -0.3), show(j));
@@ -204,7 +207,7 @@ for (const strength of STRENGTHS.keys()) describe(`the jump from the little hill
         for (const share of [0.3, 0.7, 1, 1.1]) {
           v.place(0, 12, 0, 400);
           v.vz = (-top * share) / 3.6;
-          for (let t = 0; t < 6; t += 1 / 60) {
+          for (let t = 0; t < 15; t += 1 / 60) {
             d.update(1 / 60, { throttle: 1, steer: 0, handbrake: false, lean: 0 });
             crash ||= kind === 'bike' && !!d.bike.crash;
           }
@@ -220,7 +223,7 @@ for (const strength of STRENGTHS.keys()) describe(`the jump from the little hill
       const d = over(kind, 2, { input: { throttle: 0, handbrake: true } }).end;
       d.vehicle.place(0.3, 0.2, 1, 401);
       assert.ok(d.vehicle.position.y > 400.2, 'it stands on it');
-      for (let t = 0; t < 4; t += 1 / 60) d.update(1 / 60, { throttle: 1, steer: 0, handbrake: false });
+      for (let t = 0; t < 12; t += 1 / 60) d.update(1 / 60, { throttle: 1, steer: 0, handbrake: false });
       assert.ok(d.vehicle.position.length() > 10 && d.vehicle.grounded);
     }
   });

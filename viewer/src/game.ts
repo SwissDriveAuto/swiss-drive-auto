@@ -30,7 +30,7 @@ import { makeGameDataWait } from './game-data-wait.ts';
 import { gameDebug } from './game-debug.ts';
 import { makeGameDisplays } from './game-displays.ts';
 import { makeGameHills } from './game-hills.ts';
-import { tryStrengths } from './jump-hill-tryout.ts';
+import { strengthNote, tryStrengths } from './jump-hill-tryout.ts';
 import { makeGameFrame } from './game-frame.ts';
 import { makeGameHouse } from './game-house.ts';
 import { makeGameLastPlace } from './game-last-place.ts';
@@ -847,6 +847,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     scene,
     world,
     say: (s, text) => void (splitMaps.say(s, text) || hud.setNote(text)),
+    placed: (s) => void (splitMaps.say(s, strengthNote()) || hud.setNote(strengthNote())), // hill tryout
     padButton: (s) => (s.gamepad.active && !s.desktop.half ? padHintText(prefs.settings.bindings, 'jump-hill') : ''),
     measuring: () => bench.running,
   });

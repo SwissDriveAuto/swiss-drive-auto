@@ -18,6 +18,8 @@ export interface GameHillsHost {
   world: CompositeWorld;
   /** Says something to one person. */
   say(seat: Seat, text: string): void;
+  /** Hill tryout: a hill appeared for this person (goes before the merge). */
+  placed?(seat: Seat): void;
   /** The button of the hill on this person's gamepad, '' for a keyboard. */
   padButton(seat: Seat): string;
   /** The frame rate is measured: every run has the same picture. */
@@ -31,7 +33,7 @@ const FEELER = 0.9;
 /** The decks of bridges up to this high over a hill leave no room for a jump, m. */
 const HEADROOM = 18;
 
-export function makeGameHills({ game, scene, world, say, padButton, measuring }: GameHillsHost) {
+export function makeGameHills({ game, scene, world, say, placed, padButton, measuring }: GameHillsHost) {
   const walls = world.subset((name) => name === 'house' || name.startsWith('buildings/'));
   const meshes = new HillMeshes(scene);
   const [low, high] = [new Vector3(), new Vector3()];
@@ -112,6 +114,7 @@ export function makeGameHills({ game, scene, world, say, padButton, measuring }:
         { x, y, z, yaw: v.yaw, vx: v.vx, vz: v.vz, underground: v.level === 'tunnel' || map.underground(x, y, z) },
         game.seats.filter((s) => s !== seat && s.driving?.placed).map((s) => s.driving!.vehicle.position),
       );
+      if (did === 'placed') placed?.(seat); // hill tryout
       if (did !== 'placed' && did !== 'removed') say(seat, t(`game.hill.${did}`));
     },
 
