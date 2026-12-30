@@ -20,6 +20,8 @@ export interface GameHillsHost {
   world: CompositeWorld;
   /** Says something to one person. */
   say(seat: Seat, text: string): void;
+  /** The same, for a few seconds only (its own setting). */
+  sayShort(seat: Seat, text: string): void;
   /** The strength in the settings (index in `HILL_STRENGTHS`), and how it is saved there. */
   strength(): number;
   saveStrength(strength: number): void;
@@ -40,7 +42,7 @@ const FEELER = 0.9;
 /** The decks of bridges up to this high over a hill leave no room for a jump, m. */
 const HEADROOM = 18;
 
-export function makeGameHills({ game, scene, world, say, strength, saveStrength, strengthPinned, pictureOpen, padButton, measuring }: GameHillsHost) {
+export function makeGameHills({ game, scene, world, say, sayShort, strength, saveStrength, strengthPinned, pictureOpen, padButton, measuring }: GameHillsHost) {
   const walls = world.subset((name) => name === 'house' || name.startsWith('buildings/'));
   const meshes = new HillMeshes(scene);
   const [low, high] = [new Vector3(), new Vector3()];
@@ -102,7 +104,7 @@ export function makeGameHills({ game, scene, world, say, strength, saveStrength,
   /** What the other players of the split screen chose with their key; until then they have the strength in the settings, as the first one. */
   const own = new WeakMap<Seat, number>();
   const strengthOf = (seat: Seat): number => own.get(seat) ?? strength();
-  const saysStrength = (seat: Seat) => say(seat, t('game.hill.strength', { number: strengthOf(seat) + 1, name: optionChoices('hillStrength')![strengthOf(seat)]! }));
+  const saysStrength = (seat: Seat) => sayShort(seat, t('game.hill.strength', { number: strengthOf(seat) + 1, name: optionChoices('hillStrength')![strengthOf(seat)]! }));
   const useStrengths = () => {
     for (const seat of game.seats) hills.strengthen(seat, HILL_STRENGTHS[strengthOf(seat)]!);
   };

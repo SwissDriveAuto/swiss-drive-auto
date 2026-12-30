@@ -166,6 +166,8 @@ export const settings: Messages<typeof en> = {
   'settings.option.notes.choice.all': 'Tut las notas',
   'settings.option.notes.choice.noKeyHints': 'Nagins cussegls da tastas',
   'settings.option.notes.choice.none': 'Naginas',
+  'settings.option.shortNotes.label': 'Notas curtas (sisum a dretga)',
+  'settings.option.shortNotes.note': 'per exempel la forza dal muttet; ellas cumparan sisum a dretga e svaneschan suenter in pèr secundas, era sche las autras notas èn deactivadas',
   'settings.option.showCoords.label': 'Coordinatas: latitud e longitud, coordinatas da la charta ost e nord, autezza sur mar',
   'settings.option.showAddress.label': 'Lingia da posiziun: adressa, via, autostrada e sortida, u localitad',
   'settings.option.showAddress.note': 'pachets dal mund cun il nivel da las adressas',

@@ -166,6 +166,8 @@ export const settings: Messages<typeof en> = {
   'settings.option.notes.choice.all': 'Tüm notlar',
   'settings.option.notes.choice.noKeyHints': 'Tuş ipuçları olmadan',
   'settings.option.notes.choice.none': 'Kapalı',
+  'settings.option.shortNotes.label': 'Kısa notlar (sağ üstte)',
+  'settings.option.shortNotes.note': 'örneğin tümseğin gücü; sağ üstte görünür ve birkaç saniye sonra kaybolur, diğer notlar kapalıyken de',
   'settings.option.showCoords.label': 'Koordinatlar: enlem ve boylam, harita koordinatları doğu ve kuzey, deniz seviyesinden yükseklik',
   'settings.option.showAddress.label': 'Konum satırı: adres, sokak, otoyol ve çıkış ya da yerleşim yeri',
   'settings.option.showAddress.note': 'adres katmanı olan dünya paketleri',

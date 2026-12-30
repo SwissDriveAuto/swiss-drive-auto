@@ -170,6 +170,8 @@ export const settings: Messages<typeof en> = {
   'settings.option.notes.choice.all': 'Sve napomene',
   'settings.option.notes.choice.noKeyHints': 'Bez saveta za tastere',
   'settings.option.notes.choice.none': 'Bez',
+  'settings.option.shortNotes.label': 'Kratke napomene (gore desno)',
+  'settings.option.shortNotes.note': 'na primer jačina brežuljka; pojavljuju se gore desno i nestaju posle nekoliko sekundi, i kad su ostale napomene isključene',
   'settings.option.showCoords.label': 'Koordinate: geografska širina i dužina, koordinate mape istok i sever, nadmorska visina',
   'settings.option.showAddress.label': 'Linija lokacije: adresa, ulica, autoput i izlaz ili mesto',
   'settings.option.showAddress.note': 'paketi sveta sa slojem adresa',

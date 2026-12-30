@@ -164,6 +164,8 @@ export const settings = {
   'settings.option.notes.choice.all': 'All notes',
   'settings.option.notes.choice.noKeyHints': 'No key hints',
   'settings.option.notes.choice.none': 'None',
+  'settings.option.shortNotes.label': 'Short notes (top right)',
+  'settings.option.shortNotes.note': 'for example the strength of the hill; they appear at the top right and disappear after a few seconds, also when the other notes are off',
   'settings.option.showCoords.label': 'Coordinates: latitude and longitude, map coordinates east and north, height above sea level',
   'settings.option.showAddress.label': 'Location line: address, street, motorway and exit, or locality',
   'settings.option.showAddress.note': 'world packages with the address layer',

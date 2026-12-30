@@ -171,6 +171,8 @@ export const settings: Messages<typeof en> = {
   'settings.option.notes.choice.all': 'Все подсказки',
   'settings.option.notes.choice.noKeyHints': 'Без подсказок по клавишам',
   'settings.option.notes.choice.none': 'Нет',
+  'settings.option.shortNotes.label': 'Короткие подсказки (вверху справа)',
+  'settings.option.shortNotes.note': 'например, сила горки; они появляются вверху справа и исчезают через несколько секунд, даже если остальные подсказки выключены',
   'settings.option.showCoords.label': 'Координаты: широта и долгота, координаты карты восток и север, высота над уровнем моря',
   'settings.option.showAddress.label': 'Строка местоположения: адрес, улица, автомагистраль и съезд или населённый пункт',
   'settings.option.showAddress.note': 'пакеты мира со слоем адресов',

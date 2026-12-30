@@ -846,6 +846,8 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     scene,
     world,
     say: (s, text) => void (splitMaps.say(s, text) || hud.setNote(text)),
+    // (on a split screen every note goes by itself)
+    sayShort: (s, text) => void (hud.shortOff || splitMaps.say(s, text, true) || hud.setShortNote(text)),
     strength: () => prefs.options().hillStrength,
     saveStrength: (hillStrength) => void applySettings({ ...prefs.settings, options: { ...prefs.settings.options, hillStrength } }),
     strengthPinned: () => prefs.url.hillStrength !== undefined,

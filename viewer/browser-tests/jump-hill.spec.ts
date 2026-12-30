@@ -147,3 +147,27 @@ test('the strength of the hill: a list in the settings names the key in use, and
   await game.open({ x: 420, y: 20 });
   await expect(await row()).toContainText('K / D-pad ←');
 });
+
+test('the strength is a short note: it goes by itself, the note before comes back, and it has its own setting', async ({ game }) => {
+  await game.open({ x: 420, y: 20 });
+  await game.drive();
+  const note = game.page.locator('#message');
+  const before = (await note.textContent())!;
+  await game.press('KeyI');
+  await game.note(/Hill 1: Weak/);
+  await expect(note).toHaveText(before, { timeout: 7000 });
+  const row = async () => (await game.settings(text('settings.tab.world'))).locator('tr', { has: game.page.locator('#opt-shortNotes') });
+  await expect(await row()).toContainText('disappear after a few seconds');
+  await game.page.locator('#opt-notes').selectOption('2');
+  await game.page.keyboard.press('Escape');
+  await expect(note).toBeHidden();
+  await game.press('KeyI');
+  await game.note(/Hill 2: Medium/);
+  await expect(note).toBeHidden({ timeout: 7000 });
+  await row();
+  await game.page.locator('#opt-shortNotes').uncheck();
+  await game.page.keyboard.press('Escape');
+  await game.press('KeyI');
+  await game.until('the strength is another one', (vt) => vt.settings.options.hillStrength === 2);
+  await expect(note).toBeHidden();
+});

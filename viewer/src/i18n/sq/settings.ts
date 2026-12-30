@@ -166,6 +166,8 @@ export const settings: Messages<typeof en> = {
   'settings.option.notes.choice.all': 'Të gjitha shënimet',
   'settings.option.notes.choice.noKeyHints': 'Pa këshilla për tastet',
   'settings.option.notes.choice.none': 'Asnjë',
+  'settings.option.shortNotes.label': 'Shënime të shkurtra (lart djathtas)',
+  'settings.option.shortNotes.note': 'për shembull fuqia e kodrinës; shfaqen lart djathtas dhe zhduken pas disa sekondash, edhe kur shënimet e tjera janë të fikura',
   'settings.option.showCoords.label': 'Koordinatat: gjerësia dhe gjatësia gjeografike, koordinatat e hartës lindje dhe veri, lartësia mbi nivelin e detit',
   'settings.option.showAddress.label': 'Rreshti i vendndodhjes: adresa, rruga, autostrada dhe dalja, ose lokaliteti',
   'settings.option.showAddress.note': 'paketat e botës me shtresën e adresave',

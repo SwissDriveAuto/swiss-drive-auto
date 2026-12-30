@@ -30,6 +30,9 @@ export function versionLines(text: string | undefined): string[] {
   return [chars.length > VERSION_CHARS ? `${chars.slice(0, VERSION_CHARS - 1).join('')}…` : chars.join('')];
 }
 
+/** So long a short note stands, ms. */
+export const SHORT_NOTE_MS = 4000;
+
 export class Hud {
   /** The frame-rate box's rows and, in the second one, the position (its text and the icon that copies it). */
   private readonly speed = statsRow('speed');
@@ -54,6 +57,9 @@ export class Hud {
   private note = '';
   private noteMs = 0;
   private noteTimer: ReturnType<typeof setTimeout> | undefined;
+  /** A short note, over `note` for as long as it stands. */
+  private short = '';
+  private shortTimer: ReturnType<typeof setTimeout> | undefined;
   /** The text the copy icons after the coordinates copy (the position with a link, game.ts). */
   copyText?: () => string;
 
@@ -144,10 +150,29 @@ export class Hud {
   setNote(text: string, always = false): void {
     if (this.notesOff && text && !always) return;
     this.note = text;
+    // (a new note is news; one that only goes leaves a short one alone)
+    if (text) this.short = '';
+    this.showNote();
+    this.timeNote();
+  }
+
+  /** No short notes (their own setting: they also come with the other notes off). */
+  shortOff = false;
+
+  /** A note that goes by itself after a few seconds, counted from the last one. The note that stood there comes back. '' takes it away. */
+  setShortNote(text: string): void {
+    if (this.shortOff && text) return;
+    clearTimeout(this.shortTimer);
+    if (text) this.shortTimer = setTimeout(() => this.setShortNote(''), SHORT_NOTE_MS);
+    this.short = text;
+    this.showNote();
+  }
+
+  private showNote(): void {
+    const text = this.short || this.note;
     writePadText(this.message, text);
     this.message.hidden = text === '';
     this.redraw();
-    this.timeNote();
   }
 
   /** From now on a note goes after `ms`, also the one on the screen; 0: later ones stay until the next one. */
@@ -179,10 +204,11 @@ export class Hud {
     c.fillStyle = '#ffffff';
     c.font = '26px monospace';
     this.lines.forEach((l, i) => c.fillText(l, 14, 34 + i * 32));
-    if (this.note) {
+    const note = this.short || this.note;
+    if (note) {
       c.fillStyle = '#ffe680';
       c.font = '19px monospace';
-      wrap(this.note, 52).slice(0, 4).forEach((l, i) => c.fillText(l, 14, 34 + this.lines.length * 32 + i * 24));
+      wrap(note, 52).slice(0, 4).forEach((l, i) => c.fillText(l, 14, 34 + this.lines.length * 32 + i * 24));
     }
     this.texture.needsUpdate = true;
   }

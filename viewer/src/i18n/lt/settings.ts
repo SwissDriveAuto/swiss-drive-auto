@@ -171,6 +171,8 @@ export const settings: Messages<typeof en> = {
   'settings.option.notes.choice.all': 'Visos pastabos',
   'settings.option.notes.choice.noKeyHints': 'Be klavišų patarimų',
   'settings.option.notes.choice.none': 'Jokių',
+  'settings.option.shortNotes.label': 'Trumpos pastabos (viršuje dešinėje)',
+  'settings.option.shortNotes.note': 'pavyzdžiui, kalvelės stiprumas; jos pasirodo viršuje dešinėje ir po kelių sekundžių dingsta, net kai kitos pastabos išjungtos',
   'settings.option.showCoords.label': 'Koordinatės: platuma ir ilguma, žemėlapio koordinatės rytai ir šiaurė, aukštis virš jūros lygio',
   'settings.option.showAddress.label': 'Vietos eilutė: adresas, gatvė, greitkelis ir išvažiavimas arba vietovė',
   'settings.option.showAddress.note': 'pasaulio paketai su adresų sluoksniu',

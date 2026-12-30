@@ -170,6 +170,8 @@ export const settings: Messages<typeof en> = {
   'settings.option.notes.choice.all': 'Toate notele',
   'settings.option.notes.choice.noKeyHints': 'Fără indicii de taste',
   'settings.option.notes.choice.none': 'Niciuna',
+  'settings.option.shortNotes.label': 'Note scurte (dreapta sus)',
+  'settings.option.shortNotes.note': 'de exemplu puterea movilei; apar în dreapta sus și dispar după câteva secunde, chiar dacă celelalte note sunt oprite',
   'settings.option.showCoords.label': 'Coordonate: latitudine și longitudine, coordonatele hărții est și nord, altitudine',
   'settings.option.showAddress.label': 'Linia de locație: adresă, stradă, autostradă și ieșire, sau localitate',
   'settings.option.showAddress.note': 'pachete de lume cu stratul de adrese',

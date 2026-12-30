@@ -166,6 +166,8 @@ export const settings: Messages<typeof en> = {
   'settings.option.notes.choice.all': 'Todas as notas',
   'settings.option.notes.choice.noKeyHints': 'Sem dicas de teclas',
   'settings.option.notes.choice.none': 'Nenhuma',
+  'settings.option.shortNotes.label': 'Notas curtas (no topo, à direita)',
+  'settings.option.shortNotes.note': 'por exemplo, a força do montículo; aparecem no topo à direita e desaparecem após alguns segundos, mesmo com as outras notas desligadas',
   'settings.option.showCoords.label': 'Coordenadas: latitude e longitude, coordenadas do mapa este e norte, altitude acima do nível do mar',
   'settings.option.showAddress.label': 'Linha de localização: morada, rua, autoestrada e saída, ou localidade',
   'settings.option.showAddress.note': 'pacotes do mundo com a camada de moradas',

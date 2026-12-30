@@ -166,6 +166,8 @@ export const settings: Messages<typeof en> = {
   'settings.option.notes.choice.all': 'Alle Hinweise',
   'settings.option.notes.choice.noKeyHints': 'Keine Tastentipps',
   'settings.option.notes.choice.none': 'Keine',
+  'settings.option.shortNotes.label': 'Kurze Hinweise (oben rechts)',
+  'settings.option.shortNotes.note': 'zum Beispiel die Stärke des Hügels; sie erscheinen oben rechts und verschwinden nach ein paar Sekunden, auch wenn die anderen Hinweise aus sind',
   'settings.option.showCoords.label': 'Koordinaten: Breite und Länge, Kartenkoordinaten Ost und Nord, Höhe über Meer',
   'settings.option.showAddress.label': 'Standortzeile: Adresse, Strasse, Autobahn und Ausfahrt oder Ortschaft',
   'settings.option.showAddress.note': 'Weltpakete mit der Adressebene',

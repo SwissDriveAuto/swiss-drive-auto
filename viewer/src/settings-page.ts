@@ -138,6 +138,7 @@ const OPTION_META: Record<keyof Options, { percent?: boolean; unit?: 'km/h' | 'm
   showStats: { note: true },
   helpLevel: { note: true, choices: ['none', 'driving', 'full'] },
   notes: { note: true, choices: ['all', 'noKeyHints', 'none'] },
+  shortNotes: { note: true },
   showCoords: {},
   showAddress: { note: true },
   minimap: { note: true },
@@ -209,7 +210,7 @@ const RACE_START_OPTIONS: (keyof Options)[] = ['raceStarts', 'raceStartsRange'];
 const RACE_OPTIONS: (keyof Options)[] = ['realisticRaces', 'ghostCar', 'showRaceStarts', ...RACE_START_OPTIONS];
 const SOUND_OPTIONS: (keyof Options)[] = ['sound', 'soundVolume', 'carSound', 'bikeSound', 'kartSound'];
 const GRAPHICS_OPTIONS: (keyof Options)[] = ['quality', 'resolution', 'trees', 'treeDetail', 'grassDetail', 'sky', 'farBuildings', 'shadows', 'antialias', 'parkedCars'];
-const VIEW_OPTIONS: (keyof Options)[] = ['groundLook', 'buildingLook', 'xmasEdition', 'snowing', 'night', 'treeSeason', 'helpLevel', 'notes', 'showStats', 'showCoords', 'showAddress', 'minimap', 'compass', 'trainSpeed'];
+const VIEW_OPTIONS: (keyof Options)[] = ['groundLook', 'buildingLook', 'xmasEdition', 'snowing', 'night', 'treeSeason', 'helpLevel', 'notes', 'shortNotes', 'showStats', 'showCoords', 'showAddress', 'minimap', 'compass', 'trainSpeed'];
 const MOVING_OPTIONS: (keyof Options)[] = ['flySpeed', 'treeCollisions', 'guardrails', 'roadHumps', 'trains'];
 /** On the "Removed objects" page, above the list. */
 const REMOVED_OPTIONS: (keyof Options)[] = ['showRemoved'];
