@@ -108,7 +108,7 @@ export const SOURCES: readonly (readonly [files: string, ...needs: (Area | TestF
   // the map
   ['map-screen.ts map-menu.ts map-tiles.ts map-overview.ts navigation.ts place-label.ts places.ts route.ts border-line.ts', 'map', 'panels.spec.ts', 'phone.spec.ts', 'touch.spec.ts', 'races.spec.ts', 'race-edit.spec.ts', 'race-drive.spec.ts', 'objects.spec.ts', 'house-place.spec.ts', 'road-styles.spec.ts', 'zebra-crossings.spec.ts'],
   ['minimap.ts', 'map.spec.ts', 'boxes.spec.ts', 'look.spec.ts', 'race-drive.spec.ts', 'races.spec.ts', 'objects.spec.ts'],
-  ['teleport*.ts finished-view.ts jump-wait.ts', 'jump.spec.ts', 'map.spec.ts', 'landmarks.spec.ts', 'last-place.spec.ts', 'start.spec.ts', 'race-drive.spec.ts', 'races.spec.ts', 'house-place.spec.ts', 'objects.spec.ts'],
+  ['teleport*.ts arrive-beside.ts finished-view.ts jump-wait.ts', 'jump.spec.ts', 'map.spec.ts', 'landmarks.spec.ts', 'last-place.spec.ts', 'start.spec.ts', 'race-drive.spec.ts', 'races.spec.ts', 'house-place.spec.ts', 'objects.spec.ts'],
   ['game-map.ts', 'map', 'panels.spec.ts', 'phone.spec.ts', 'touch.spec.ts', 'start.spec.ts', 'races.spec.ts', 'race-edit.spec.ts', 'race-drive.spec.ts', 'objects.spec.ts', 'house-place.spec.ts', 'road-styles.spec.ts', 'zebra-crossings.spec.ts'],
   ['game-teleport.ts', 'jump.spec.ts', 'map.spec.ts', 'landmarks.spec.ts', 'last-place.spec.ts', 'start.spec.ts', 'race-drive.spec.ts', 'races.spec.ts', 'house-place.spec.ts', 'objects.spec.ts'],
   ['game-data-wait.ts', 'jump.spec.ts', 'map.spec.ts', 'drive.spec.ts', 'race-drive.spec.ts', 'objects.spec.ts'],

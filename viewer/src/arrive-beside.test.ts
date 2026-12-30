@@ -78,6 +78,11 @@ describe('arriving beside one object', () => {
     assert.ok(p.y! >= 402);
   });
 
+  it('inside a building: from the air outside of it, looking to where it is', () => {
+    const p = besideObject(0, 0, bench, town([{ x: [-20, 20], z: [-20, 20], top: 415 }]))!;
+    assert.ok(p.mode === 'fly' && (p.y! >= 417 || Math.hypot(p.x, p.z) > 20) && p.y! < 440 && misses(p) < 1e-6 && p.pitch! < 0);
+  });
+
   it('knows no place where the ground is not loaded', () => {
     assert.equal(besideObject(0, 0, bench, town([], { ground: () => undefined })), undefined);
   });

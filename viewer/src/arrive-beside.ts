@@ -43,6 +43,8 @@ const DIRECTIONS = 24;
 const FARTHER = [1, 1.4, 2];
 /** How steep the view down from the air is, degrees: the flattest that is free. */
 const STEEP = [25, 45, 65, 80];
+/** So many times the distance on the ground one is away in the air: the nearest that is free. */
+const HIGHER = [1.3, 3, 8];
 
 const rad = (degrees: number): number => (degrees * Math.PI) / 180;
 
@@ -106,18 +108,20 @@ export function besideObject(x: number, z: number, o: SeenObject, q: BesideQueri
     if (best) return best.place;
   }
   const middle = foot + o.height / 2;
-  for (const steep of STEEP) {
-    let best: { seen: number; place: Placement } | undefined;
-    for (const turn of [...turns].sort((a, b) => aside(a) - aside(b))) {
-      const reach = distance * 1.3;
-      const at = facing(x, z, o.heading, reach * Math.cos(rad(steep)), turn);
-      const eye = middle + reach * Math.sin(rad(steep));
-      const top = q.top(at.x, at.z);
-      if (top === undefined || eye - EYES < top + CLEAR) continue;
-      const seen = share(x, z, foot, o, [at.x, eye, at.z], q.sees);
-      if (seen >= ENOUGH && (!best || seen > best.seen)) best = { seen, place: { mode: 'fly', ...at, y: eye - EYES, pitch: -rad(steep), how: 'over' } };
-    }
-    if (best) return best.place;
-  }
+  // (an object that is hidden from everywhere, for example in a building: over what hides it)
+  for (const enough of [ENOUGH, 0])
+    for (const reach of HIGHER.map((k) => distance * k))
+      for (const steep of STEEP) {
+        let best: { seen: number; place: Placement } | undefined;
+        for (const turn of [...turns].sort((a, b) => aside(a) - aside(b))) {
+          const at = facing(x, z, o.heading, reach * Math.cos(rad(steep)), turn);
+          const eye = middle + reach * Math.sin(rad(steep));
+          const top = q.top(at.x, at.z);
+          if (top === undefined || eye - EYES < top + CLEAR) continue;
+          const seen = share(x, z, foot, o, [at.x, eye, at.z], q.sees);
+          if (seen >= enough && (!best || seen > best.seen)) best = { seen, place: { mode: 'fly', ...at, y: eye - EYES, pitch: -rad(steep), how: 'over' } };
+        }
+        if (best) return best.place;
+      }
   return undefined;
 }

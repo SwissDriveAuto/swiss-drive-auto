@@ -133,4 +133,7 @@ test('beside an object nobody is put into water, a building or a tree, nor under
   });
   const at: [string, number, number, boolean][] = [['free', 30, 30, true], ['a road on the ground', 0, 30, true], ['a building', 45, 45, false], ['a tree', 20.5, 20, false], ['a bridge', 30, 0, false], ['water', -60, 30, false], ['not loaded', 95, 30, false]];
   for (const [what, x, z, free] of at) assert.equal(beside.stand(x, z), free, what);
+  assert.equal(beside.sees([10, GROUND + 4, 20], [30, GROUND + 4, 20]), false, 'through the crown of the tree');
+  assert.equal(beside.sees([10, GROUND + 4, 26], [30, GROUND + 4, 26]), true, 'past it');
+  assert.equal(beside.sees([10, GROUND + 1.6, 20], [30, GROUND + 0.5, 20]), true, 'under it');
 });
