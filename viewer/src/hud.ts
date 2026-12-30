@@ -188,7 +188,7 @@ export class Hud {
 
   /** Whether `note` is the one on the screen. */
   shows(note: string): boolean {
-    return this.note === note;
+    return (this.short || this.note) === note;
   }
 
   /** Shows `text` in the place of `note`, unless another note has taken it already. */

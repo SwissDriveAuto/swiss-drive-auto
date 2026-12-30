@@ -15,7 +15,7 @@ The engine's public API is what `viewer/src/engine.ts` exports (the package's `.
 - The new setting "Speed while you ride a train" (page "World", on by default) hides the speed of the train, also on the split screen. A vehicle always shows its speed.
 - **A little hill to jump from.** In a vehicle, G (right on the D-pad; G and K on the halves of the keyboard) puts a glowing hill in front of the player, and takes away one that they have in view. It gives a slow vehicle speed, so nobody needs a run-up. The player chooses its strength, from 1 to 5 (at the start 5, the strongest): I (left on the D-pad; T and I on the halves of the keyboard) goes to the next one, and the settings have a list (option `hillStrength`). Not in a race, and the hills are not saved.
 - **Short notes.** The strength of the hill stands at the top right for about 4 seconds, and the note before comes back. They have their own setting (option `shortNotes`, page "World" as the other notes, on by default), so they also show when the other notes are off.
-- `Options` has the new field `trainSpeed`. A host that builds a whole `Options` object itself spreads `DEFAULT_OPTIONS`, or adds `trainSpeed: true`.
+- `Options` has the new fields `trainSpeed`, `hillStrength` and `shortNotes`. A host that builds a whole `Options` object itself spreads `DEFAULT_OPTIONS`, or adds `trainSpeed: true, hillStrength: 4, shortNotes: true`.
 - **A teleport with the car to a bridge over a building arrives on the bridge**, with the car. Before, it ended in the air above the building, and the car stayed behind. A building that is higher than the road, for example over a passage, is still seen from above.
 
 ## 0.4.0 — 2026-12-29

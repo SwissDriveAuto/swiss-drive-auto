@@ -319,6 +319,7 @@ export class Driving {
    * bridge or the tunnel's deck that is there now. Where none is near that height any more (a newer map), as `placeClear`.
    */
   placeBack(x: number, y: number, z: number, yaw: number): void {
+    this.hillRide.reset();
     this.vehicle.place(x, z, yaw, y + 0.3, this.world.roads.levelAt(x, z, y, this.world.terrainHeightAt(x, z)));
     this.camReady = false;
     if (Math.abs(this.vehicle.position.y - y) > GROUND_MOVED) this.placeAt(x, z, yaw, y);
