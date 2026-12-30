@@ -41,6 +41,8 @@ export const JUMP_HILL = {
   /** The key takes a hill away that is at most this far, and at most this many degrees beside the middle of the view. */
   removeWithin: 80,
   removeAngle: 35,
+  /** The hill of the other player only when one looks straight at it: side by side, each can still put their own. */
+  removeAngleOther: 4,
 } as const;
 
 /** A hill in the world: its middle, and the height of the ground there. */

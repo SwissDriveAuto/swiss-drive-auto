@@ -134,15 +134,16 @@ export class JumpHills {
     this.map = map;
   }
 
-  /** The nearest hill that somebody has in front of them and sees. */
-  seen(view: View): JumpHill | undefined {
+  /** The nearest hill that `who` has in front of them and sees; that of another player only straight ahead. */
+  seen(who: object, view: View): JumpHill | undefined {
     const [fx, fz] = [-Math.sin(view.yaw), -Math.cos(view.yaw)];
     let best: { hill: JumpHill; d: number } | undefined;
     for (const hill of this.list) {
       const [dx, dz] = [hill.x - view.x, hill.z - view.z];
       const d = Math.hypot(dx, dz);
       if (d > JUMP_HILL.removeWithin || (best && d >= best.d)) continue;
-      if (dx * fx + dz * fz < d * Math.cos((JUMP_HILL.removeAngle * Math.PI) / 180)) continue;
+      const angle = this.owners.get(hill) === who ? JUMP_HILL.removeAngle : JUMP_HILL.removeAngleOther;
+      if (dx * fx + dz * fz < d * Math.cos((angle * Math.PI) / 180)) continue;
       if (!this.map.hidden(view, { x: hill.x, y: hill.y + JUMP_HILL.height + 0.2, z: hill.z }, true)) best = { hill, d };
     }
     return best?.hill;
@@ -150,7 +151,7 @@ export class JumpHills {
 
   /** The key: takes away the hill that `owner` has in view, else puts theirs in front of them. Returns what it did, or why it could not. */
   press(owner: object, view: View, rider: Rider, vehicles: readonly { x: number; z: number }[]): 'removed' | 'placed' | NoRoom {
-    const seen = this.seen(view);
+    const seen = this.seen(owner, view);
     if (seen) {
       this.remove(seen);
       return 'removed';

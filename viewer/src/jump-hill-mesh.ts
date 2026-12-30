@@ -1,27 +1,30 @@
 /**
- * How the little hill looks: a dome in the yellow of the buttons that glow (map.css `.glow`), with rings that show its shape,
+ * How the little hill looks: a dome in the yellow of the buttons that glow (map.css `.glow`), light on one side so that it looks round,
  * a glow on the ground around it and one in the air over it, which breathe together like the buttons do. Unlit, so it is the same by day, at
  * night and at every quality; three small draws for each hill, no light of the scene.
  */
-import { AdditiveBlending, BufferAttribute, BufferGeometry, Color, DataTexture, Group, LinearFilter, Mesh, MeshBasicMaterial, Sprite, SpriteMaterial, type Scene } from 'three';
+import { BufferAttribute, BufferGeometry, Color, DataTexture, Group, LinearFilter, Mesh, MeshBasicMaterial, Sprite, SpriteMaterial, type Scene } from 'three';
 import { domeRise, JUMP_HILL, type JumpHill } from './jump-hill.ts';
 
 export const HILL_LOOK = {
-  /** The yellow of the glowing buttons, #ffd21a, and what it goes to at the foot of the hill. */
+  /** The yellow of the glowing buttons, #ffd21a, its side in the shade and its side in the light. */
   colour: 0xffd21a,
-  foot: 0xd98a00,
+  shade: 0xb87000,
+  shine: 0xfff7cf,
   /** The glow around it: how far over the ground beyond the edge, and how strong at the edge. */
   halo: 2.6,
   haloStrength: 0.7,
   /** The glow in the air: its size and how strong. */
   airWidth: 13,
-  airHeight: 7,
-  airStrength: 0.42,
+  airHeight: 8,
+  airStrength: 0.75,
   /** How long one breath is, s, as the buttons, and how much weaker the glow is at its end. */
   breath: 2.8,
   least: 0.45,
 } as const;
 
+/** Where the light on the dome comes from: the north-west, as on maps, rad. */
+const LIGHT_FROM = (-3 * Math.PI) / 4;
 const AROUND = 40;
 const RINGS = [0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1] as const;
 const HALO = [0, 0.15, 0.35, 0.6, 1] as const;
@@ -54,16 +57,16 @@ function rings(radii: readonly number[], colourAt: (ring: number, angle: number)
 function domeGeometry(): BufferGeometry {
   const { radius } = JUMP_HILL;
   const top = new Color(HILL_LOOK.colour);
-  const foot = new Color(HILL_LOOK.foot);
+  const foot = new Color(HILL_LOOK.shade);
+  const shine = new Color(HILL_LOOK.shine);
   const c = new Color();
   return rings(RINGS.map((r) => r * radius), (i, a) => {
-    const s = i / (RINGS.length - 1);
-    // brighter on one side, as if the sun stood there: a dome of one colour looks like a flat disc
-    const side = 0.5 + 0.5 * Math.cos(a - 0.8);
-    const slope = Math.sin(Math.PI * s);
-    c.copy(foot).lerp(top, Math.max(0, Math.min(1, 1 - 0.75 * s * s - 0.5 * slope * (1 - side))));
-    // two lines around it
-    if (i === 3 || i === 7) c.lerp(new Color(0xfff6c8), 0.8);
+    const slope = Math.sin((Math.PI * i) / (RINGS.length - 1));
+    // light from one side, much stronger than on a real slope like this: a dome of one colour looks like a flat disc
+    const light = slope * Math.cos(a - LIGHT_FROM);
+    c.copy(top);
+    if (light < 0) c.lerp(foot, Math.min(1, -1.1 * light));
+    else c.lerp(shine, 0.75 * light);
     return [c.r, c.g, c.b, 1];
   });
 }
@@ -168,7 +171,7 @@ export class HillMeshes {
     return {
       dome: new MeshBasicMaterial(near),
       halo: new MeshBasicMaterial({ ...near, transparent: true, depthWrite: false }),
-      air: new SpriteMaterial({ map: spotTexture(), color: HILL_LOOK.colour, transparent: true, depthWrite: false, fog: false, blending: AdditiveBlending }),
+      air: new SpriteMaterial({ map: spotTexture(), color: HILL_LOOK.colour, transparent: true, depthWrite: false, fog: false }),
     };
   }
 }

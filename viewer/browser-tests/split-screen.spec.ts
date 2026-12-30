@@ -819,12 +819,24 @@ test('each of two people puts a hill in front of their own vehicle, and either c
   await game.open({ x: 420, y: 15 });
   await game.drive();
   await splitKeys(game);
+  // side by side
+  await game.vt((vt) => {
+    const [one, two] = vt.seats.map((s: Vt) => s.driving.vehicle);
+    two.place(one.position.x + Math.cos(one.yaw) * 3, one.position.z - Math.sin(one.yaw) * 3, one.yaw, one.position.y);
+  });
+  await game.page.waitForTimeout(1500);
   await game.press('KeyG', 'KeyK');
   await game.until('each has one', (vt) => vt.hills.length === 2);
   const near = await game.vt((vt) => vt.seats.map((s: Vt) => vt.hills.map((h: Vt) => Math.hypot(h.x - s.driving.vehicle.position.x, h.z - s.driving.vehicle.position.z)).filter((d: number) => d < 55).length));
   expect(near).toEqual([2, 2]);
   await game.press('KeyK');
   await game.until('one went', (vt) => vt.hills.length === 1);
+  // straight behind the hill of the first one
+  await game.vt((vt) => {
+    const [h, v] = [vt.hills[0], vt.seats[1].driving.vehicle];
+    v.place(h.x + Math.sin(v.yaw) * 15, h.z + Math.cos(v.yaw) * 15, v.yaw, h.y);
+  });
+  await game.page.waitForTimeout(1500);
   await game.press('KeyK');
   await game.until('also that of the other one', (vt) => vt.hills.length === 0);
   await game.press('KeyG');

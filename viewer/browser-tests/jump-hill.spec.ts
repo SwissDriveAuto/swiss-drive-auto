@@ -55,6 +55,8 @@ test('a hill: the gamepad has a button for it; none in a tunnel, in front of a h
   await game.open({ x: 420, y: 20 });
   await game.drive();
   await plug(game, 0);
+  // (the first button only wakes the gamepad)
+  await tap(game, 0, BUTTON.left);
   await tap(game, 0, BUTTON.right);
   await game.until('a hill', (vt) => vt.hills.length === 1);
   await tap(game, 0, BUTTON.right);
@@ -79,8 +81,11 @@ test('a hill: the gamepad has a button for it; none in a tunnel, in front of a h
   await game.open({ x: -150, y: 600 });
   await game.press('KeyV');
   await game.until('drives in the tunnel', (vt) => vt.driving?.active);
-  await game.vt((vt) => vt.placeCar(-100, -600, -Math.PI / 2));
-  await game.until('is on the deck', (vt) => vt.driving.grounded);
+  await game.vt((vt) => {
+    const d = vt.seats[0].driving;
+    d.placeAt(-100, -600, -Math.PI / 2, d.world.roads.tubeAt(-100, -600, 0, 1.5, true).deck, 'tunnel');
+  });
+  await game.until('stands in the tunnel', (vt) => vt.seats[0].driving.vehicle.level === 'tunnel' && vt.driving.grounded);
   await game.press('KeyG');
   await game.note(text('game.hill.tunnel'));
   expect(await hills(game)).toEqual([]);

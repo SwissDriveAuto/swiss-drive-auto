@@ -92,8 +92,8 @@ describe('the key takes a hill away', () => {
     house = true;
     assert.equal(h.press(ANNA, view(), rider(), []), 'placed');
     house = false;
-    assert.equal(h.seen(view({ z: JUMP_HILL.removeWithin })), undefined);
-    assert.ok(h.seen(view()));
+    assert.equal(h.seen(ANNA, view({ z: JUMP_HILL.removeWithin })), undefined);
+    assert.ok(h.seen(ANNA, view()));
   });
 
   it('also the hill of the other one, and each has one of their own', () => {
@@ -103,6 +103,11 @@ describe('the key takes a hill away', () => {
     assert.equal(h.list.length, 2);
     assert.equal(h.press(BEN, view(), rider(), []), 'removed');
     assert.deepEqual(h.list.map((x) => x.x), [200]);
+    // side by side both have one
+    const both = new JumpHills(map());
+    both.press(ANNA, view(), rider(), []);
+    assert.equal(both.press(BEN, view({ x: 3 }), rider(0, { x: 3 }), []), 'placed');
+    assert.equal(both.list.length, 2);
   });
 });
 
