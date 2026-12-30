@@ -80,7 +80,7 @@ import { clearanceAt, decodeGround, groundShare, hardGroundOf, type GroundTile }
 import type { PlacesFile } from '../../tools/map/world/nav-format.ts';
 import type { BuildingTileExtras, WorldManifest, WorldTerrainTile } from '../../tools/map/world/types.ts';
 import { TILE_FLAG_GROUND, TILE_FLAG_NO_IMAGERY, TILE_FLAG_ROADS_FITTED, WORLD_FORMAT } from '../../tools/map/world/types.ts';
-import { decodeTerrain, terrainIndices, terrainPatchErrors, terrainPositions, terrainUvs, thinTerrainIndices, type PatchErrors } from '../../tools/map/world/terrain-format.ts';
+import { decodeTerrain, terrainIndices, terrainPositions, terrainUvs, thinPosts, thinTerrainIndices, type ThinPosts } from '../../tools/map/world/terrain-format.ts';
 import { BOX_STRIDE, boxCentre, buildingBoxes, buildingHull, buildingPlan, FAR_BOX_TRIANGLES, farBoxCentres, insideBuilding, insideConvex, nearestFarBox, rayBox, rayBuilding, type TileBuilding } from './building-plans.ts';
 import { GROUND_ATTRIBUTES, groundFacades, TOPS_ATTRIBUTE } from './facade-ground.ts';
 import { DepthFirst } from './depth-first.ts';
@@ -417,8 +417,8 @@ interface Item {
   heights?: HeightField;
   /** Terrain: the posts on the islands of roundabouts. */
   islands?: Map<Ring, IslandPosts>;
-  /** Terrain of a version 2 package: its mesh, how flat its patches are, and what it is drawn with now (`thinLevel`, and whether roads lie on it). */
-  thin?: { mesh: Mesh; errors: PatchErrors[]; level: number; roads: boolean };
+  /** Terrain of a version 2 package: its mesh, which posts it can do without (made when first asked for), and what it is drawn with now (`thinLevel`, and whether roads lie on it). */
+  thin?: { mesh: Mesh; posts?: ThinPosts; level: number; roads: boolean };
   /** Walls: the meshes that this version knows. */
   barriers?: { extras: WallExtras; mesh: Mesh }[];
   /** Buildings: count shown. */
@@ -574,13 +574,15 @@ const gunzip = async (buf: ArrayBuffer): Promise<Uint8Array> => new Uint8Array(a
 const sharedTerrain = new Map<number, { uv: BufferAttribute; index: BufferAttribute }>();
 /** Flat patches of the ground are drawn with fewer triangles where that is off by less than this on the screen, px. */
 const THIN_PX = 0.3;
-/** The smallest error worth it, m; the errors allowed are this times a power of two. */
+/** The errors allowed are this times a power of two, m; close by it is half of it, whatever that is on the screen. */
 const THIN_FROM = 0.02;
 /** Under roads, which lie on the ground, it rises by no more than this, m. */
 const THIN_ROAD = 0.02;
-/** What a terrain tile's fewest triangles that look the same are for an error of `allowed` m on the screen: the power of two, -1 for all triangles. */
+/** A tile that was just loaded has all its triangles. */
+const THIN_NEW = -2;
+/** Which error a terrain tile is drawn with where `allowed` m do not show: the power of two of `THIN_FROM`, from -1 (as near as can be) on. */
 export const thinLevel = (allowed: number, now: number): number => {
-  const level = (e: number) => (e < THIN_FROM ? -1 : Math.min(8, Math.floor(Math.log2(e / THIN_FROM))));
+  const level = (e: number) => Math.max(-1, Math.min(8, Math.floor(Math.log2(e / THIN_FROM))));
   const l = level(allowed);
   // coarser only once well beyond the step, so a camera at its edge does not go back and forth
   return l > now ? Math.max(now, level(allowed / 1.25)) : l;
@@ -1178,6 +1180,7 @@ export class WorldStreamer implements Scenery {
 
   /** Plants the cells again whose trees stand where `blocked` is true (a tunnel that has come since: the same trees whatever was loaded first), or all over `box`. */
   private clearGrowth(places: readonly { box: Box2; blocked?: (x: number, z: number) => boolean }[]): void {
+    if (it.thin) Object.assign(it.thin, { posts: undefined, level: THIN_NEW });
     for (const { box, blocked } of places) {
       this.trees.replant(box, blocked);
       this.cards.replant(box, blocked);
@@ -2687,7 +2690,7 @@ export class WorldStreamer implements Scenery {
           mesh.name = 'terrain';
           // after the buildings and trees that hide much of it
           mesh.renderOrder = 10;
-          it.thin = { mesh, errors: terrainPatchErrors(t.heights, t.n), level: -1, roads: false };
+          it.thin = { mesh, level: THIN_NEW, roads: false };
           it.object = new Group().add(mesh);
           this.prepare(it);
           it.state = 'parsed';
@@ -3008,11 +3011,10 @@ export class WorldStreamer implements Scenery {
   }
 
   /**
-   * Draws the ground with the fewest triangles that look the same: flat
-   * patches as simple fans where that is off by less than `THIN_PX` at the
-   * tile's nearest point, in every view. Under roads it never rises above them. One tile a
-   * frame, those that need more triangles first. The heights things stand
-   * on stay exact.
+   * Draws the ground with the fewest triangles that look the same: off by
+   * less than `THIN_PX` at the tile's nearest point, in every view (or by a
+   * centimetre). Under roads it never rises above them. One tile a frame, those that need more
+   * triangles first. The heights things stand on stay exact.
    */
   private thinTerrain(shown: readonly TileNode[]): void {
     const roads: Box3Like[] = [];
@@ -3020,7 +3022,7 @@ export class WorldStreamer implements Scenery {
     let next: { it: Item; level: number; roads: boolean } | undefined;
     for (const t of shown) {
       const it = this.items.get(`terrain:${t.id}`);
-      if (!it?.thin?.errors.length) continue;
+      if (!it?.thin || !it.heights) continue;
       const b = it.box;
       let allowed = Infinity;
       for (let i = 0; i < this.views.length; i++) {
@@ -3029,7 +3031,7 @@ export class WorldStreamer implements Scenery {
       }
       const level = thinLevel(allowed, it.thin.level);
       const under = roads.some((r) => r.maxX > b.minX && r.minX < b.maxX && r.maxZ > b.minZ && r.minZ < b.maxZ);
-      if (level === it.thin.level && (under === it.thin.roads || level < 0)) continue;
+      if (level === it.thin.level && (under === it.thin.roads || THIN_FROM * 2 ** level <= THIN_ROAD)) continue;
       if (!next || level - it.thin.level < next.level - next.it.thin!.level) next = { it, level, roads: under };
     }
     if (!next) return;
@@ -3038,8 +3040,9 @@ export class WorldStreamer implements Scenery {
     thin.roads = next.roads;
     const shared = terrainBuffers(this.manifest.posts);
     const allowed = THIN_FROM * 2 ** next.level;
-    const index = next.level < 0 ? undefined : thinTerrainIndices(this.manifest.posts, thin.errors, next.roads ? Math.min(allowed, THIN_ROAD) : allowed, allowed);
-    const use = index && index.length < 0.9 * shared.index.count ? new BufferAttribute(index, 1) : shared.index;
+    thin.posts ??= thinPosts(next.it.heights!.heights, this.manifest.posts);
+    const index = thinTerrainIndices(this.manifest.posts, thin.posts, next.roads ? Math.min(allowed, THIN_ROAD) : allowed, allowed);
+    const use = index.length < 0.9 * shared.index.count ? new BufferAttribute(index, 1) : shared.index;
     const g = thin.mesh.geometry;
     if (g.index === use) return;
     // another size of buffer: the geometry's GPU state is made anew
