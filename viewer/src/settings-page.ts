@@ -28,6 +28,7 @@ import {
   MODES,
   padModesOf,
   padName,
+  padText,
   parsePad,
   refuseKey,
   resetBindings,

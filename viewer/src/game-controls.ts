@@ -75,7 +75,7 @@ export interface GameControlsHost {
   splitFly: Pick<SplitFly, 'action'>;
   splitVehicles: Pick<SplitVehicles, 'action' | 'busy'>;
   splitRace: Pick<ReturnType<typeof makeSplitRace>, 'action' | 'result'>;
-  hills: Pick<GameHills, 'press'>;
+  hills: Pick<GameHills, 'press' | 'nextStrength'>;
   /** The key of an action for a note: the sign on a touch screen, else the key. */
   keys(id: ActionId): string;
   askConfirm(question: string, onYes: () => void): void;
