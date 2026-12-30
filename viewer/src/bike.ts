@@ -196,6 +196,7 @@ export class Bike implements DriveVehicle {
   onStep: ((dt: number) => void) | undefined;
   boost: { target: number; rate: number; left: number } | undefined;
   topSpeedScale = 1;
+  snug = false;
   raceRules = false;
   private readonly takeOff = new TakeOff();
   /** The ground's pitch under the wheels (smoothed), rad. */
@@ -515,7 +516,7 @@ export class Bike implements DriveVehicle {
         this.kick = Math.max(this.vy, this.kick - BIKE.kickDecay * dt, 0);
         p.y = g.height;
         this.takeOff.follow(this.vy, Math.hypot(this.vx, this.vz), dt);
-        this.groundPitch += (g.pitch - this.groundPitch) * Math.min(1, dt * 20);
+        this.groundPitch += (g.pitch - this.groundPitch) * Math.min(1, dt * (this.snug ? 100 : 20));
         this.pitch = this.groundPitch + this.wheelie;
         if (!this.raceRules) this.groundTilt += (this.tiltNow() - this.groundTilt) * Math.min(1, dt * 20);
         return;

@@ -16,6 +16,7 @@ import { t } from './locale.ts';
 import { MapInput, type MapPress } from './map-input.ts';
 import { MapData, MapPainter } from './map-tiles.ts';
 import type { Navigation } from './navigation.ts';
+import { writePadText } from './pad-picture.ts';
 import { peopleOf, personColour } from './people.ts';
 import { FLY_BUTTON } from './input-source.ts';
 import { SplitJump, type SplitJumpHost } from './split-jump.ts';
@@ -234,7 +235,7 @@ export function makeSplitMaps(host: SplitMapsHost) {
     if (!half) return false;
     // (the numbers of a race are there)
     if (!text || (hud.notesOff && !always) || game.races?.racing) return true;
-    half.note.textContent = text;
+    writePadText(half.note, text);
     half.note.hidden = false;
     half.noteUntil = performance.now() + NOTE_MS;
     return true;

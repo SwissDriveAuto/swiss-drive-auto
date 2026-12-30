@@ -40,9 +40,14 @@ test('a hill: it stands ahead, throws the vehicle up from a crawl, and the same 
   await game.vt((vt) => vt.placeCar(vt.hills[0].x - 6, vt.hills[0].z, -Math.PI / 2));
   await game.hold('KeyW', 'the car is behind the hill', (vt) => vt.driving.x > vt.hills[0].x + 14 && vt.driving.grounded);
   const [jump] = await flights(game);
-  expect(jump!.height).toBeGreaterThan(1);
-  expect(jump!.height).toBeLessThan(2);
-  expect(jump!.length).toBeGreaterThan(8);
+  expect(jump!.height).toBeGreaterThan(4);
+  expect(jump!.height).toBeLessThan(8);
+  expect(jump!.length).toBeGreaterThan(30);
+  await game.note(/\+\d\d km\/h/);
+
+  // (hill tryout: the three strengths)
+  await game.press('Digit3');
+  await game.note(/Hill 3/);
 
   // it is behind now: the next one takes its place
   await game.press('KeyG');
@@ -57,6 +62,14 @@ test('a hill: the gamepad has a button for it; none in a tunnel, in front of a h
   await plug(game, 0);
   // (the first button only wakes the gamepad)
   await tap(game, 0, BUTTON.left);
+  // the picture of the D-pad stands in the line of keys, and in the hint of who gets in
+  await expect(game.page.locator('#drive-keys .pad-only .dpad-name')).toHaveText(/→/);
+  await expect(game.page.locator('#drive-keys .pad-only .dpad-name svg')).toBeVisible();
+  await tap(game, 0, BUTTON.y);
+  await game.until('out', (vt) => !vt.driving?.active);
+  await tap(game, 0, BUTTON.y);
+  await game.until('in again', (vt) => vt.driving?.active);
+  await expect(game.page.locator('#message .dpad-name svg .arm')).toBeVisible();
   await tap(game, 0, BUTTON.right);
   await game.until('a hill', (vt) => vt.hills.length === 1);
   await tap(game, 0, BUTTON.right);

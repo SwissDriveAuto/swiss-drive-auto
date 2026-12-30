@@ -3,7 +3,7 @@
  * shape and what it does with a vehicle. Where it goes and when it goes away is in jump-hills.ts, how it looks in jump-hill-mesh.ts.
  *
  * A round dome on the ground, whatever that does under it. A vehicle that comes up it forwards gets speed (`boost`, along its
- * own heading; much from a crawl, nothing at speed), and near the top it is thrown up. How high does not come from the dome
+ * own heading; most from a crawl, less at speed), and near the top it is thrown up. How high does not come from the dome
  * and the physics, where each metre per second and each wheelbase would jump differently, but from the numbers below: so the jump is
  * the same from every side, and bounded at every speed. Backwards or sideways the dome is only a bump.
  *
@@ -13,20 +13,25 @@ import type { DriveVehicle } from './vehicle.ts';
 
 /** ALL numbers of the hill. Lengths in m, speeds in km/h, times in s. After a change: `node --test viewer/src/jump-hill.test.ts` prints the table of the jumps. */
 export const JUMP_HILL = {
-  /** Half of its width: 3 is a hill of 6 × 6 m. Under 2.5 a car hardly fits on it. */
-  radius: 3,
-  /** How high the middle is. With the radius it gives the steepest place: 0.5 m on 3 m are 15°. */
-  height: 0.5,
+  /** Half of its width: 3.2 is a hill of 6.4 × 6.4 m. Under 2.5 a car hardly fits on it. */
+  radius: 3.2,
+  /** How high the middle is. With the radius it gives the steepest place (`steepest`): 1 m on 3.2 m are 26°. */
+  height: 1,
 
   /** The speed that a vehicle gets which arrives almost at a standstill. */
-  boost: 32,
-  /** From this speed on there is no boost; from the standstill to here it gets steadily smaller. Keep it well over `boost`, or a slow vehicle would leave faster than a quick one. */
-  boostUntil: 90,
+  boost: 65,
+  /** What it gets from the speed `boostUntil` on; from the standstill to there it goes steadily from `boost` to this. (`boost` − `boostAtSpeed` stays under `boostUntil`, or a slow vehicle would leave faster than a quick one.) */
+  boostAtSpeed: 25,
+  boostUntil: 80,
+  /** The boost goes over the top speed of the vehicle by at most this much, ×. A vehicle that lands faster than `AIR.landing` (vehicle.ts) crashes: keep it under that. */
+  overTop: 1.15,
 
-  /** How high a jump goes, over the ground where it began. */
-  jumpHeight: 1.4,
-  /** No jump is longer than about this: a faster vehicle is thrown up less. */
-  longest: 38,
+  /** How steeply a vehicle leaves the hill, degrees, over the ground around it: the jump of who comes quickly. */
+  angle: 22,
+  /** No jump is lower than this, over the place on the hill where it began (over the ground it is about 0.6 m more): who comes slowly leaves more steeply than `angle`. */
+  jumpHeight: 5,
+  /** No jump is longer than about this (and the hill's own height adds a little): a very fast vehicle leaves less steeply. */
+  longest: 105,
 
   /** The jump begins this far before the middle: the front wheels of a car are then on the top, and its underbody never touches the hill. */
   liftOff: 1.3,
@@ -45,6 +50,9 @@ export const JUMP_HILL = {
   removeAngleOther: 4,
 } as const;
 
+/** The steepest place of the hill, degrees. */
+export const steepest = (): number => (Math.atan((Math.PI * JUMP_HILL.height) / (2 * JUMP_HILL.radius)) * 180) / Math.PI;
+
 /** A hill in the world: its middle, and the height of the ground there. */
 export interface JumpHill {
   readonly x: number;
@@ -55,10 +63,12 @@ export interface JumpHill {
 
 /** Another ground so far over or under that of the hill has no hill (the road on a bridge, the one below it), m. */
 const LEVEL = 2.5;
-/** The boost begins when the middle of the vehicle is this far from the edge: its front wheels are on the hill, m. */
-const NOSE = 0.6;
+/** The boost begins when the middle of the vehicle is this far from the edge: its front wheels come onto the hill, m. */
+const NOSE = 1.3;
+/** Who leaves faster than this leaves much less steeply than the hill is: tilted as the hill, the rear wheels would go through its top, m/s. */
+const SNUG_UNTIL = 160 / 3.6;
 /** Further out than this the vehicle has left the hill, m. */
-const LEFT = 1.5;
+const LEFT = 1.9;
 
 /** How high the hill is over the ground, `r` m from its middle: it begins and ends level, so no wheel meets an edge. */
 export function domeRise(r: number): number {
@@ -71,14 +81,14 @@ export const hillRise = (hill: JumpHill, x: number, z: number, ground: number): 
 
 /** What the hill makes of an arriving speed, m/s; `share`: 0…1, less beside its middle. */
 export function boostedSpeed(speed: number, share = 1): number {
-  const { boost, boostUntil } = JUMP_HILL;
-  return speed + Math.max(0, 1 - (speed * 3.6) / boostUntil) * (boost / 3.6) * share;
+  const { boost, boostAtSpeed, boostUntil } = JUMP_HILL;
+  return speed + ((boostAtSpeed + Math.max(0, 1 - (speed * 3.6) / boostUntil) * (boost - boostAtSpeed)) / 3.6) * share;
 }
 
 /** How fast a vehicle goes up from the hill, m/s, over ground that falls with `gravity`. */
 export function jumpSpeed(speed: number, gravity: number, share = 1): number {
-  const { jumpHeight, longest } = JUMP_HILL;
-  return Math.min(Math.sqrt(2 * gravity * jumpHeight), (gravity * longest) / (2 * Math.max(1, speed))) * share;
+  const { angle, jumpHeight, longest } = JUMP_HILL;
+  return Math.min(Math.max(Math.sqrt(2 * gravity * jumpHeight), speed * Math.tan((angle * Math.PI) / 180)), (gravity * longest) / (2 * Math.max(1, speed))) * share;
 }
 
 /** One vehicle on the hills, step by step. */
@@ -104,7 +114,12 @@ export class HillRide {
   }
 
   /** After a step of the vehicle; `slope`: how much the ground without hills rises per metre along (dx, dz). `boosted`: it got speed. */
-  step(v: DriveVehicle, hills: readonly JumpHill[], slope: (x: number, z: number, dx: number, dz: number) => number, boosted?: () => void): void {
+  step(v: DriveVehicle, hills: readonly JumpHill[], slope: (x: number, z: number, dx: number, dz: number) => number, boosted?: (from: number, to: number) => void): void {
+    this.ride(v, hills, slope, boosted);
+    v.snug = !!this.on && !this.jumped && this.target < SNUG_UNTIL;
+  }
+
+  private ride(v: DriveVehicle, hills: readonly JumpHill[], slope: (x: number, z: number, dx: number, dz: number) => number, boosted?: (from: number, to: number) => void): void {
     const { radius, liftOff, fullWidth } = JUMP_HILL;
     const p = v.position;
     const far = (h: JumpHill) => Math.hypot(p.x - h.x, p.z - h.z);
@@ -132,11 +147,10 @@ export class HillRide {
       this.on = hill;
       const beside = Math.abs((hill.x - p.x) * dz - (hill.z - p.z) * dx);
       this.share = Math.max(0, Math.min(1, (radius - beside) / (radius - fullWidth)));
-      // (never over its own top speed: it would crash at the landing)
-      this.target = before > 0 ? Math.min(boostedSpeed(speed, this.share), Math.max(speed, v.topSpeed)) : speed;
+      this.target = before > 0 ? Math.min(boostedSpeed(speed, this.share), Math.max(speed, v.topSpeed * JUMP_HILL.overTop)) : speed;
       if (this.target > speed + 0.5) {
         v.startBoost(this.target, (2 * Math.max(0.5, before - liftOff)) / (speed + this.target));
-        boosted?.();
+        boosted?.(speed, this.target);
       }
     }
     // near the top, or where the dome alone threw it up before

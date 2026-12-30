@@ -158,6 +158,8 @@ export interface DriveVehicle {
   /** Over or in a tunnel: which of the two it is on (kept until it leaves the tunnel's outline). */
   level: Level | undefined;
   startBoost(target: number, seconds: number): void;
+  /** On a hill to jump from the body tilts with the ground at once: springs would put its nose into the steep side. */
+  snug: boolean;
   /** Throws the vehicle up with this speed, m/s, for the gravity that it flies with (a hill to jump from: jump-hill.ts). */
   jump(up: (gravity: number) => number): void;
   update(dt: number, input: VehicleInput): number;
@@ -278,6 +280,7 @@ export class Vehicle implements DriveVehicle {
 
   /** Scales every surface's top speed (1: the built-in car, about 120 km/h on paved roads). Air drag shrinks with it, so the car reaches the higher speed. */
   topSpeedScale = 1;
+  snug = false;
 
   get topSpeed(): number {
     return this.specs.surfaces.paved.topSpeed * this.topSpeedScale;
@@ -446,7 +449,7 @@ export class Vehicle implements DriveVehicle {
         this.vy = groundFollow(g.height - p.y, dt, this.speed, this.vy);
         p.y = g.height;
         this.takeOff.follow(this.vy, Math.hypot(this.vx, this.vz), dt);
-        this.settle(dt, g, 15);
+        this.settle(dt, g, this.snug ? 100 : 15);
         return;
       }
     } else {

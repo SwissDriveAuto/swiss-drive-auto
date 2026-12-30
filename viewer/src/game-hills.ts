@@ -18,6 +18,8 @@ export interface GameHillsHost {
   world: CompositeWorld;
   /** Says something to one person. */
   say(seat: Seat, text: string): void;
+  /** The button of the hill on this person's gamepad, '' for a keyboard. */
+  padButton(seat: Seat): string;
   /** The frame rate is measured: every run has the same picture. */
   measuring(): boolean;
 }
@@ -27,13 +29,14 @@ const AGAIN = 2;
 /** What is solid around a hill is felt for with circles of this radius, m, this far apart. */
 const FEELER = 0.9;
 /** The decks of bridges up to this high over a hill leave no room for a jump, m. */
-const HEADROOM = 12;
+const HEADROOM = 18;
 
-export function makeGameHills({ game, scene, world, say, measuring }: GameHillsHost) {
+export function makeGameHills({ game, scene, world, say, padButton, measuring }: GameHillsHost) {
   const walls = world.subset((name) => name === 'house' || name.startsWith('buildings/'));
   const meshes = new HillMeshes(scene);
   const [low, high] = [new Vector3(), new Vector3()];
   let laidAt = -Infinity;
+  let people = 1;
 
   /** Somebody's vehicles: they know the roads and what is solid. */
   const anyDriving = (): Driving | undefined => game.seats.find((s) => s.driving)?.driving;
@@ -114,6 +117,15 @@ export function makeGameHills({ game, scene, world, say, measuring }: GameHillsH
 
     /** Per frame; `now`: the time of the world, s. */
     update(now: number): void {
+      // the split screen begins: its players got no hint when they got in, and only the keys stand in its dialog in full
+      if (people !== game.seats.length) {
+        people = game.seats.length;
+        if (people > 1)
+          for (const seat of game.seats) {
+            const keys = padButton(seat);
+            if (keys) say(seat, t('game.drive.hint.hill', { keys }));
+          }
+      }
       if (hills.list.length && (game.races?.racing || game.races?.raceRules || measuring())) hills.clear();
       const again = !!hills.list.length && Math.abs(now - laidAt) > AGAIN;
       if (again) {

@@ -6,6 +6,7 @@
 import { CanvasTexture, Mesh, MeshBasicMaterial, PlaneGeometry, SRGBColorSpace, type Object3D } from 'three';
 import { copyIconButton, type Coordinates } from './location.ts';
 import { t } from './locale.ts';
+import { writePadText } from './pad-picture.ts';
 
 /** What the frame-rate box shows, group by group: the box wraps between groups only, never inside one (style.css). */
 export interface StatsRows {
@@ -143,7 +144,7 @@ export class Hud {
   setNote(text: string, always = false): void {
     if (this.notesOff && text && !always) return;
     this.note = text;
-    this.message.textContent = text;
+    writePadText(this.message, text);
     this.message.hidden = text === '';
     this.redraw();
     this.timeNote();

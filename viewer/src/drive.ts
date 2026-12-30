@@ -103,8 +103,8 @@ export class Driving {
   extraWalls: ((x: number, y: number, z: number, radius: number) => { x: number; z: number } | undefined) | undefined;
   /** The little hills that players put on the ground to jump from (jump-hills.ts), and this vehicle on them. */
   hills: readonly JumpHill[] = [];
-  /** Called when a hill gave the vehicle speed. */
-  onHill: (() => void) | undefined;
+  /** Called when a hill gave the vehicle speed: from and to, m/s. */
+  onHill: ((from: number, to: number) => void) | undefined;
   private readonly hillRide = new HillRide();
   private readonly cam = new Vector3();
   /** Where the chase camera wanted to be in the frame before, and the point it looked at. */
@@ -138,6 +138,7 @@ export class Driving {
       v.onStep = (dt) => {
         this.onStep?.(dt);
         if (this.hills.length && !v.raceRules) this.hillRide.step(v, this.hills, (x, z, dx, dz) => this.slopeAt(x, z, dx, dz), this.onHill);
+        else v.snug = false;
       };
     }
     // after a crash the bike stands up where it fell (back on a road if that is inside a building)

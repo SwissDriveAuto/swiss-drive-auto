@@ -136,7 +136,11 @@ export function makeGameVehicles(host: GameVehiclesHost) {
         gamepad.rumble(1, 0.8, 450);
       };
     d.hills = host.hills.list;
-    d.onHill = () => gamepad.rumble(0.3, 0.8, 250);
+    // as on the ramp of a race
+    d.onHill = (from, to) => {
+      gamepad.rumble(0.3, 0.8, 250);
+      note(t('races.run.boost', { boost: `+${Math.round((to - from) * 3.6)} km/h`, speed: Math.round(to * 3.6) }));
+    };
     game.races?.attach(d);
     return d;
   }
