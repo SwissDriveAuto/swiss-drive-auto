@@ -151,6 +151,8 @@ export const settings: Messages<typeof en> = {
   'settings.option.xmasEdition.note': 'u izgledu igre sneg prekriva predeo; snimci iz vazduha ostaju bez snega, a vožnja se ne menja',
   'settings.option.snowing.label': 'Snežne padavine',
   'settings.option.snowing.note': 'sivo nebo i sneg koji pada umesto sunca; vožnja se ne menja',
+  'settings.option.evening.label': 'Večernje sunce',
+  'settings.option.evening.note': 'sunce je nisko, sa toplom svetlošću i dugim senkama; bez dejstva noću ili dok pada sneg',
   'settings.option.night.label': 'Noć',
   'settings.option.night.note': 'mesec i zvezde umesto sunca, sa upaljenim farovima; vožnja se ne menja',
   'settings.option.treeSeason.label': 'Godišnje doba drveća',

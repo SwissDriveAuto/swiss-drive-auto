@@ -18,6 +18,7 @@ import type { PadOptions } from './gamepad.ts';
 import { DEFAULT_QUALITY, deviceQuality, nextQuality, QUALITIES, type Quality } from './graphics.ts';
 import type { Hud } from './hud.ts';
 import { MOUSE_SENSITIVITY } from './input.ts';
+import { lookOf } from './light-looks.ts';
 import type { Graphics } from './lighting.ts';
 import { t, type EngineKey } from './locale.ts';
 import { obstacleRules, type ObstacleMode } from './obstacles.ts';
@@ -248,7 +249,7 @@ export function makeGameSettings(host: GameSettingsHost) {
     graphics.setShadows(o.shadows);
     graphics.setSky(o.sky);
     graphics.setSnow(o.xmasEdition ? 1 : 0);
-    graphics.setLook(o.snowing ? 'snowing' : 'sunny', o.night);
+    graphics.setLook(...lookOf(o));
   }
 
   function useResolution(o: Options): void {

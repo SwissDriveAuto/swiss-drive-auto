@@ -147,6 +147,8 @@ export const settings: Messages<typeof en> = {
   'settings.option.xmasEdition.note': 'oyun görünümünde araziyi kar kaplar; hava fotoğrafı karsız kalır ve sürüş değişmez',
   'settings.option.snowing.label': 'Kar yağışı',
   'settings.option.snowing.note': 'güneş yerine gri gökyüzü ve yağan kar; sürüş değişmez',
+  'settings.option.evening.label': 'Akşam güneşi',
+  'settings.option.evening.note': 'güneş alçakta, sıcak ışık ve uzun gölgelerle; gece veya kar yağarken etkisi yoktur',
   'settings.option.night.label': 'Gece',
   'settings.option.night.note': 'güneş yerine ay ve yıldızlar, farlar açık; sürüş değişmez',
   'settings.option.treeSeason.label': 'Ağaçların mevsimi',

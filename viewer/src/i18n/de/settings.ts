@@ -147,6 +147,8 @@ export const settings: Messages<typeof en> = {
   'settings.option.xmasEdition.note': 'in der Spielansicht liegt Schnee auf dem Land; die Luftbilder bleiben ohne Schnee, und das Fahren ändert sich nicht',
   'settings.option.snowing.label': 'Schneefall',
   'settings.option.snowing.note': 'grauer Himmel und fallender Schnee statt Sonne; das Fahren ändert sich nicht',
+  'settings.option.evening.label': 'Abendsonne',
+  'settings.option.evening.note': 'die Sonne steht tief, mit warmem Licht und langen Schatten; bei Nacht und Schneefall ohne Wirkung',
   'settings.option.night.label': 'Nacht',
   'settings.option.night.note': 'Mond und Sterne statt Sonne, mit eingeschalteten Scheinwerfern; das Fahren ändert sich nicht',
   'settings.option.treeSeason.label': 'Jahreszeit der Bäume',

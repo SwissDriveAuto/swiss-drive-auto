@@ -18,7 +18,7 @@ const BEST = { quality: QUALITIES.indexOf('high'), resolution: 1, treeDetail: 0,
 const GRAPHICS = Object.keys(BEST) as (keyof typeof BEST)[];
 
 /** The parts of the view that the player can change in an opened picture. */
-export const SCENE_OPTIONS = ['night', 'snowing', 'xmasEdition', 'treeSeason', 'trees', 'parkedCars', 'groundLook', 'buildingLook'] as const satisfies readonly PictureOption[];
+export const SCENE_OPTIONS = ['night', 'evening', 'snowing', 'xmasEdition', 'treeSeason', 'trees', 'parkedCars', 'groundLook', 'buildingLook'] as const satisfies readonly PictureOption[];
 export type SceneOption = (typeof SCENE_OPTIONS)[number];
 export type SceneChanges = Partial<Pick<PictureOptions, SceneOption>>;
 

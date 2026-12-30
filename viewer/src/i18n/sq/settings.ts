@@ -147,6 +147,8 @@ export const settings: Messages<typeof en> = {
   'settings.option.xmasEdition.note': 'bora mbulon peizazhin në pamjen e lojës; imazhet ajrore mbeten pa borë dhe ngasja nuk ndryshon',
   'settings.option.snowing.label': 'Reshje bore',
   'settings.option.snowing.note': 'qiell gri dhe borë që bie në vend të diellit; ngasja nuk ndryshon',
+  'settings.option.evening.label': 'Diell mbrëmjeje',
+  'settings.option.evening.note': 'dielli është ulët, me dritë të ngrohtë dhe hije të gjata; pa efekt natën ose kur bie borë',
   'settings.option.night.label': 'Natë',
   'settings.option.night.note': 'hëna dhe yjet në vend të diellit, me fenerët e ndezur; ngasja nuk ndryshon',
   'settings.option.treeSeason.label': 'Stina e pemëve',

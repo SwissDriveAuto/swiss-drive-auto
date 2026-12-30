@@ -50,7 +50,6 @@ import {
   MathUtils,
   Mesh,
   MeshLambertMaterial,
-  NeutralToneMapping,
   NoToneMapping,
   PCFShadowMap,
   ShaderMaterial,
@@ -68,6 +67,7 @@ import {
   type WebGLRenderer,
 } from 'three';
 import { SunLight } from 'three/examples/jsm/lights/SunLight.js';
+import { filmToneMapping } from './film-tone.ts';
 import { byte, fbm, tilingTexture } from './procedural.ts';
 import { CachedSunShadow } from './sun-shadow.ts';
 import { Headlights, lightAtNight, nightUniforms, type HeadlightPose, type LampUniforms, type NightUniforms } from './headlights.ts';
@@ -90,6 +90,9 @@ const ATMOS = {
   /** Width of the edge fade of the map area, m. */
   edgeWidth: 350,
 } as const;
+
+/** The tone mapping of medium and high (its curve is in the shaders before the first material is compiled). */
+const FILM = filmToneMapping();
 
 /** Height of the clouds above the sea, m. */
 const CLOUD_HEIGHT = 1900;
@@ -796,7 +799,7 @@ export class Graphics {
     const base = QUALITY_SETTINGS[q];
     const s = (this.settings = (this.shadowsOn && this.look.atmosphere.shadows) || !base.shadows ? base : { ...base, shadows: false });
     const atmos = s.atmosphere;
-    this.renderer.toneMapping = atmos ? NeutralToneMapping : NoToneMapping;
+    this.renderer.toneMapping = atmos ? FILM : NoToneMapping;
     this.oldHemi.visible = this.oldSun.visible = !atmos;
     this.hemi.visible = this.sun.visible = this.sky.visible = atmos;
     this.showLook(atmos, q);

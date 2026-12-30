@@ -64,6 +64,7 @@ import { DriveHud } from './drive-hud.ts';
 import { WheelieMeter } from './bike-hud.ts';
 import { DEFAULT_QUALITY, QUALITIES } from './graphics.ts';
 import { Graphics } from './lighting.ts';
+import { lookOf } from './light-looks.ts';
 import { packageStamp } from './races.ts';
 import { gameMarkup } from './game-markup.ts';
 import { Minimap } from './minimap.ts';
@@ -167,7 +168,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   graphics.setShadows(startOptions.shadows);
   graphics.setSky(startOptions.sky);
   graphics.setSnow(startOptions.xmasEdition ? 1 : 0);
-  graphics.setLook(startOptions.snowing ? 'snowing' : 'sunny', startOptions.night);
+  graphics.setLook(...lookOf(startOptions));
 
   window.addEventListener('resize', () => {
     // (each camera gets the shape of its part of the picture in the frame loop)

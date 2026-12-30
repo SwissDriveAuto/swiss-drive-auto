@@ -42,6 +42,8 @@ export interface Options {
   xmasEdition: boolean;
   /** The weather: a closed grey sky and falling snow instead of the sunny day; the look only, grip and speed stay. */
   snowing: boolean;
+  /** The low sun of the evening instead of the late morning's; the look only. The night and falling snow win over it. */
+  evening: boolean;
   /** Night instead of day, with the headlights on; the look only, as the weather. */
   night: boolean;
   /** The leaves of the broadleaf trees in the game look: an index into TREE_SEASONS (0 automatic: winter with the Xmas Edition, else summer). The look only: places, trunks and collisions stay. */
@@ -182,7 +184,7 @@ export function stepFlySpeed(kmh: number, dir: 1 | -1): number {
   return FLY_SPEEDS.findLast((v) => v < kmh - 0.5) ?? FLY_SPEEDS[0]!;
 }
 
-export const DEFAULT_OPTIONS: Readonly<Options> = { mouseLook: 1, invertMouseY: false, padLook: 1, padMove: 1, padSteer: 1, moveCurve: 1.5, lookCurve: 2, invertY: false, deadZone: 0.15, groundLook: 0, buildingLook: 0, xmasEdition: false, snowing: false, night: false, treeSeason: 0, showStats: true, helpLevel: 1, notes: 0, showCoords: false, showAddress: true, minimap: true, compass: true, trainSpeed: true, showRemoved: false, treeCollisions: true, parkedCars: 1, guardrails: true, roadHumps: false, trains: true, realisticRaces: false, ghostCar: true, showRaceStarts: true, raceStarts: 0, raceStartsRange: 50, carTopSpeed: RACE_TOP_SPEED_KMH, bikeTopSpeed: RACE_TOP_SPEED_KMH, vehicle: 0, carModel: 'coupe', bikeModel: 'motocross', carPaint: MODEL_COLOUR, bikePaint: MODEL_COLOUR, kartPaint: MODEL_COLOUR, sound: true, soundVolume: 0.6, carSound: 0, bikeSound: 0, kartSound: 0, flySpeed: 144, quality: 3, resolution: 1, trees: true, treeDetail: 0, grassDetail: 0, sky: true, farBuildings: true, shadows: true, antialias: true };
+export const DEFAULT_OPTIONS: Readonly<Options> = { mouseLook: 1, invertMouseY: false, padLook: 1, padMove: 1, padSteer: 1, moveCurve: 1.5, lookCurve: 2, invertY: false, deadZone: 0.15, groundLook: 0, buildingLook: 0, xmasEdition: false, snowing: false, evening: false, night: false, treeSeason: 0, showStats: true, helpLevel: 1, notes: 0, showCoords: false, showAddress: true, minimap: true, compass: true, trainSpeed: true, showRemoved: false, treeCollisions: true, parkedCars: 1, guardrails: true, roadHumps: false, trains: true, realisticRaces: false, ghostCar: true, showRaceStarts: true, raceStarts: 0, raceStartsRange: 50, carTopSpeed: RACE_TOP_SPEED_KMH, bikeTopSpeed: RACE_TOP_SPEED_KMH, vehicle: 0, carModel: 'coupe', bikeModel: 'motocross', carPaint: MODEL_COLOUR, bikePaint: MODEL_COLOUR, kartPaint: MODEL_COLOUR, sound: true, soundVolume: 0.6, carSound: 0, bikeSound: 0, kartSound: 0, flySpeed: 144, quality: 3, resolution: 1, trees: true, treeDetail: 0, grassDetail: 0, sky: true, farBuildings: true, shadows: true, antialias: true };
 
 /**
  * The defaults of a device: those above, with the quality that this device starts on (graphics.ts `deviceQuality`),
@@ -207,6 +209,7 @@ export const OPTION_RANGES: Readonly<Record<keyof Options, { min: number; max: n
   buildingLook: { min: 0, max: 2, step: 1 },
   xmasEdition: 'boolean',
   snowing: 'boolean',
+  evening: 'boolean',
   night: 'boolean',
   treeSeason: { min: 0, max: TREE_SEASONS.length - 1, step: 1 },
   showStats: 'boolean',
@@ -477,7 +480,7 @@ export function saveSettings(storage: SettingsStorage | undefined, s: Settings, 
 }
 
 /** URL parameters for options (they win over the stored settings for this visit; they are not saved). */
-export const URL_OPTIONS: Readonly<Partial<Record<keyof Options, string>>> = { invertY: 'invertY', deadZone: 'deadZone', padLook: 'padLook', padSteer: 'padSteer', mouseLook: 'mouseLook', quality: 'quality', antialias: 'antialias' };
+export const URL_OPTIONS: Readonly<Partial<Record<keyof Options, string>>> = { invertY: 'invertY', deadZone: 'deadZone', padLook: 'padLook', padSteer: 'padSteer', mouseLook: 'mouseLook', quality: 'quality', antialias: 'antialias', evening: 'evening' };
 
 /** The options the URL sets explicitly (`?invertY=1`, `?padLook=0.5`, …); malformed values are ignored. */
 export function urlOptions(params: URLSearchParams): Partial<Options> {

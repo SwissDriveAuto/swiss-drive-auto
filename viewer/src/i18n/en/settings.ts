@@ -145,6 +145,8 @@ export const settings = {
   'settings.option.xmasEdition.note': 'snow lies on the land in the game look; the aerial imagery stays without snow, and driving is the same',
   'settings.option.snowing.label': 'Snowing',
   'settings.option.snowing.note': 'a grey sky and falling snow instead of the sun; driving is the same',
+  'settings.option.evening.label': 'Evening sun',
+  'settings.option.evening.note': 'the sun stands low, with warm light and long shadows; no effect at night or while it snows',
   'settings.option.night.label': 'Night',
   'settings.option.night.note': 'moonlight and stars instead of the sun, with the headlights on; driving is the same',
   'settings.option.treeSeason.label': 'Season of the trees',

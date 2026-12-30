@@ -277,6 +277,7 @@ All switches are in the settings, "World".
 | N10 | Drive at night past street lamps, if your map has them. | They light the road and the car. The light does not go through the ground. |
 | N11 | Drive a race at night. | Checkpoints and ghost are easy to see. They do not blind you. |
 | N12 | Switch on "Night", "Snowing" and "Xmas Edition". Drive through a town. | The three fit together. You see the snow in the headlights. |
+| N13 | Switch on "Evening sun". Drive through a town, towards the sun and away from it. | The light is warm and the shadows are long. Asphalt in the shade is grey, not blue. You can still see the road when you drive towards the sun. |
 
 ## A: Sound
 

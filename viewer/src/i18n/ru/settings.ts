@@ -152,6 +152,8 @@ export const settings: Messages<typeof en> = {
   'settings.option.xmasEdition.note': 'в игровом виде на земле лежит снег; аэрофотоснимки остаются без снега, а вождение не меняется',
   'settings.option.snowing.label': 'Снегопад',
   'settings.option.snowing.note': 'серое небо и падающий снег вместо солнца; вождение не меняется',
+  'settings.option.evening.label': 'Вечернее солнце',
+  'settings.option.evening.note': 'солнце стоит низко, тёплый свет и длинные тени; не действует ночью и в снегопад',
   'settings.option.night.label': 'Ночь',
   'settings.option.night.note': 'луна и звёзды вместо солнца, фары включены; вождение не меняется',
   'settings.option.treeSeason.label': 'Время года для деревьев',

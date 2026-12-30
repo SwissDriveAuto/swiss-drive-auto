@@ -4,7 +4,7 @@ The engine's public API is what `viewer/src/engine.ts` exports (the package's `.
 
 ## Unreleased
 
-**What a host must do:** only who builds a whole `Options` object adds the new field `trainSpeed` (last point). Objects and maps stay as they are.
+**What a host must do:** only who builds a whole `Options` object adds the new fields `trainSpeed` and `evening` (last points). Objects and maps stay as they are.
 
 - **Objects from the whole world.** `place` of an object has one way to be written for each point: `"map": "lv95"` inside the rectangle of the Swiss coordinates, also just outside the border, and `"map": "wgs84"` with `at` as `[longitude, latitude]` everywhere else. The check refuses `wgs84` inside the rectangle and any other `map`, and says what to write; before, it let them through without a rule, and no game showed them. New in `./tools/object-check`: `placeAt`, `mapFor`, `metresBetween`, `PLACE_MAPS`, `WGS84` and the type `PlaceMap`. The game shows only what stands on its map and leaves the others out, as before.
 - **A landmark or an extra object can take the place of plain buildings without a height.** `place.height` is optional with `place.replaces`: the object then stands on the finest ground of the map at its middle, taken once, so it does not move when the ground gets coarser with the distance. Until that ground is loaded, the plain buildings stay. What is solid does not change. Objects with a height stand exactly where they stood. An engine from before leaves out such an object with a note, and shows the others.
@@ -15,6 +15,7 @@ The engine's public API is what `viewer/src/engine.ts` exports (the package's `.
 - Near a waiting train and on a train, a line on the screen says what each key does, as in the car. It names the buttons of a gamepad when that was used last. With the help on "none" there are only the label and the short notes, and they name the buttons too.
 - The new setting "Speed while you ride a train" (page "World", on by default) hides the speed of the train, also on the split screen. A vehicle always shows its speed.
 - `Options` has the new field `trainSpeed`. A host that builds a whole `Options` object itself spreads `DEFAULT_OPTIONS`, or adds `trainSpeed: true`.
+- **A sunnier picture, and an evening.** Medium and high quality have a stronger sun, a deeper blue sky and a film curve that keeps grey things grey in the shade. The new setting "Evening sun" (page "World", off by default) shows the hour before the sun sets. `Options` has the new field `evening`: a host that builds a whole object adds `evening: false`.
 - **Streets with many buildings draw faster** at medium and high quality: walls behind other walls cost nothing now. The picture is the same.
 - **A teleport with the car to a bridge over a building arrives on the bridge**, with the car. Before, it ended in the air above the building, and the car stayed behind. A building that is higher than the road, for example over a passage, is still seen from above.
 

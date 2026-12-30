@@ -152,6 +152,8 @@ export const settings: Messages<typeof en> = {
   'settings.option.xmasEdition.note': 'žaidimo išvaizdoje kraštovaizdį dengia sniegas; aeronuotraukos lieka be sniego, o vairavimas nesikeičia',
   'settings.option.snowing.label': 'Sninga',
   'settings.option.snowing.note': 'pilkas dangus ir krintantis sniegas vietoj saulės; vairavimas nesikeičia',
+  'settings.option.evening.label': 'Vakaro saulė',
+  'settings.option.evening.note': 'saulė žemai, šilta šviesa ir ilgi šešėliai; neveikia naktį ir sningant',
   'settings.option.night.label': 'Naktis',
   'settings.option.night.note': 'mėnulis ir žvaigždės vietoj saulės, su įjungtais žibintais; vairavimas nesikeičia',
   'settings.option.treeSeason.label': 'Medžių metų laikas',

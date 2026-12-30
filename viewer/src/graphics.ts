@@ -12,7 +12,7 @@
  *   Forced in a WebXR session (the Quest 2 budget: no real-time shadows).
  * - **medium**: a sun with two cascaded shadow maps of 1024² each (three.js
  *   `SunLight`), a gradient sky with a sun glow, haze fog and an edge fade,
- *   neutral tone mapping.
+ *   a film curve as tone mapping (film-tone.ts).
  * - **high**: as medium, with 2048² cascades reaching further and softer
  *   shadow edges.
  */

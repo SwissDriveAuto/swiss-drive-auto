@@ -147,6 +147,8 @@ export const settings: Messages<typeof en> = {
   'settings.option.xmasEdition.note': 'la neige couvre le paysage dans l’aspect jeu ; les images aériennes restent sans neige et la conduite ne change pas',
   'settings.option.snowing.label': 'Chute de neige',
   'settings.option.snowing.note': 'un ciel gris et de la neige qui tombe à la place du soleil ; la conduite ne change pas',
+  'settings.option.evening.label': 'Soleil du soir',
+  'settings.option.evening.note': 'le soleil est bas, avec une lumière chaude et de longues ombres ; sans effet la nuit ou quand il neige',
   'settings.option.night.label': 'Nuit',
   'settings.option.night.note': 'la lune et les étoiles à la place du soleil, phares allumés ; la conduite ne change pas',
   'settings.option.treeSeason.label': 'Saison des arbres',
