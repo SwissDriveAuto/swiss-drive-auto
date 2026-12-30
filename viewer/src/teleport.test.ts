@@ -218,6 +218,28 @@ describe('teleporter', () => {
       assert.equal(t.watching, false, 'no altitude to correct');
     });
 
+  it('to one object: who flies or walks waits, then stands beside it and looks at it; a vehicle goes to its road', async () => {
+    const object = { width: 2, length: 1, height: 1, heading: 180 };
+    for (const mode of ['fly', 'walk', 'drive'] as const) {
+      let loaded = false;
+      const { h, log } = host(mode, { loaded: () => loaded, y: 400 });
+      h.beside = { ground: () => 100, stand: () => true, top: () => 100, sees: () => true };
+      const t = new Teleporter(h);
+      const done = t.go(-300, 25, { object });
+      assert.equal(t.update(0), true, mode);
+      loaded = true;
+      t.update(100);
+      assert.equal(await done, true);
+      const p = log.placed[0]!;
+      assert.equal(p.mode, mode === 'drive' ? 'drive' : 'walk');
+      assert.equal(t.watching, false);
+      assert.equal(log.placed.length, 1);
+      if (mode === 'drive') continue;
+      assert.ok(Math.abs(p.x + 300) < 1e-9 && p.z > 27 && p.z < 31, 'in front of it, to the south');
+      assert.ok(Math.abs(p.yaw) < 1e-9, 'looking north at it');
+    }
+  });
+
   it('leaves a race before the player is moved, and only when it goes', async () => {
     const at: number[] = [];
     const { h, log, me } = host('fly', { left: () => at.push(me.x) });

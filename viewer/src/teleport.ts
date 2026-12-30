@@ -10,6 +10,9 @@
  *   chosen by its name ('object') is always looked at from there, also by who
  *   flies higher. Who drives to a point on a road higher than the whole object
  *   (a bridge over a building) arrives on that road instead (`PlaceQueries.deck`).
+ * - **To one object** (`Arrival.object`, a link of the workshop): who walks or
+ *   flies arrives on the ground beside it, looking at it (arrive-beside.ts).
+ *   A vehicle goes to the road near its front, as to any point.
  * - **Driving** (car or motorbike): the vehicle comes along. It is put on the
  *   nearest drivable road within `TELEPORT.roadReach` of the point, facing
  *   along it; without one, on the ground at the point (or at the nearest free
@@ -38,6 +41,7 @@
  * under `node:test`.
  */
 
+import { besideObject, facing, viewDistance, type BesideQueries, type SeenObject } from './arrive-beside.ts';
 import { t } from './locale.ts';
 
 export type MoveMode = 'drive' | 'fly' | 'walk';
@@ -232,6 +236,8 @@ export interface TeleportHost {
   /** A safe upper bound of everything at (x, z) before its tiles are loaded (from the tile boxes). */
   bound(x: number, z: number): number | undefined;
   queries: PlaceQueries;
+  /** What a teleport to one object asks; absent: it goes to the object as to any point. */
+  beside?: BesideQueries;
   /** Holds the player still at (x, y, z) looking along `yaw` while the world loads (no physics). */
   hold(x: number, y: number, z: number, yaw: number): void;
   /** Puts the player at the placement (and ends a hold). */
@@ -251,6 +257,8 @@ export interface Arrival {
   above?: number;
   /** What a building or a landmark at the point means; undefined: one arrives above it, and who flies high enough keeps the altitude. */
   aim?: Aim;
+  /** The point is the middle of this object: who walks or flies arrives beside it and sees it, on the ground when there is room. */
+  object?: SeenObject;
 }
 
 /** `ground`: it changes nothing (a name from the search: who drives there wants its road). `object`: the point stands for one that the player wants to see, so always just above it. */
@@ -274,6 +282,7 @@ interface Hold {
   turned: boolean;
   above: number | undefined;
   aim: Aim | undefined;
+  object: SeenObject | undefined;
   roads: boolean;
   /** The place's name for the notes, '' when none. */
   label: string;
@@ -342,6 +351,14 @@ export class Teleporter {
   /** Teleports to (x, z); resolves with whether it happened (false: refused, or replaced by another). */
   go(x: number, z: number, opts: TeleportOptions = {}): Promise<boolean> {
     const h = this.host;
+    const { object } = opts;
+    const seen = object && h.beside && h.mode() !== 'drive' ? object : undefined;
+    // with a vehicle: to the road near its front (unless it is to be seen from above)
+    if (object && !seen && opts.aim !== 'object') {
+      const front = facing(x, z, object.heading, viewDistance(object));
+      ({ x, z } = front);
+      opts = { ...opts, yaw: front.yaw };
+    }
     const e = h.extent;
     const m = TELEPORT.edge;
     const outside = x < e.minX + m || x > e.maxX - m || z < e.minZ + m || z > e.maxZ - m;
@@ -378,7 +395,7 @@ export class Teleporter {
     // the safe bound until the tiles there are loaded
     const safe = highest(h.bound(x, z), h.queries.top(x, z), h.ground(x, z));
     // (a height above the ground needs the ground: held until it is loaded)
-    if (mode === 'fly' && !opts.roads && !far && opts.above === undefined) {
+    if (mode === 'fly' && !opts.roads && !far && opts.above === undefined && !seen) {
       const y = flyAltitude(altitude, safe);
       const settled = h.ready(x, z, false) && y < flyOver(x, z, altitude, h.queries, aim) + 0.3;
       h.place({ mode, x, z, yaw, y, how: 'point' });
@@ -390,10 +407,19 @@ export class Teleporter {
     const g = h.ground(x, z);
     const hy = (g ?? safe ?? p.y) + 2;
     return new Promise((resolve) => {
-      this.pending = { x, z, y: altitude, hy, yaw, turned: opts.yaw !== undefined, above: opts.above, aim, roads: !!opts.roads || mode === 'drive', label, since: undefined, far, from: back, resolve };
+      this.pending = { x, z, y: altitude, hy, yaw, turned: opts.yaw !== undefined, above: opts.above, aim, object: seen, roads: !!opts.roads || mode === 'drive', label, since: undefined, far, from: back, resolve };
       h.hold(x, hy, z, yaw);
-      if (!h.ready(x, z, !!opts.roads || mode === 'drive')) h.note(label ? t('map.teleport.loadingTo', { place: label }) : t('map.teleport.loading'));
+      if (!this.ready(this.pending!)) h.note(label ? t('map.teleport.loadingTo', { place: label }) : t('map.teleport.loading'));
     });
+  }
+
+  /** What the placement stands on is loaded; beside an object also what is around it, where there is a map. */
+  private ready({ x, z, roads, object }: Hold): boolean {
+    const h = this.host;
+    if (!h.ready(x, z, roads)) return false;
+    if (!object) return true;
+    const e = h.extent;
+    return samplePoints(x, z, viewDistance(object)).every(([px, pz]) => px < e.minX || px > e.maxX || pz < e.minZ || pz > e.maxZ || h.covers?.(px, pz) === false || h.ready(px, pz, false));
   }
 
   /** Per frame (`now` in ms): ends a hold when the world is ready, corrects a flight's altitude (`finished`: all that stands there is there, the trees too: at once). Returns whether the player is held. */
@@ -404,7 +430,7 @@ export class Teleporter {
       const limit = hold.far ? TELEPORT.farHoldMs : TELEPORT.holdMs;
       // its block could not be opened: no use in waiting for it
       const lost = hold.far && this.host.ground(hold.x, hold.z) === undefined && !this.host.reaches!(hold.x, hold.z);
-      if (!lost && !this.host.ready(hold.x, hold.z, hold.roads) && now - hold.since < limit) {
+      if (!lost && !this.ready(hold) && now - hold.since < limit) {
         // the ground under a far point arrives with its block, coarse first: held just over it (the camera there makes the
         // fine tiles load; nothing known before the block joined counts)
         if (hold.far) {
@@ -428,17 +454,19 @@ export class Teleporter {
       }
       // the way one moves now (one may have got in or out meanwhile)
       const mode = this.host.mode();
-      const p = placeFor(mode, hold, { y: this.wanted(hold.x, hold.z, hold.above, hold.y), yaw: hold.yaw }, this.host.queries, hold.aim);
-      if (p.mode === 'walk' && hold.turned) p.yaw = hold.yaw;
+      const beside = hold.object && mode !== 'drive' ? besideObject(hold.x, hold.z, hold.object, this.host.beside!) : undefined;
+      const p = beside ?? placeFor(mode, hold, { y: this.wanted(hold.x, hold.z, hold.above, hold.y), yaw: hold.yaw }, this.host.queries, hold.aim);
+      if (!beside && p.mode === 'walk' && hold.turned) p.yaw = hold.yaw;
       // not loaded in time: over the safe bound, down to the height wanted once it is (`follow`)
-      const carried = p.mode === 'fly' && !this.host.ready(hold.x, hold.z, hold.roads) ? p.y : undefined;
+      const carried = !beside && p.mode === 'fly' && !this.host.ready(hold.x, hold.z, hold.roads) ? p.y : undefined;
       if (carried !== undefined) p.y = flyAltitude(p.y!, this.host.bound(hold.x, hold.z));
       this.host.place(p);
       const note = placementText(p, hold.label || undefined, now - hold.since >= TELEPORT.holdMs ? [t('map.teleport.stillLoading')] : []);
-      const back = p.how === 'over' && this.host.backKey?.(mode);
+      const back = p.how === 'over' && mode !== 'fly' && this.host.backKey?.(mode);
       this.host.note(back ? `${note} · ${t(mode === 'drive' ? 'map.teleport.backToCar' : 'map.teleport.backToWalk', { keys: back })}` : note);
       // (over an object the altitude from before does not count: from its ground up)
-      if (p.mode === 'fly') this.watch = { x: p.x, z: p.z, kept: p.how === 'over' ? this.host.ground(p.x, p.z)! : hold.y, above: p.how === 'over' ? undefined : hold.above, aim: hold.aim, y: p.y!, since: now, readySince: undefined, last: -Infinity, carried };
+      // (beside an object the height is the right one)
+      if (p.mode === 'fly' && !beside) this.watch = { x: p.x, z: p.z, kept: p.how === 'over' ? this.host.ground(p.x, p.z)! : hold.y, above: p.how === 'over' ? undefined : hold.above, aim: hold.aim, y: p.y!, since: now, readySince: undefined, last: -Infinity, carried };
       hold.resolve(true);
     }
     this.follow(now, finished);

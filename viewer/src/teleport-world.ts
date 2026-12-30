@@ -6,6 +6,7 @@
  * world package (`readyAt`, `heightBound` in world-package.ts).
  */
 import { Vector3 } from 'three';
+import type { BesideQueries } from './arrive-beside.ts';
 import type { RoadHit, RoadNetwork } from './roadnet.ts';
 import { highest, samplePoints, TELEPORT, type Pose2, type TeleportHost } from './teleport.ts';
 import { SPECIES, TREE_HEIGHT, TRUNK_HEIGHT } from './trees.ts';
@@ -18,9 +19,9 @@ export interface TeleportWorldDeps {
   /** The road centrelines loaded now (driving, bridges), if any. */
   roads(): RoadNetwork | undefined;
   /** The trunks of the trees planted near (x, z): foot y0, trunk top y1. */
-  trunksNear?(x: number, z: number, reach: number): { y0: number; y1: number }[];
+  trunksNear?(x: number, z: number, reach: number): { x: number; z: number; r: number; y0: number; y1: number }[];
   /** A world package: what is loaded, and the safe bound before. */
-  streamer?: { readyAt(x: number, z: number, roads: boolean): boolean; heightBound(x: number, z: number): number | undefined; objectTopAt(x: number, z: number): number | undefined };
+  streamer?: { readyAt(x: number, z: number, roads: boolean): boolean; heightBound(x: number, z: number): number | undefined; objectTopAt(x: number, z: number): number | undefined; waterAt(x: number, z: number): boolean };
 }
 
 /** A tree's top from its trunk: the tallest shape's height over its trunk's (a little high for broadleaves: safe). */
@@ -36,12 +37,12 @@ function inLane(hit: RoadHit): Pose2 {
   return { x: hit.x + Math.cos(hit.yaw) * lane, z: hit.z - Math.sin(hit.yaw) * lane, yaw: hit.yaw };
 }
 
-export function teleportWorld(d: TeleportWorldDeps): Pick<TeleportHost, 'ready' | 'ground' | 'bound' | 'queries'> {
+export function teleportWorld(d: TeleportWorldDeps): Pick<TeleportHost, 'ready' | 'ground' | 'bound' | 'queries'> & { beside: BesideQueries } {
   const buildings = d.world.subset((n) => n === 'house' || n.startsWith('buildings/'));
   const house = d.world.subset((n) => n === 'house');
   const low = new Vector3();
   const high = new Vector3();
-  return {
+  const world: Pick<TeleportHost, 'ready' | 'ground' | 'bound' | 'queries'> = {
     ready: (x, z, roads) => d.streamer?.readyAt(x, z, roads) ?? true,
     ground: (x, z) => d.terrainAt(x, z),
     bound: (x, z) => highest(d.streamer?.heightBound(x, z), d.terrainAt(x, z)),
@@ -83,6 +84,21 @@ export function teleportWorld(d: TeleportWorldDeps): Pick<TeleportHost, 'ready' 
         if (bridge?.segment.carried) top = highest(top, d.roads()!.heightOn(bridge.segment, bridge.t));
         return top;
       },
+    },
+  };
+  return {
+    ...world,
+    beside: {
+      ground: world.ground,
+      top: world.queries.top,
+      stand(x, z) {
+        const t = d.terrainAt(x, z);
+        if (t === undefined || d.streamer?.waterAt(x, z) || world.queries.blocked(x, z)) return false;
+        if (d.trunksNear?.(x, z, 3).some((k) => Math.hypot(k.x - x, k.z - z) < k.r + 1)) return false;
+        // a bridge over it
+        return !d.roads()?.highestAt(x, z, t + 2);
+      },
+      sees: (from, to) => !d.world.blocks(low.set(...from), high.set(...to)),
     },
   };
 }
