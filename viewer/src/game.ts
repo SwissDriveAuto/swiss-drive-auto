@@ -130,7 +130,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
 
   const coarsePointer = window.matchMedia('(pointer: coarse)').matches;
   /** The settings: the player's own, and those of this visit. */
-  const prefs = loadGameSettings({ storage: settingsStorage, visit, coarsePointer });
+  const prefs = loadGameSettings({ storage: settingsStorage, visit, coarsePointer, ...(options.defaults ? { defaults: options.defaults } : {}) });
   const startOptions = prefs.options();
 
   // ---------------------------------------------------------------- renderer, scene

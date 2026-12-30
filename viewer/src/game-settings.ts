@@ -52,9 +52,9 @@ export interface GameSettings {
   options(): Options;
 }
 
-/** Reads the saved settings (before the renderer: its antialiasing, resolution and quality). */
-export function loadGameSettings({ storage, visit, coarsePointer }: { storage: Storage | undefined; visit: Pick<VisitOptions, 'settings' | 'quality'>; coarsePointer: boolean }): GameSettings {
-  const defaults = defaultOptions(deviceQuality({ coarsePointer, width: window.screen.width, height: window.screen.height }), coarsePointer);
+/** Reads the saved settings (before the renderer: its antialiasing, resolution and quality). `defaults`: those of the host, over the device's. */
+export function loadGameSettings({ storage, visit, coarsePointer, defaults: ofHost = {} }: { storage: Storage | undefined; visit: Pick<VisitOptions, 'settings' | 'quality'>; coarsePointer: boolean; defaults?: Partial<Options> }): GameSettings {
+  const defaults: Readonly<Options> = { ...defaultOptions(deviceQuality({ coarsePointer, width: window.screen.width, height: window.screen.height }), coarsePointer), ...ofHost };
   const stored = loadSettings(storage, defaults);
   // e.g. a saved binding that keeps a key a newer default wanted (settings.ts)
   if (stored.warnings.length) console.warn(`[viewer] saved settings: ${stored.warnings.join('; ')}`);
