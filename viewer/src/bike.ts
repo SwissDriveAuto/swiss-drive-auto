@@ -276,6 +276,10 @@ export class Bike implements DriveVehicle {
     this.boost = { target, rate: gain / Math.max(seconds, 1e-3), left: seconds + 0.25 };
   }
 
+  get topSpeed(): number {
+    return BIKE_SURFACES.paved.topSpeed * this.topSpeedScale;
+  }
+
   jump(up: (gravity: number) => number): void {
     if (this.grounded) this.leaveGround();
     this.vy = up(BIKE.airGravity);
@@ -540,7 +544,7 @@ export class Bike implements DriveVehicle {
     const ok = rel > -L.noseDown && rel < L.tail && sideways < L.side && Math.abs(this.roll) < L.roll;
     this.lastLanding = { rel, ok };
     this.groundPitch = g.pitch;
-    if (!ok || landsTooFast(this.airTime, this.vx, this.vz, BIKE_SURFACES.paved.topSpeed * this.topSpeedScale)) {
+    if (!ok || landsTooFast(this.airTime, this.vx, this.vz, this.topSpeed)) {
       this.wheelie = 0;
       this.startCrash(ok ? 'fast' : 'landing');
       return;

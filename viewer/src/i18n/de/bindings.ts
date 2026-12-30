@@ -72,6 +72,8 @@ export const bindings: Messages<typeof en> = {
   'bindings.action.engineSound.short': 'nächster Motorklang',
   'bindings.action.driveReset.label': 'Zurück auf die nächste Strasse',
   'bindings.action.driveReset.short': 'zurück auf die Strasse',
+  'bindings.action.jumpHill.label': 'Einen Sprunghügel vor dich setzen oder wieder wegnehmen',
+  'bindings.action.jumpHill.short': 'Sprunghügel',
   'bindings.action.driveRun.label': 'Rennen neu starten',
   'bindings.action.driveRun.short': 'Rennen neu starten',
   'bindings.action.raceStart.label': 'An einem Rennstart: Rennen starten (zu Fuss oder fliegend: einsteigen und starten; Pad: dort Y)',

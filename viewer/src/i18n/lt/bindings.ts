@@ -72,6 +72,8 @@ export const bindings: Messages<typeof en> = {
   'bindings.action.engineSound.short': 'kitas variklio garsas',
   'bindings.action.driveReset.label': 'Grįžti į artimiausią kelią',
   'bindings.action.driveReset.short': 'atgal į kelią',
+  'bindings.action.jumpHill.label': 'Pastatyti priešais save kalvelę šuoliui arba ją pašalinti',
+  'bindings.action.jumpHill.short': 'kalvelė šuoliui',
   'bindings.action.driveRun.label': 'Pradėti lenktynes iš naujo',
   'bindings.action.driveRun.short': 'lenktynės iš naujo',
   'bindings.action.raceStart.label': 'Lenktynių starte: pradėti jas (pėsčiomis ar skrendant: įlipti ir pradėti; pultas: ten Y)',

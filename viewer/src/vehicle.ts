@@ -143,6 +143,8 @@ export interface DriveVehicle {
   onStep: ((dt: number) => void) | undefined;
   boost: { target: number; rate: number; left: number } | undefined;
   topSpeedScale: number;
+  /** The top speed on paved roads, m/s. */
+  readonly topSpeed: number;
   /**
    * In a race (races.ts sets it, from before the vehicle stands on the line until the finish) the vehicle keeps the rules
    * of races: open ground beside the roads, tracks, paths and squares is slow (car-specs.ts `raceGround`), and it leaves the ground
@@ -276,6 +278,10 @@ export class Vehicle implements DriveVehicle {
 
   /** Scales every surface's top speed (1: the built-in car, about 120 km/h on paved roads). Air drag shrinks with it, so the car reaches the higher speed. */
   topSpeedScale = 1;
+
+  get topSpeed(): number {
+    return this.specs.surfaces.paved.topSpeed * this.topSpeedScale;
+  }
 
   /** Advances by `dt` seconds of frame time in fixed steps; returns the number of steps taken. */
   update(dt: number, input: VehicleInput): number {
@@ -454,7 +460,7 @@ export class Vehicle implements DriveVehicle {
       this.grounded = true;
       this.takeOff.reset();
       this.settle(dt, g, 25);
-      if (landsTooFast(this.airTime, this.vx, this.vz, this.specs.surfaces.paved.topSpeed * this.topSpeedScale)) {
+      if (landsTooFast(this.airTime, this.vx, this.vz, this.topSpeed)) {
         this.vx = this.vz = 0;
         this.boost = undefined;
         this.onCrash?.();

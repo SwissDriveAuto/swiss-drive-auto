@@ -72,6 +72,8 @@ export const bindings: Messages<typeof en> = {
   'bindings.action.engineSound.short': 'próximo som de motor',
   'bindings.action.driveReset.label': 'Voltar à estrada mais próxima',
   'bindings.action.driveReset.short': 'voltar à estrada',
+  'bindings.action.jumpHill.label': 'Pôr à tua frente um montículo para saltar, ou tirá-lo',
+  'bindings.action.jumpHill.short': 'montículo para saltar',
   'bindings.action.driveRun.label': 'Recomeçar a corrida',
   'bindings.action.driveRun.short': 'recomeçar a corrida',
   'bindings.action.raceStart.label': 'Na partida de uma corrida: começá-la (a pé ou a voar: entrar e começar; comando: Y aí)',

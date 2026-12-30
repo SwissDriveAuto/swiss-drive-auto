@@ -29,6 +29,7 @@ import { makeGameCredits } from './game-credits.ts';
 import { makeGameDataWait } from './game-data-wait.ts';
 import { gameDebug } from './game-debug.ts';
 import { makeGameDisplays } from './game-displays.ts';
+import { makeGameHills } from './game-hills.ts';
 import { makeGameFrame } from './game-frame.ts';
 import { makeGameHouse } from './game-house.ts';
 import { makeGameLastPlace } from './game-last-place.ts';
@@ -840,6 +841,13 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   let addressTiles: AddressTiles | undefined;
   // ---------------------------------------------------------------- driving, trains
 
+  const hills = makeGameHills({
+    game,
+    scene,
+    world,
+    say: (s, text) => void (splitMaps.say(s, text) || hud.setNote(text)),
+    measuring: () => bench.running,
+  });
   const vehicleArea = makeGameVehicles({
     container,
     storage: settingsStorage,
@@ -854,6 +862,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     prefs,
     applied,
     jumps,
+    hills,
     keys,
     boundKeys,
     showHint: (text) => controlArea.showHint(text),
@@ -946,6 +955,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     splitFly,
     splitVehicles,
     splitRace,
+    hills,
     keys,
     askConfirm,
     trainAction,
@@ -1017,6 +1027,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     placeArea,
     pause,
     split,
+    hills,
     splitGuides: makeSplitGuides({ container, game, options: () => prefs.options(), minimap, locationHud, navOf: splitMaps.navOf, height: (s) => splitFly.flight(s)?.height ?? 0 }),
     splitMaps,
     splitFly,
@@ -1145,6 +1156,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     split.dispose();
     splitMaps.dispose();
     splitVehicles.dispose();
+    hills.dispose();
     menu.dispose();
     settingsPage.dispose();
     game.nav?.dispose();

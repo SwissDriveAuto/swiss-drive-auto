@@ -109,6 +109,7 @@ function over(kind: VehicleKind, kmh: number, { ground = FLAT, way = 0, beside =
 
 const show = (j: Jump) => `${j.from} -> ${j.to.toFixed(0)} km/h: ${j.height.toFixed(2)} m high, ${j.length.toFixed(1)} m long, ${j.time.toFixed(2)} s, wheels ${j.wheels.toFixed(2)}, body ${j.body.toFixed(2)}, jumps ${j.jumps}${j.crash ? ', CRASH' : ''}`;
 
+// other numbers to try: HILL='{"height":0.6}'
 if (process.env['HILL']) Object.assign(JUMP_HILL, JSON.parse(process.env['HILL']));
 if (process.env['HILL_TABLE'])
   for (const [name, ground] of [['flat', FLAT], ['up 10 %', slope(0.1)], ['down 10 %', slope(-0.1)]] as const)
@@ -174,6 +175,30 @@ describe('the jump from the little hill', () => {
       assert.ok(d.vehicle.position.y > 400.2, 'it stands on it');
       for (let t = 0; t < 4; t += 1 / 60) d.update(1 / 60, { throttle: 1, steer: 0, handbrake: false });
       assert.ok(d.vehicle.position.length() > 10 && d.vehicle.grounded);
+    }
+  });
+
+  it('is not there for a vehicle in a race, and never speeds one up over its own top speed', () => {
+    for (const kind of KINDS) {
+      const d = over(kind, 2).end;
+      const v = d.vehicle;
+      assert.ok(d.groundAt(0, 0, 400)! > 400.4);
+      v.raceRules = true;
+      assert.equal(d.groundAt(0, 0, 400), 400);
+      v.place(0, 8, 0, 400);
+      for (let t = 0; t < 4; t += 1 / 60) {
+        d.update(1 / 60, { throttle: 0.5, steer: 0, handbrake: false });
+        assert.ok(v.grounded && !v.boost);
+      }
+      v.raceRules = false;
+      v.topSpeedScale = 50 / 3.6 / (v.topSpeed / v.topSpeedScale);
+      v.place(0, 60, 0, 400);
+      let most = 0;
+      for (let t = 0; t < 12; t += 1 / 60) {
+        d.update(1 / 60, { throttle: 1, steer: 0, handbrake: false });
+        most = Math.max(most, v.speed * 3.6);
+      }
+      assert.ok(most < 52 && v.speed > 5, `${kind}: ${most.toFixed(0)} km/h, no crash`);
     }
   });
 

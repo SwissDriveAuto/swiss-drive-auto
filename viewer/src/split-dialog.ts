@@ -29,7 +29,7 @@ export interface SplitDialogHost {
 export const PERSON_COLOURS = ['#ff6b6b', '#5aa9ff'] as const;
 
 /** The keys of a half in this order (`vehicle-look` stands beside the player, `chooseText`). */
-const SHOWN: readonly ActionId[] = ['throttle', 'steer', 'handbrake', 'lean', 'drive-view', 'drive-reset', 'vehicle', 'drive-map', 'drive'];
+const SHOWN: readonly ActionId[] = ['throttle', 'steer', 'handbrake', 'lean', 'drive-view', 'drive-reset', 'jump-hill', 'vehicle', 'drive-map', 'drive'];
 /** And what they do in the air, where it is something else: shown on a click, or the dialog would be too long. */
 const SHOWN_FLYING: readonly ActionId[] = ['strafe', 'climb', 'look', 'run'];
 

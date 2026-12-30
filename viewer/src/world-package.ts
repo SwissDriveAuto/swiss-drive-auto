@@ -2212,6 +2212,13 @@ export class WorldStreamer implements Scenery {
     return ground && hardGroundIn(ground, at);
   }
 
+  /** Whether the land cover says water at (x, z): false where it is not loaded (the aerial image needs none). */
+  waterAt(x: number, z: number): boolean {
+    const c = this.coverAt(x, z);
+    const g = c && this.readyGround(c.node.id);
+    return !!c && !!g && groundShare(g, 'water', Math.min(g.size - 1, Math.floor(c.u * g.size)), Math.min(g.size - 1, Math.floor(c.v * g.size))) > 0.4;
+  }
+
   /** What the land cover says beside a street: the paved share, and the room to the nearest building or road; undefined where it is not loaded, or nothing may stand. */
   private streetGround(x: number, z: number): StreetGround | undefined {
     if (this.closedAt(x, z)) return undefined;

@@ -47,7 +47,8 @@ export const JUMP_HILL = {
 export interface JumpHill {
   readonly x: number;
   readonly z: number;
-  readonly y: number;
+  /** (It follows the ground, which gets finer as the map loads.) */
+  y: number;
 }
 
 /** Another ground so far over or under that of the hill has no hill (the road on a bridge, the one below it), m. */
@@ -129,7 +130,8 @@ export class HillRide {
       this.on = hill;
       const beside = Math.abs((hill.x - p.x) * dz - (hill.z - p.z) * dx);
       this.share = Math.max(0, Math.min(1, (radius - beside) / (radius - fullWidth)));
-      this.target = before > 0 ? boostedSpeed(speed, this.share) : speed;
+      // (never over its own top speed: it would crash at the landing)
+      this.target = before > 0 ? Math.min(boostedSpeed(speed, this.share), Math.max(speed, v.topSpeed)) : speed;
       if (this.target > speed + 0.5) {
         v.startBoost(this.target, (2 * Math.max(0.5, before - liftOff)) / (speed + this.target));
         boosted?.();

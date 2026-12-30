@@ -137,7 +137,7 @@ export class Driving {
     for (const v of [this.car, this.bike, this.kart]) {
       v.onStep = (dt) => {
         this.onStep?.(dt);
-        if (this.hills.length) this.hillRide.step(v, this.hills, (x, z, dx, dz) => this.slopeAt(x, z, dx, dz), this.onHill);
+        if (this.hills.length && !v.raceRules) this.hillRide.step(v, this.hills, (x, z, dx, dz) => this.slopeAt(x, z, dx, dz), this.onHill);
       };
     }
     // after a crash the bike stands up where it fell (back on a road if that is inside a building)
@@ -245,15 +245,20 @@ export class Driving {
     let g = this.world.roads.groundAt(x, z, nearY, this.world.terrainHeightAt(x, z), undefined, level, airborne);
     const extra = this.extraGround?.(x, z, nearY);
     if (this.world.underground) g = this.world.underground.groundAt(x, z, nearY, g);
-    if (this.hills.length && g !== undefined) for (const h of this.hills) if (this.hillRide.carries(h)) g += hillRise(h, x, z, g);
+    // (a race never has one)
+    if (this.hills.length && g !== undefined && !this.vehicle.raceRules) for (const h of this.hills) if (this.hillRide.carries(h)) g += hillRise(h, x, z, g);
     return extra === undefined ? g : g === undefined ? extra : Math.max(g, extra);
   }
 
-  /** How much the ground under the vehicle rises along (dx, dz), without the little hills on it, rise over run. */
+  /** The road or the terrain, or the deck of a bridge near `nearY`, without ramps and hills. */
+  bareGroundAt(x: number, z: number, nearY: number, level?: Level): number | undefined {
+    return this.world.roads.groundAt(x, z, nearY, this.world.terrainHeightAt(x, z), undefined, level);
+  }
+
+  /** How much the bare ground under the vehicle rises along (dx, dz), rise over run. */
   private slopeAt(x: number, z: number, dx: number, dz: number): number {
     const { level, position } = this.vehicle;
-    const at = (d: number) => this.world.roads.groundAt(x + dx * d, z + dz * d, position.y, this.world.terrainHeightAt(x + dx * d, z + dz * d), undefined, level);
-    const [behind, ahead] = [at(-JUMP_HILL.radius), at(JUMP_HILL.radius)];
+    const [behind, ahead] = [-JUMP_HILL.radius, JUMP_HILL.radius].map((d) => this.bareGroundAt(x + dx * d, z + dz * d, position.y, level));
     return behind === undefined || ahead === undefined ? 0 : (ahead - behind) / (2 * JUMP_HILL.radius);
   }
 

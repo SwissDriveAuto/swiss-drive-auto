@@ -72,6 +72,8 @@ export const bindings: Messages<typeof en> = {
   'bindings.action.engineSound.short': 'следующий звук двигателя',
   'bindings.action.driveReset.label': 'Обратно на ближайшую дорогу',
   'bindings.action.driveReset.short': 'обратно на дорогу',
+  'bindings.action.jumpHill.label': 'Поставить перед собой горку для прыжка или убрать её',
+  'bindings.action.jumpHill.short': 'горка для прыжка',
   'bindings.action.driveRun.label': 'Перезапустить гонку',
   'bindings.action.driveRun.short': 'перезапустить гонку',
   'bindings.action.raceStart.label': 'На старте гонки: начать её (пешком или в полёте: сесть и стартовать; геймпад: там Y)',

@@ -123,6 +123,7 @@ export const ACTIONS = [
   { id: 'drive-view', group: 'drive', kind: 'button', keys: ['KeyX'], pad: ['b1'] },
   { id: 'vehicle', group: 'drive', kind: 'button', modes: MODES, padModes: ['walk', 'drive'], keys: ['F3'], pad: ['b4'] },
   { id: 'drive-reset', group: 'drive', kind: 'button', keys: ['KeyU'], pad: ['b2'] },
+  { id: 'jump-hill', group: 'drive', kind: 'button', keys: ['KeyG'], pad: ['b15'] },
   { id: 'drive-run', group: 'drive', kind: 'button', keys: ['KeyN'], pad: ['b8'] },
   // (the map's own button restarts a race in a vehicle)
   { id: 'drive-map', group: 'drive', kind: 'button', pad: ['b12'], only: 'pad' },
@@ -191,7 +192,7 @@ export type ActionId = (typeof ACTIONS)[number]['id'];
 export type Action = ActionId | 'hud';
 
 /** What a person does with their own vehicle, and in the air (split-fly.ts: `drive` and `fly` change between the two). */
-const SEAT_ACTIONS: ReadonlySet<Action> = new Set<Action>(['jump', 'throttle', 'steer', 'handbrake', 'lean', 'drive-view', 'drive-reset', 'vehicle', 'vehicle-look', 'drive-map', 'drive', 'fly', 'forward', 'turn', 'look', 'strafe', 'run', 'climb']);
+const SEAT_ACTIONS: ReadonlySet<Action> = new Set<Action>(['jump', 'throttle', 'steer', 'handbrake', 'lean', 'drive-view', 'drive-reset', 'jump-hill', 'vehicle', 'vehicle-look', 'drive-map', 'drive', 'fly', 'forward', 'turn', 'look', 'strafe', 'run', 'climb']);
 /** What is done to the game that everybody plays. */
 const GAME_ACTIONS: ReadonlySet<Action> = new Set<Action>(['pause', 'map', 'settings', 'quality', 'buildings', 'ground', 'roads', 'race-start', 'race-abort', 'drive-run']);
 /** Whose an action is when several people play at one screen; undefined: it does nothing then (walking, the house, the designers, measuring, the help: it lists the keys of one person). Alone, a person does all of them. */

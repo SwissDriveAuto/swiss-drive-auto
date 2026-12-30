@@ -72,6 +72,8 @@ export const bindings: Messages<typeof en> = {
   'bindings.action.engineSound.short': 'zëri tjetër i motorit',
   'bindings.action.driveReset.label': 'Kthehu në rrugën më të afërt',
   'bindings.action.driveReset.short': 'kthehu në rrugë',
+  'bindings.action.jumpHill.label': 'Vendos para teje një kodrinë për të kërcyer, ose hiqe',
+  'bindings.action.jumpHill.short': 'kodrinë për kërcim',
   'bindings.action.driveRun.label': 'Rifillo garën',
   'bindings.action.driveRun.short': 'rifillo garën',
   'bindings.action.raceStart.label': 'Në nisjen e një gare: nise (në këmbë ose duke fluturuar: hyr në makinë dhe nise; leva e lojës: Y aty)',

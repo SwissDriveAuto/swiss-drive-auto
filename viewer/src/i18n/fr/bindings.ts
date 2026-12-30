@@ -72,6 +72,8 @@ export const bindings: Messages<typeof en> = {
   'bindings.action.engineSound.short': 'son de moteur suivant',
   'bindings.action.driveReset.label': 'Revenir sur la route la plus proche',
   'bindings.action.driveReset.short': 'retour sur la route',
+  'bindings.action.jumpHill.label': 'Placer devant toi une butte pour sauter, ou l’enlever',
+  'bindings.action.jumpHill.short': 'butte pour sauter',
   'bindings.action.driveRun.label': 'Recommencer la course',
   'bindings.action.driveRun.short': 'recommencer la course',
   'bindings.action.raceStart.label': 'Au départ d’une course : la lancer (à pied ou en vol : monter et partir ; manette : Y à cet endroit)',

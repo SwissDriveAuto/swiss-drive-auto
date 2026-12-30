@@ -72,6 +72,8 @@ export const bindings: Messages<typeof en> = {
   'bindings.action.engineSound.short': 'prossimo suono del motore',
   'bindings.action.driveReset.label': 'Torna sulla strada più vicina',
   'bindings.action.driveReset.short': 'torna in strada',
+  'bindings.action.jumpHill.label': 'Metti davanti a te una collinetta per saltare, o toglila',
+  'bindings.action.jumpHill.short': 'collinetta per saltare',
   'bindings.action.driveRun.label': 'Ricomincia la gara',
   'bindings.action.driveRun.short': 'ricomincia la gara',
   'bindings.action.raceStart.label': 'Alla partenza di una gara: avviala (a piedi o in volo: sali e parti; pad: lì con Y)',
