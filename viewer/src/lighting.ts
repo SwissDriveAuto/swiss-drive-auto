@@ -73,6 +73,7 @@ import { CachedSunShadow } from './sun-shadow.ts';
 import { Headlights, lightAtNight, nightUniforms, type HeadlightPose, type LampUniforms, type NightUniforms } from './headlights.ts';
 import { lightLook, type LightLook, type LightLookName } from './light-looks.ts';
 import { snowOn } from './snow-cover.ts';
+import { photoTextures, photoUniforms, type PhotoUniforms } from './photo-surfaces.ts';
 import { skyMirrorUniforms } from './sky-mirror.ts';
 import { Snowfall, SnowView, type Shelters } from './snowfall.ts';
 import { LOWEST_VIEW, QUALITY_SETTINGS, shadowDistance, sunDirection, type Quality, type QualitySettings } from './graphics.ts';
@@ -144,7 +145,7 @@ function cloudTexture(): ReturnType<typeof tilingTexture> {
 }
 
 /** Uniforms shared by every patched material (one update reaches all of them). */
-interface WorldUniforms extends NightUniforms {
+interface WorldUniforms extends NightUniforms, PhotoUniforms {
   vtShadowTint: { value: Vector3 };
   vtPhotoDark: { value: Vector2 };
   /** (centre x, centre z, half-size in x, half-size in z) of the area. */
@@ -458,6 +459,7 @@ export class Graphics {
     vtWaterHigh: { value: new Vector3() },
     vtWaterSun: { value: new Vector3() },
     ...skyMirrorUniforms(),
+    ...photoUniforms(),
     ...nightUniforms(),
     ...this.headlights.uniforms,
     vtTunnelLight: { value: new Vector3() },
@@ -484,6 +486,8 @@ export class Graphics {
   private readonly snowy = new WeakSet<Material>();
   /** The snow asked for, 0 … 1; it lies only in the game look (`aim`). */
   private snow = 0;
+  private wantsSurfaces = false;
+  private hasSurfaces = false;
   private readonly renderer: WebGLRenderer;
   private readonly scene: Scene;
 
@@ -501,6 +505,13 @@ export class Graphics {
     scene.add(this.sun, this.hemi, this.oldHemi, this.oldSun, this.sky);
     this.chosen = this.quality = quality;
     this.settings = QUALITY_SETTINGS[quality];
+    this.apply();
+  }
+
+  /** Shows the photographed surfaces or not, at the qualities that have them; they are fetched when one first does. */
+  setSurfaces(on: boolean): void {
+    if (on === this.wantsSurfaces) return;
+    this.wantsSurfaces = on;
     this.apply();
   }
 
@@ -807,6 +818,7 @@ export class Graphics {
     this.uniforms.vtEdge.value.set(sq?.cx ?? 0, sq?.cz ?? 0, sq?.hx ?? 0, sq?.hz ?? 0);
     this.uniforms.vtEdgeWidth.value = atmos && sq ? this.edgeWidth : 0;
     this.uniforms.vtCloudShade.value = atmos ? CLOUD_SHADE : 0;
+    this.applySurfaces(this.wantsSurfaces && base.surfaces);
     for (const sw of this.swaps) sw.mesh.material = sw.other ?? (this.photos ? sw.photo : sw.unlit);
     const shadow = this.sun.shadow;
     this.sun.castShadow = s.shadows;
@@ -820,6 +832,18 @@ export class Graphics {
       shadow.camera.far = s.shadowNear;
       shadow.normalBias = (NORMAL_BIAS_TEXELS * s.shadowNear) / s.shadowMapSize;
     }
+  }
+
+  private applySurfaces(on: boolean): void {
+    this.uniforms.vtPhotoOn.value = on && this.hasSurfaces ? 1 : 0;
+    if (!on || this.hasSurfaces) return;
+    void photoTextures().then((t) => {
+      if (!t || this.hasSurfaces) return;
+      this.hasSurfaces = true;
+      this.uniforms.vtPhoto.value = t.surfaces;
+      this.uniforms.vtWear.value = t.wear;
+      this.apply();
+    });
   }
 
   /** Sets every light, colour and distance of the light look. */

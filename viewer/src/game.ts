@@ -165,6 +165,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   // Lights, sky, fog and shadows by graphics quality (O cycles, `visit.quality`); WebXR always gets low (see lighting.ts).
   // the saved quality, unless the visit names one (`?quality=`, in `urlSettings`)
   const graphics = new Graphics(renderer, scene, QUALITIES[startOptions.quality] ?? DEFAULT_QUALITY);
+  graphics.setSurfaces(true);
   graphics.setShadows(startOptions.shadows);
   graphics.setSky(startOptions.sky);
   graphics.setSnow(startOptions.xmasEdition ? 1 : 0);

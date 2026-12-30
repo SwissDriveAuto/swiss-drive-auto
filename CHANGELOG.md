@@ -20,6 +20,7 @@ The engine's public API is what `viewer/src/engine.ts` exports (the package's `.
 - The new option `defaults` of `startGame`: your own defaults of the player's options, for example the car of a new player ([viewer/ENGINE.md](viewer/ENGINE.md)). Without it, the engine's defaults stay: also the built-in car.
 - A vehicle from a file may have 40,000 triangles (before: 20,000), see-through glass, bare metal and light at its points ([docs/make-a-vehicle.md](docs/make-a-vehicle.md#materials)). A checker of an older version refuses one with more than 20,000.
 - **Streets with many buildings draw faster** at medium and high quality: walls behind other walls cost nothing now. The picture is the same.
+- **Streets, lawns, walls and roofs look like real ones close up** at medium and high quality: photographs of real asphalt with cracks, patches and tyre marks, of paving, grass, plaster, bricks and roof tiles, with their relief in the sun. Old houses have stains, and a few of them show bricks where the plaster is gone. The page fetches the pictures (4 MB) from `./textures/` when they are first shown; without them everything looks as before.
 - **The ground draws faster.** Close to the camera it is made of far fewer triangles, and never off by more than a centimetre there.
 - **A teleport with the car to a bridge over a building arrives on the bridge**, with the car. Before, it ended in the air above the building, and the car stayed behind. A building that is higher than the road, for example over a passage, is still seen from above.
 

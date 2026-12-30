@@ -11,6 +11,11 @@
  *   at another scale and the macro noise hide the tiling (repairs, wear,
  *   colour drift). A stretched sample along the road adds roller grain
  *   between junctions, where the wheel paths follow the lanes.
+ * - at the qualities with photographed surfaces (photo-surfaces.ts) the grain
+ *   and the relief of real asphalt instead, and its wear: cracks, seams
+ *   sealed with tar, patches, stains and tyre marks, from a panel for each
+ *   16 m of road, the same at every visit. The relief catches a low sun, and
+ *   at a flat angle the road takes on some of the sky.
  * - painted markings from the road coordinates of the package (u across,
  *   v along the road in metres; see `ROAD_STYLE_CODES`): centre, lane, edge
  *   and hard-shoulder lines, dashed or solid, slightly worn. They are
@@ -37,7 +42,9 @@ import { ROAD_SHOULDERS, ROAD_STYLE_CODES, ROAD_LANES_CODE, ROAD_TUNNEL_CODE } f
 import { LAMP_SPACING } from './tunnel-mesh.ts';
 import { pavingData, pavingShader } from './paving.ts';
 import { SNOW_GLSL } from './ground-material.ts';
+import { PHOTO_GLSL, photoLayer, photoScale, photoUniforms, WEAR } from './photo-surfaces.ts';
 import { byte, cellular, fbm, hash, noise, tilingTexture } from './procedural.ts';
+import { SKY_MIRROR_GLSL, skyMirrorUniforms } from './sky-mirror.ts';
 
 /** Side of the road texture, px; RGBA8 with mipmaps is about 1.4 MB of GPU memory. */
 export const ROAD_TEXTURE_SIZE = 512;
@@ -90,6 +97,12 @@ varying vec4 vtStyle;
 varying vec2 vtXZ;`;
 
 const FRAGMENT_HEAD = /* glsl */ `
+${SKY_MIRROR_GLSL}
+${PHOTO_GLSL}
+uniform sampler2DArray vtWear;
+// the relief of the surface (its slope to the east and to the south), and how rough it is
+vec2 vtRoadSlope = vec2(0.0);
+float vtRoadRough = 0.92;
 uniform sampler2D vtRoadTex;
 #ifdef ROAD_DESIGN
 uniform sampler2D vtPaving;
@@ -189,6 +202,13 @@ const FRAGMENT_BODY = /* glsl */ `
     vec4 fine2 = texture2D(vtRoadTex, mat2(0.8, 0.6, -0.6, 0.8) * wp * 0.37 + 0.31);
     float macro = texture2D(vtRoadTex, wp * 0.027).a;
     float mid = texture2D(vtRoadTex, mat2(0.6, -0.8, 0.8, 0.6) * wp * 0.071 + 0.53).a;
+    // real asphalt, and what years have left on it: one of the panels for each stretch, mirrored or not (on a junction by the place)
+    vec4 photo = vtPhotoAt(${photoLayer('asphalt')}, wp * ${photoScale('asphalt')});
+    vec2 stretch = style < ${f(S.junction)} ? vec2(u, vtUv.y) : mat2(0.8, 0.6, -0.6, 0.8) * wp;
+    stretch = stretch / vec2(${WEAR.across.toFixed(1)}, ${WEAR.along.toFixed(1)}) + vec2(0.5, 0.0);
+    float pick = fract(sin(dot(floor(stretch) + floor(hw * 16.0), vec2(12.9898, 78.233))) * 43758.5453);
+    vec4 worn = vec4(0.0, 0.5, 0.0, 1.0);
+    if (vtPhotoOn > 0.5) worn = texture(vtWear, vec3(stretch * sign(fract(pick * vec2(17.0, 31.0)) - 0.5), floor(pick * ${WEAR.panels.toFixed(1)})));
     vec3 col;
     float shoulder;
     if (style == ${f(S['deck-side'])}) {
@@ -199,12 +219,21 @@ const FRAGMENT_BODY = /* glsl */ `
       // Coarse aggregate and finer chips share the world-space mip chain, including across junctions.
       float grain = mix(fine.r, fine2.r, 0.35) - 0.5;
       float stone = fine2.g - 0.54;
-      float fleck = 2.0 * grain + 0.23 * stone;
+      float fleck = mix(2.0 * grain + 0.23 * stone, photo.x - 1.0, vtPhotoOn);
+      // (some streets are older than others)
+      float age = vtPhotoOn * mix(0.45, 1.0, smoothstep(0.35, 0.65, macro)) * (style == ${f(S.motorway)} ? 0.4 : 1.0);
+      float crack = worn.r * age;
+      float tar = worn.b * age;
+      vtRoadSlope = photo.yz * vtPhotoOn * (1.0 - tar);
+      vtRoadRough = mix(0.92, 0.8, vtPhotoOn);
       // Weathered, dusty binder gives way to cooler resurfaced areas with broken, soft boundaries.
       float mottling = mix(fine.a, fine2.a, 0.4) - 0.5;
       float repair = smoothstep(0.42, 0.83, mix(mid, macro, 0.38) + 0.24 * mottling);
       col = mix(vec3(0.112, 0.111, 0.109), vec3(0.083, 0.086, 0.091), repair);
       col *= 1.0 + fleck + 0.18 * mottling;
+      col *= (1.0 + 1.1 * age * (2.0 * worn.g - 1.0)) * (1.0 - 0.8 * crack);
+      col = mix(col, vec3(0.02, 0.02, 0.021), 0.85 * tar);
+      vtRoadRough = mix(vtRoadRough, 0.42, tar);
       if (style < ${f(S.junction)}) {
         // Longitudinal roller grain, broken up by the world-space paving underneath.
         float roll = texture2D(vtRoadTex, vec2(u * 0.61, vtUv.y * 0.085) + 0.12 * mid).a - 0.5;
@@ -222,8 +251,10 @@ const FRAGMENT_BODY = /* glsl */ `
         // Keep the box-filtered stripe silhouette, with aggregate showing through the paint.
         float paint = vtPaint(style, u, vtUv.y, hw, lanes);
         float wear = smoothstep(0.2, 0.7, 0.5 * (fine2.r + mid));
-        paint *= clamp(0.65 + 0.25 * wear + 0.52 * fleck, 0.35, 1.0);
+        paint *= clamp(0.65 + 0.25 * wear + 0.52 * fleck, 0.35, 1.0) * (1.0 - 0.85 * crack) * (1.0 - 0.9 * tar);
         col = mix(col, vec3(0.72, 0.72, 0.70), paint);
+        // traffic has polished its tracks
+        vtRoadRough -= 0.08 * wheels * vtPhotoOn * (1.0 - tar);
       } else if (style == ${f(S.gore)}) {
         // bars of 1 m, 2 m apart, that point against the traffic
         float bars = vtDash((vtUv.y - au) * 0.7071, 3.0, 1.0);
@@ -232,6 +263,8 @@ const FRAGMENT_BODY = /* glsl */ `
       // On unmarked roads, let loose grit reach onto the asphalt before
       // the shoulder fades into grass. Vary the worn edge with the gravel.
       float verge = au - hw;
+      // dust and grit gather along the edge
+      col = mix(col, vec3(0.135, 0.125, 0.105) * (1.0 + fleck), vtPhotoOn * 0.45 * smoothstep(-0.75, -0.08, verge) * smoothstep(0.25, 0.6, mid + 0.4 * (fine2.a - 0.5)));
       if (style == ${f(S.none)} && tunnel == 0.0) {
         verge += 0.17 + 0.24 * (mid - 0.5) + 0.16 * (fine2.g - 0.5);
       }
@@ -277,6 +310,36 @@ const FRAGMENT_BODY = /* glsl */ `
     diffuseColor.a *= alpha;
   }`;
 
+/**
+ * Lets paint with a shape of its own on the road (the bars of a crossing, the lines of a car park) look like the
+ * painted lines above: worn off in patches, and first where the stones of the asphalt stand out. Call it before
+ * `Graphics` adopts the material.
+ */
+export function wearPaint(material: Material): void {
+  const previous = material.onBeforeCompile;
+  material.onBeforeCompile = (shader, renderer) => {
+    previous.call(material, shader, renderer);
+    Object.assign(shader.uniforms, photoUniforms());
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec2 vtPaintAt;')
+      .replace('#include <project_vertex>', '#include <project_vertex>\n  vec4 vtPaintOn = vec4(transformed, 1.0);\n#ifdef USE_INSTANCING\n  vtPaintOn = instanceMatrix * vtPaintOn;\n#endif\n  vtPaintAt = (modelMatrix * vtPaintOn).xz;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>\nvarying vec2 vtPaintAt;\nuniform sampler2DArray vtWear;\n${PHOTO_GLSL}\nvec2 vtPaintSlope = vec2(0.0);`)
+      .replace('#include <color_fragment>', /* glsl */ `#include <color_fragment>
+  {
+    vec4 stones = vtPhotoAt(${photoLayer('asphalt')}, vtPaintAt * ${photoScale('asphalt')});
+    float broad = texture(vtWear, vec3(vtPaintAt * vec2(0.13, 0.09), 1.0), 1.5).g + 0.5 * texture(vtWear, vec3(vtPaintAt.yx * vec2(0.031, 0.043), 2.0), 3.0).g - 0.75;
+    float thin = smoothstep(-0.02, 0.16, broad);
+    float left = clamp(1.0 - 0.75 * thin - (0.35 + 1.3 * thin) * max(stones.x - 1.0, 0.0), 0.12, 1.0);
+    diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.1) * stones.x, diffuseColor.rgb * (0.86 + 0.1 * stones.x), left), vtPhotoOn);
+    vtPaintSlope = 0.8 * stones.yz * vtPhotoOn;
+  }`)
+      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n  normal = normalize(normal + (viewMatrix * vec4(vtPaintSlope.x, 0.0, vtPaintSlope.y, 0.0)).xyz);');
+  };
+  const key = material.customProgramCacheKey;
+  material.customProgramCacheKey = () => `${key.call(material)}|vt-paint`;
+}
+
 /** The map and edited shaders share asphalt. Legacy packages keep plain colours. */
 export interface RoadMaterials {
   textured: MeshStandardMaterial;
@@ -284,6 +347,21 @@ export interface RoadMaterials {
   plain: MeshBasicMaterial;
   dispose(): void;
 }
+
+/** The relief in the light of the sun and the lamps. */
+const NORMAL = /* glsl */ `#include <normal_fragment_maps>
+  normal = normalize(normal + (viewMatrix * vec4(vtRoadSlope.x, 0.0, vtRoadSlope.y, 0.0)).xyz);`;
+
+/** What a rough surface mirrors of the sky, more at a flat angle (the usual fit for a dielectric, after Karis). */
+const SHEEN = /* glsl */ `
+  if (vtPhotoOn > 0.0) {
+    vec3 vtTo = normalize(vViewPosition);
+    float vtNv = clamp(dot(vtTo, normal), 0.0, 1.0);
+    vec4 vtR = roughnessFactor * vec4(-1.0, -0.0275, -0.572, 0.022) + vec4(1.0, 0.0425, 1.04, -0.04);
+    float vtA = min(vtR.x * vtR.x, exp2(-9.28 * vtNv)) * vtR.x + vtR.y;
+    vec2 vtAB = vec2(-1.04, 1.04) * vtA + vtR.zw;
+    reflectedLight.indirectSpecular += vtSkySoft((vec4(reflect(-vtTo, normal), 0.0) * viewMatrix).xyz) * max(0.04 * vtAB.x + vtAB.y, 0.0) * VT_OPEN;
+  }`;
 
 export function createRoadMaterials(anisotropy = 1): RoadMaterials {
   const tex = roadTexture(anisotropy);
@@ -294,12 +372,15 @@ export function createRoadMaterials(anisotropy = 1): RoadMaterials {
   // one draw per chunk: three.js would draw a transparent double-sided material twice (back faces, then front)
   textured.forceSinglePass = true;
   textured.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, skyMirrorUniforms(), photoUniforms());
     shader.uniforms.vtRoadTex = { value: tex };
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>${VERTEX_HEAD}`)
       .replace('#include <project_vertex>', '#include <project_vertex>\n  vtUv = vtRoadUv;\n  vtStyle = vtRoadStyle;\n  vtXZ = (modelMatrix * vec4(transformed, 1.0)).xz;');
     shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>${FRAGMENT_HEAD}`).replace('#include <color_fragment>', `#include <color_fragment>${FRAGMENT_BODY}`)
-      .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n  // in a tunnel only its lamps, by day too: no sun, and no blue of the sky\n  reflectedLight.directDiffuse *= VT_OPEN;\n  reflectedLight.indirectDiffuse = reflectedLight.indirectDiffuse * VT_OPEN + diffuseColor.rgb * vtTunnelLight * vtInTunnel;');
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n  roughnessFactor = vtRoadRough;')
+      .replace('#include <normal_fragment_maps>', NORMAL)
+      .replace('#include <lights_fragment_end>', '#include <lights_fragment_end>\n  // in a tunnel only its lamps, by day too: no sun, and no blue of the sky\n  reflectedLight.directDiffuse *= VT_OPEN;\n  reflectedLight.indirectDiffuse = reflectedLight.indirectDiffuse * VT_OPEN + diffuseColor.rgb * vtTunnelLight * vtInTunnel;' + SHEEN);
   };
   textured.customProgramCacheKey = () => 'vt-road';
   const designed = textured.clone();

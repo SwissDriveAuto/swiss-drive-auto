@@ -1,8 +1,8 @@
 /**
  * The facade look of the world package's buildings (`tools/map/README.md` "Layout", Facades): Lambert
  * materials for the merged walls and roofs of a building tile, extended in
- * their shaders, so the facades cost no extra draw calls and no textures
- * beyond one small procedural detail texture.
+ * their shaders, so the facades cost no extra draw calls. They read
+ * one small procedural detail texture and the photographs of photo-surfaces.ts.
  *
  * - **Walls** read two attributes the build writes per vertex
  *   (tools/map/facade-style.ts): the position along the facade and above
@@ -20,8 +20,9 @@
  *   the open loggias of blocks lie behind the wall's face (the view ray is
  *   followed to their plane), with reveals and the shadow the sun throws into
  *   them. Glass is dark with the sky, its clouds and a skyline mirrored by a
- *   Fresnel term (sky-mirror.ts). Plaster weathers; rain pipes at the corners,
- *   air conditioners under some windows of blocks.
+ *   Fresnel term (sky-mirror.ts). Plaster weathers: stains and dirt below the sills
+ *   of old houses, and gaps with bricks behind them in a few; rain pipes at the
+ *   corners, air conditioners under some windows of blocks.
  * - **Churches and chapels** (walls with a negative length) have one row of
  *   tall, narrow windows with a round or a pointed top instead of storeys, a
  *   portal and a round window in some gables, sound openings with louvres at
@@ -47,6 +48,7 @@ import { BackSide, DoubleSide, MeshLambertMaterial, type BufferGeometry, type Ma
 import { CHURCH_WALL, CHURCH_WINDOW_SHARE, CLOCK, FACADE_PALETTES, FACADE_UNIT, FLOOR0, GRAND_CODE, GRAND_STOREY, GROUND_SILL, HALL_ACCENTS, HALL_HIGH, MODERN_COLOURS, ROOF_PATTERN_AVERAGE, SHUTTER_COLOURS, STOREY_EXTRA, TOWN_TALL, WINDOW_AVERAGE, WINDOW_CLEAR, WINDOW_MARGIN, WINDOW_SHARE, WINDOW_SIZES, type Rgb } from '../../tools/map/facade-style.ts';
 import { GROUND_KNOTS, TOP_UNIT } from './facade-ground.ts';
 import { AIRPORT_GLSL } from './facade-airport.ts';
+import { PHOTO_GLSL, photoLayer, photoScale, photoUniforms } from './photo-surfaces.ts';
 import { byte, cellular, fbm, noise, tilingTexture } from './procedural.ts';
 import { snowOn } from './snow-cover.ts';
 import { SKY_MIRROR_GLSL } from './sky-mirror.ts';
@@ -159,6 +161,7 @@ varying vec4 vtTp;
 uniform sampler2D vtFacadeTex;
 ${PALETTES}
 ${COMMON}
+${PHOTO_GLSL}
 ${SKY_MIRROR_GLSL}
 ${WINDOW_LIGHT_GLSL}
 ${TOWN_LIGHTS_GLSL}
@@ -228,6 +231,10 @@ const WALL_FRAGMENT_BODY = `
   // metres per pixel, and whether the building has windows
   float vtPw = 0.0;
   float vtHomes = 0.0;
+  // along and up the wall in view space, a metre each, and how its surface leans along them
+  vec3 vtTu = vec3(0.0);
+  vec3 vtTv = vec3(0.0);
+  vec2 vtWallSlope = vec2(0.0);
   {
     float u = vtFa.x;
     float v = vtFa.y;
@@ -289,6 +296,8 @@ const WALL_FRAGMENT_BODY = `
         // along and up the wall in view space (vViewPosition points from the wall to the eye)
         vec3 tu = -(px * dv.y - py * dv.x) / det;
         vec3 tv = -(py * du.x - px * du.y) / det;
+        vtTu = tu;
+        vtTv = tv;
         vec3 tn = normalize(cross(tu, tv));
         vec3 eye = normalize(vViewPosition);
         tn *= dot(tn, eye) < 0.0 ? -1.0 : 1.0;
@@ -359,12 +368,36 @@ const WALL_FRAGMENT_BODY = `
       grain = vec3(mix(1.0, tint * (0.8 + 0.4 * tex.b) * (1.0 - 0.55 * gap), fine));
     }
     // plaster weathers: broad patches, and rain streaks down the wall
+    float age = airport ? 0.0 : vtHash(vec2(seed, 8.3));
+    float worn = mat == 4 || airport ? 0.0 : smoothstep(0.3, 1.0, age) * (grand || church ? 0.3 : 1.0);
+    // how much of the wall something lies over: trims, sills, a pipe
+    float cover = 0.0;
+    float streaks = 0.5;
+    float bricks = 0.0;
+    vec3 wall = base * grain;
     if (mat == 0 || mat == 4 || mat >= 6) {
       float patches = texture2D(vtFacadeTex, vec2(u, v) * 0.043 + seed * 0.17).a;
-      float streaks = texture2D(vtFacadeTex, vec2(u * 0.31, v * 0.019) + seed * 0.11).g;
+      streaks = texture2D(vtFacadeTex, vec2(u * 0.31, v * 0.019) + seed * 0.11).g;
       grain *= 0.86 + 0.2 * patches + 0.07 * streaks;
+      // the oldest houses have lost some of their plaster, most of it near the ground: a crisp edge, and bricks behind it
+      float gap = 0.5 * patches + 0.5 * tex.a + 0.07 * smoothstep(1.6, 0.0, v - g) - 0.03 * streaks;
+      float edge = mix(0.71, 0.66, smoothstep(0.8, 1.0, age));
+      if (vtPhotoOn > 0.5 && age > 0.8 && (mat == 0 || mat == 7) && !grand && !church) bricks = smoothstep(edge, edge + max(0.006, 0.6 * pw), gap) * fine;
+      bool old = worn > 0.0;
+      vec2 at = vec2(u, -v) + vec2(fract(seed * 0.37), fract(seed * 0.71)) * 3.0;
+      vec4 photo = vtPhotoAt(bricks > 0.5 ? ${photoLayer('brick')} : old ? ${photoLayer('stains')} : ${photoLayer('plaster')}, at * (old ? ${photoScale('stains')} : ${photoScale('plaster')}));
+      // (stronger in some places than in others: so the picture's three metres do not repeat along a front)
+      float much = vtPhotoOn * (old ? 0.9 * worn * smoothstep(0.35, 0.7, patches + 0.2 * smoothstep(3.0, 0.0, v - g)) : 0.85);
+      grain *= mix(1.0, photo.x, much) * (1.0 + much * (photo.w - 0.5) * vec3(0.12, 0.0, -0.14));
+      vtWallSlope = photo.yz * vtPhotoOn * mix(0.55, 1.0, bricks);
+      wall = base * grain;
+      if (bricks > 0.0) {
+        // (the plaster is two centimetres thick: its upper edge throws a shadow)
+        float rim = smoothstep(edge + 0.02, edge, gap);
+        vec3 brick = vec3(0.33, 0.155, 0.10) * photo.x * (1.0 + (photo.w - 0.5) * vec3(0.5, 0.0, -0.4)) * (1.0 - 0.45 * rim);
+        wall = mix(wall, brick, bricks);
+      }
     }
-    vec3 wall = base * grain;
 
     // ---- windows: per style width, height, bay, sill, shutters, doors
     float ww = 0.0; float wh = 0.0; float bay = 3.0; float sill = ${f(WINDOW_SIZES.plaster.sill)};
@@ -515,7 +548,8 @@ const WALL_FRAGMENT_BODY = `
       vec3 trim = mix(base, vec3(0.86, 0.84, 0.79), 0.65);
       float course = k > 0.5 ? vtBox(v - floorY, -0.14, 0.12, pv) : 0.0;
       float edge = vtTop(clamp(u, 0.0, L), L, E, Ur, R) - v;
-      col = mix(col, trim, max(course, vtBox(edge, 0.0, 0.42, pv)));
+      cover = max(course, vtBox(edge, 0.0, 0.42, pv));
+      col = mix(col, trim, cover);
       col *= 1.0 - 0.3 * max(vtBox(v - floorY, -0.22, -0.14, pv) * step(0.5, k), vtBox(edge, 0.42, 0.56, pv));
       if (k < 0.5) col *= 0.9 - 0.16 * vtBox(fract((v - g) / 0.42), 0.0, 0.07, pv / 0.42);
     }
@@ -532,9 +566,11 @@ const WALL_FRAGMENT_BODY = `
         col *= 1.0 - 0.24 * shaft * vtBox(p, 0.2, 0.36, pu + 0.05);
         col = mix(col, trim * (0.97 + 0.06 * tex.g), shaft * vtBox(p, -1.0, 0.2, pu));
         col = mix(col, trim * 1.05, ends * vtBox(p, -1.0, 0.29, pu));
+        cover = max(shaft * vtBox(p, -1.0, 0.2, pu), ends * vtBox(p, -1.0, 0.29, pu));
       }
       // the cornice: a frieze, a row of small blocks and the ledge over them with its shadow
       col = mix(col, trim, vtBox(edge, 0.0, 0.85, pv));
+      cover = max(cover, vtBox(edge, 0.0, 0.85, pv));
       col *= 1.0 - 0.34 * vtBox(edge, 0.3, 0.52, pv) * mix(0.5, step(0.5, fract(u / 0.42)), fine);
       col *= 1.0 - 0.3 * vtBox(edge, 0.85, 1.05, pv);
       if (k < 0.5) {
@@ -558,6 +594,12 @@ const WALL_FRAGMENT_BODY = `
       bool strip = loggia || (mat == 6 && j >= 0.0 && j < n && mod(j + floor(h1 * 4.0), period) < 0.5);
       if (strip) col = mix(col, accent * grain, mix(0.75, 0.0, mapColour));
       if (mat == 6) col *= 1.0 - 0.2 * max(vtBox(abs(v - floorY), -1.0, 0.025, pv), vtBox(abs(abs(x) - 0.5 * bay), -1.0, 0.02, pu));
+    }
+    // in a block some people had their own flat insulated and painted, in a colour of their own
+    if (mat == 6 && !airport && worn > 0.2 && n > 1.5 && j >= 0.0 && j < n && k > 0.5 && !loggia) {
+      float own = vtHash(vec2(floor((j + floor(h1 * 2.0)) * 0.5) + fkey, k * 3.3));
+      vec3 paints[4] = vec3[4](vec3(0.72, 0.68, 0.56), vec3(0.62, 0.66, 0.60), vec3(0.74, 0.60, 0.46), vec3(0.70, 0.70, 0.68));
+      if (own < 0.09 && floorY + storey < topAt + 0.6) col = mix(col, paints[int(own * 44.0)] * (0.96 + 0.08 * tex.g), 0.75 * (1.0 - mapColour));
     }
     float glass = 0.0;
     float opening = 0.0;
@@ -632,6 +674,7 @@ const WALL_FRAGMENT_BODY = `
       if (((mat == 0 && h2 > 0.55) || (mat == 7 && E > 5.5 && !shop)) && !band) {
         float surround = (1.0 - inWin) * (arched ? vtArch(x, y + 0.13, 0.5 * ww + 0.13, wh + 0.26, false, pw) : vtBox(x, -0.5 * ww - 0.13, 0.5 * ww + 0.13, pu) * vtBox(y, -0.13, wh + 0.13, pv));
         col = mix(col, mat == 7 ? mix(base, vec3(0.86, 0.84, 0.79), 0.65) : base * 1.08 + 0.03, surround);
+        cover = max(cover, surround);
       }
       if (grand && k > 0.5 && !arched) {
         // a hood over the window, its shadow, and a panel under the sill
@@ -640,6 +683,7 @@ const WALL_FRAGMENT_BODY = `
         vec3 trim = mix(base, vec3(0.86, 0.84, 0.79), 0.72);
         float wide = vtBox(across, -1.0, 1.0, pu);
         col = mix(col, trim, wide * vtBox(y - wh, 0.2, 0.34 + rise, pv));
+        cover = max(cover, wide * vtBox(y - wh, 0.2, 0.34 + rise, pv));
         col *= 1.0 - 0.3 * wide * vtBox(y - wh, 0.08, 0.2, pv);
         col = mix(col, trim, 0.7 * vtBox(x, -0.5 * ww, 0.5 * ww, pu) * vtBox(y, -0.5, -0.16, pv));
       }
@@ -648,6 +692,11 @@ const WALL_FRAGMENT_BODY = `
       float inset = halfW - abs(x);
       float head = wh - y;
       float shade = 1.0;
+      if (!band && !shop) {
+        // what the rain washes off the sill runs down the wall, most of it at the sill's ends
+        float run = vtBox(x, -halfW - 0.09, halfW + 0.09, pu + 0.06) * smoothstep(-1.5, -0.08, y) * (1.0 - vtBox(y, -0.08, 100.0, pv));
+        col *= 1.0 - run * (0.1 + 0.9 * worn) * clamp(0.1 + 1.6 * (streaks - 0.42) + 0.12 * smoothstep(0.2, 0.0, inset), 0.0, 0.42) * vtPhotoOn;
+      }
       if (!band) {
         float sillShade = vtBox(inset, -0.07, ww, pu) * vtBox(y, -0.22, -0.06, pv);
         col *= 1.0 - 0.38 * sillShade * smoothstep(-0.22, -0.08, y);
@@ -660,6 +709,7 @@ const WALL_FRAGMENT_BODY = `
         shade *= 1.0 - 0.5 * sunOn * (1.0 - vtBox(sx, -halfW, halfW, pu + 0.015) * vtBox(sy, -1.0, wh, pv + 0.015));
       }
       col = mix(col, vec3(0.62, 0.60, 0.56), inSill);
+      cover = max(cover, inSill);
       // the reveal: its sides, the dark head and the light sill
       vec3 reveal = base * (yi < 0.0 ? 0.86 : yi > wh ? 0.42 : 0.62);
       col = mix(col, mix(reveal, frame * shade, within), inWin);
@@ -765,6 +815,7 @@ const WALL_FRAGMENT_BODY = `
       vec3 pc = base * mix(vec3(1.06), vec3(0.8), step(0.6, h2)) * (0.94 + 0.1 * tex.g);
       pc *= 1.0 - 0.25 * vtBox(y, 0.93, 1.0, pv);
       col = mix(col, pc, parapet);
+      cover = max(cover, max(parapet, upper));
       glass *= 1.0 - parapet;
       room *= 1.0 - parapet;
       col *= 1.0 - 0.35 * inside * vtBox(y, -0.14, 0.0, pv);
@@ -836,6 +887,7 @@ const WALL_FRAGMENT_BODY = `
       col *= 1.0 - 0.3 * run * vtBox(at, -0.14, 0.12, pu + 0.05);
       float pipe = run * vtBox(at, -0.05, 0.05, pu);
       col = mix(col, vec3(0.34, 0.35, 0.36) * (0.62 + 0.5 * sqrt(max(0.0, 1.0 - at * at * 400.0))) * (1.0 - 0.35 * vtBox(fract(v / 2.0), 0.0, 0.02, pv / 2.0)), pipe);
+      cover = max(cover, pipe);
     }
     if (mat == 6 && win && !loggia && vtHash(vec2(j * 5.7 + fkey, k * 7.3)) > 0.86 && k > 0.5) {
       // an air conditioner under some windows
@@ -873,6 +925,7 @@ const WALL_FRAGMENT_BODY = `
       room += vtWindowLight * face * min(dial, 1.0) * 0.45;
     }
     vtGlass = glass * detail;
+    vtWallSlope *= 1.0 - max(opening, 0.85 * cover);
     vtRoom = room;
     vtPw = pw;
     // (the rows of a terminal stay rows from afar, not the points of homes)
@@ -915,6 +968,7 @@ varying vec3 vtRoofP;
 varying vec3 vtRoofN;
 uniform sampler2D vtFacadeTex;
 ${COMMON}
+${PHOTO_GLSL}
 `;
 const ROOF_FRAGMENT_BODY = `
   // what the tiles add to the normal, world space
@@ -935,6 +989,9 @@ const ROOF_FRAGMENT_BODY = `
     float sat = (mx - min(rc.r, min(rc.g, rc.b))) / max(mx, 1e-3);
     float p = 1.0;
     float scale = 0.3;
+    bool clay = rc.r > rc.g * 1.2 && rc.r > rc.b * 1.3;
+    // (the roofs of a building have one colour: a number of its own)
+    float house = vtHash(floor(rc.rg * 600.0) + floor(rc.b * 600.0) * 0.37);
     vec3 across = vec3(-hd.y, 0.0, hd.x);
     vec3 upward = vec3(-hd.x * nr.y, sinT, -hd.y * nr.y);
     if (abs(nr.y) > 0.99 || sinT < 0.14) {
@@ -947,7 +1004,7 @@ const ROOF_FRAGMENT_BODY = `
       p *= 1.0 - 0.3 * step(0.95, vtHash(lane + 3.7));
       p *= 1.0 - 0.18 * vtBox(abs(fract(vtRoofP.x + 0.5) - 0.5), -1.0, 0.025, pw);
       scale = 0.6;
-    } else if (rc.r > rc.g * 1.2 && rc.r > rc.b * 1.3) {
+    } else if (clay) {
       // clay tiles: round tiles in columns of 20 cm, courses of 38 cm
       float c = fract(a / 0.2);
       float r = fract(s / 0.38);
@@ -987,6 +1044,14 @@ const ROOF_FRAGMENT_BODY = `
     float gone = smoothstep(0.08, 0.35, pw / scale);
     pattern = mix(p, ${f(ROOF_PATTERN_AVERAGE)}, gone);
     vtBump *= 1.0 - gone;
+    if (vtPhotoOn > 0.5 && sinT >= 0.14 && abs(nr.y) <= 0.99 && !(sat < 0.16 && lum > 0.2) && !(sat < 0.2 && vtRoofP.y > 500.0)) {
+      // tiles from a photograph: flat ones, or on some clay roofs pantiles (it fades into its mean by itself)
+      bool pan = clay && house > 0.45;
+      vec4 photo = vtPhotoAt(pan ? ${photoLayer('pantiles')} : ${photoLayer('tiles')}, vec2(a, -s) * (pan ? ${photoScale('pantiles')} : ${photoScale('tiles')}));
+      pattern = ${f(ROOF_PATTERN_AVERAGE)} * mix(1.0, photo.x, 0.9);
+      vtBump = across * photo.y * 0.8 - upward * photo.z * 0.8;
+      rc *= 1.0 + (photo.w - 0.5) * vec3(0.45, -0.02, -0.35);
+    }
     // weathering patches of a few metres, seen from further away (averaging 1)
     float weather = texture2D(vtFacadeTex, vtRoofP.xz * 0.0625 + vec2(0.37, 0.71)).a;
     pattern *= mix(0.78 + 0.44 * weather, 1.0, smoothstep(0.8, 2.5, pw));
@@ -1016,7 +1081,7 @@ export function createFacadeMaterials(anisotropy = 1, patch: (m: Material) => vo
     m.name = name;
     m.defines = {};
     m.onBeforeCompile = (shader) => {
-      shader.uniforms.vtFacadeTex = { value: tex };
+      Object.assign(shader.uniforms, photoUniforms(), { vtFacadeTex: { value: tex } });
       compile(shader);
     };
     m.customProgramCacheKey = () => `${name}${'VT_FACADE_LOW' in m.defines! ? '-low' : ''}`;
@@ -1031,6 +1096,7 @@ export function createFacadeMaterials(anisotropy = 1, patch: (m: Material) => vo
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>${WALL_FRAGMENT_HEAD}`)
       .replace('#include <color_fragment>', `#include <color_fragment>${WALL_FRAGMENT_BODY}`)
+      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n  normal = normalize(normal + vtWallSlope.x * vtTu - vtWallSlope.y * vtTv);')
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>${WALL_REFLECTION}`);
   });
   const roofs = make('vt-facade-roofs', (shader) => {

@@ -12,7 +12,8 @@
  *   Forced in a WebXR session (the Quest 2 budget: no real-time shadows).
  * - **medium**: a sun with two cascaded shadow maps of 1024² each (three.js
  *   `SunLight`), a gradient sky with a sun glow, haze fog and an edge fade,
- *   a film curve as tone mapping (film-tone.ts).
+ *   a film curve as tone mapping (film-tone.ts), and photographs of real
+ *   surfaces close up (photo-surfaces.ts).
  * - **high**: as medium, with 2048² cascades reaching further and softer
  *   shadow edges.
  */
@@ -100,13 +101,15 @@ export interface QualitySettings {
   shadowFar: number;
   /** Atmospheric look: gradient sky with the sun, haze fog, edge fade, tone mapping, lit terrain shadows. */
   atmosphere: boolean;
+  /** Streets, walls and roofs with the grain of real ones (photo-surfaces.ts). */
+  surfaces: boolean;
 }
 
 export const QUALITY_SETTINGS: Record<Quality, QualitySettings> = {
-  lowest: { shadows: false, shadowMapSize: 0, shadowRadius: 0, shadowNear: 0, shadowFar: 0, atmosphere: false },
-  low: { shadows: false, shadowMapSize: 0, shadowRadius: 0, shadowNear: 0, shadowFar: 0, atmosphere: false },
-  medium: { shadows: true, shadowMapSize: 1024, shadowRadius: 1.5, shadowNear: 200, shadowFar: 1200, atmosphere: true },
-  high: { shadows: true, shadowMapSize: 2048, shadowRadius: 2, shadowNear: 320, shadowFar: 2000, atmosphere: true },
+  lowest: { shadows: false, shadowMapSize: 0, shadowRadius: 0, shadowNear: 0, shadowFar: 0, atmosphere: false, surfaces: false },
+  low: { shadows: false, shadowMapSize: 0, shadowRadius: 0, shadowNear: 0, shadowFar: 0, atmosphere: false, surfaces: false },
+  medium: { shadows: true, shadowMapSize: 1024, shadowRadius: 1.5, shadowNear: 200, shadowFar: 1200, atmosphere: true, surfaces: true },
+  high: { shadows: true, shadowMapSize: 2048, shadowRadius: 2, shadowNear: 320, shadowFar: 2000, atmosphere: true, surfaces: true },
 };
 
 export interface Vec3 {

@@ -18,6 +18,9 @@
  *   rock, pebbles, scree, snow, noise; no downloaded assets), each sampled at
  *   two scales and turned against each other so the tiling does not show;
  *   rock is projected from three sides on steep faces;
+ * - close up lays photographs of real slabs, gravel and grass on them, with
+ *   their relief (photo-surfaces.ts; at the qualities that have them): one
+ *   lookup, of what there is most of at a place;
  * - draws water dark, with small drifting ripples that reflect the sky by a
  *   Fresnel term and glint in the sun (the time and the sun's direction are
  *   lighting.ts's shared uniforms);
@@ -34,6 +37,7 @@
 import { BufferAttribute, DataTexture, LinearFilter, LinearMipmapLinearFilter, MeshLambertMaterial, NoColorSpace, RedFormat, RGFormat, RGBAFormat, UnsignedByteType, type PixelFormat, type BufferGeometry, type Texture } from 'three';
 import type { GroundTile } from '../../tools/map/world/ground-format.ts';
 import { rowTexels, vineBandsGlsl } from './vine-rows.ts';
+import { PHOTO_GLSL, photoLayer, photoScale, photoUniforms } from './photo-surfaces.ts';
 import { byte, cellular, fbm, hash, noise, tilingTexture, wrap } from './procedural.ts';
 
 /** Side of the procedural detail textures, px (two RGBA8 with mipmaps: about 0.7 MB of GPU memory). */
@@ -233,6 +237,22 @@ vec3 vtLawnTint(vec3 gc) {
   return mix(gc, ${vec3(PALETTE.lawn)}, 0.72);
 }`;
 
+/**
+ * `vtPavement(p, dist, photo, macro, stone)`: the colour of a pavement at `p` (plan, m), `dist` m away: slabs, from
+ * the photograph `photo` (`vtPhotoAt` of `slabs`) or drawn here. `macro`: a broad noise; `stone`: the pebbles of `vtDetA`.
+ * Shared with the raised pavements of sidewalks.ts. Needs `PHOTO_GLSL`.
+ */
+export const PAVEMENT_GLSL = /* glsl */ `
+vec3 vtPavement(vec2 p, float dist, vec4 photo, float macro, float stone) {
+  // slabs of half a metre, each its own shade, joints between them close by
+  vec2 slab = p * 2.0 + vec2(0.5 * mod(floor(p.y * 2.0), 2.0), 0.0);
+  vec2 joint = abs(fract(slab) - 0.5);
+  float tone = fract(sin(dot(floor(slab), vec2(12.9898, 78.233))) * 43758.5453);
+  float drawn = (0.8 + 0.4 * stone) * mix(1.0, (0.92 + 0.16 * tone) * (1.0 - 0.3 * smoothstep(0.465, 0.485, max(joint.x, joint.y))), smoothstep(45.0, 12.0, dist));
+  vec3 real = photo.x * (1.0 + (photo.w - 0.5) * vec3(0.22, 0.02, -0.24));
+  return ${vec3(PALETTE.asphalt)} * mix(vec3(drawn), real, vtPhotoOn) * (0.86 + 0.28 * macro);
+}`;
+
 const VERTEX_HEAD = /* glsl */ `
 varying vec3 vtGP;
 varying vec3 vtGN;
@@ -264,6 +284,10 @@ varying vec3 vtGN;
 varying vec2 vtGUv;
 float vtWater;
 vec3 vtWaterLight;
+// the relief of the ground, its slope to the east and to the south
+vec2 vtGroundSlope = vec2(0.0);
+${PHOTO_GLSL}
+${PAVEMENT_GLSL}
 // a share sharpened into a crisp, noisy edge near the camera (k: 0 sharp … 1 as stored)
 float vtSharp(float w, float n, float width, float k) {
   return mix(smoothstep(0.5 - width, 0.5 + width, w + (n - 0.5) * 0.6 * width * 2.0), w, k);
@@ -279,6 +303,8 @@ vec3 vtGroundColour() {
   vec4 dA1 = texture2D(vtDetA, p * (1.0 / 6.7));
   vec4 dA2 = texture2D(vtDetA, mat2(0.8, 0.6, -0.6, 0.8) * p * (1.0 / 29.0) + 0.37);
   vec4 dB1 = texture2D(vtDetB, p * (1.0 / 11.3));
+  // (sampled outside any branch: a texture lookup in a branch has no reliable derivatives for its mip level)
+  float gf = texture2D(vtDetA, mat2(0.6, 0.8, -0.8, 0.6) * p * (1.0 / 0.8) + 0.71).r;
   vec4 dB2 = texture2D(vtDetB, mat2(0.6, -0.8, 0.8, 0.6) * p * (1.0 / 83.0) + 0.53);
   float macro = texture2D(vtDetB, p * (1.0 / 730.0)).b;
   float macro2 = texture2D(vtDetB, mat2(0.8, -0.6, 0.6, 0.8) * p * (1.0 / 3100.0) + 0.21).b;
@@ -296,8 +322,11 @@ vec3 vtGroundColour() {
   float snow = vtSharp(a.a, mid, 0.2, k);
   float water = vtSharp(b.r, dB2.b, 0.12, k);
   float wet = vtSharp(b.g, mid, 0.25, k);
-  float gravel = vtSharp(laid.b, mix(0.5, dB1.a, 0.35), 0.16, k);
-  float asphalt = vtSharp(laid.a, mix(0.5, dB1.a, 0.15), 0.12, k);
+  // (close by the blades of the grass make its edge)
+  float blades = (gf - 0.5) * 0.3 * smoothstep(40.0, 10.0, dist);
+  float crisp = mix(0.45, 1.0, smoothstep(12.0, 60.0, dist));
+  float gravel = vtSharp(laid.b - blades, mix(0.5, dB1.a, 0.35), 0.16 * crisp, k);
+  float asphalt = vtSharp(laid.a - blades, mix(0.5, dB1.a, 0.15), 0.12 * crisp, k);
   // steep faces are rock, except under water, snow and roads
   float steep = smoothstep(0.74, 0.56, n.y + (mid - 0.5) * 0.18);
   float soft = max(0.0, 1.0 - water - snow - asphalt - gravel);
@@ -317,9 +346,15 @@ vec3 vtGroundColour() {
   vec3 gc = vtGrassTintOf(p, vtGP.y, k, macro, macro2, mid);
   // close up a finer grass sample too (blades and tufts at a few centimetres)
   float gd = mix(dA1.r, dA2.r, 0.4);
-  // (sampled outside any branch: a texture lookup in a branch has no reliable derivatives for its mip level)
-  float gf = texture2D(vtDetA, mat2(0.6, 0.8, -0.8, 0.6) * p * (1.0 / 0.8) + 0.71).r;
   gd = mix(mix(gd, gf, 0.6), gd, smoothstep(15.0, 60.0, dist));
+  // the photograph of what there is most of here (on the line between two the lookup takes their mean: that does not show)
+  float paved = step(0.5, asphalt);
+  float stony = step(0.5, gravel) * (1.0 - paved);
+  vec4 photo = vtPhotoAt(paved * ${photoLayer('slabs')} + stony * ${photoLayer('gravel')} + (1.0 - paved - stony) * ${photoLayer('grass')}, p * (paved * ${photoScale('slabs')} + stony * ${photoScale('gravel')} + (1.0 - paved - stony) * ${photoScale('grass')}));
+  float lawnLike = vtPhotoOn * (1.0 - paved - stony);
+  gd = mix(gd, clamp(0.5 * photo.x + 0.5 * (gd - 0.5), 0.0, 1.2), lawnLike);
+  gc *= 1.0 + lawnLike * (photo.w - 0.5) * vec3(0.7, -0.05, -0.2);
+  vtGroundSlope = photo.yz * vtPhotoOn * (paved * 0.8 + 0.55 * stony + 0.7 * lawnLike) * (1.0 - max(water, snow));
 #ifdef VT_LAWN
   // (what people laid out keeps its edges)
   float mown = smoothstep(0.2, 0.8, texture2D(vtLawn, vtGUv).r);
@@ -347,16 +382,11 @@ vec3 vtGroundColour() {
   vec3 snc = ${SNOW_GLSL} * (0.9 + 0.2 * dB2.a);
   vec3 wc = ${vec3(PALETTE.water)} * (0.9 + 0.2 * macro);
   vec3 wlc = mix(${vec3(PALETTE.wetland)} * (0.7 + 0.6 * dA1.r), wc, smoothstep(0.62, 0.7, dB2.a) * 0.7);
-  vec3 grc = ${vec3(PALETTE.gravel)} * (0.6 + 0.8 * dA1.a) * (0.9 + 0.2 * mid);
-  // pavements and squares: slabs of half a metre, each its own shade, joints between them close by
-  vec2 slab = p * 2.0 + vec2(0.5 * mod(floor(p.y * 2.0), 2.0), 0.0);
-  vec2 joint = abs(fract(slab) - 0.5);
-  // but not beside a motorway: that is the asphalt of the road, marked with some wetland (class tarmac, ground-format.ts)
+  vec3 grc = ${vec3(PALETTE.gravel)} * mix(vec3(0.6 + 0.8 * dA1.a), photo.x * (1.0 + (photo.w - 0.5) * vec3(0.3, 0.0, -0.35)), vtPhotoOn * stony) * (0.9 + 0.2 * mid);
+  // pavements and squares; but beside a motorway it is the asphalt of the road, marked with some wetland (class tarmac, ground-format.ts)
   float isTarmac = smoothstep(0.06, 0.13, laid.g / max(laid.a, 0.01)) * step(0.05, laid.a);
-  float slabs = smoothstep(45.0, 12.0, dist) * (1.0 - isTarmac);
-  float tone = fract(sin(dot(floor(slab), vec2(12.9898, 78.233))) * 43758.5453);
-  vec3 ac = mix(${vec3(PALETTE.asphalt)}, ${vec3(PALETTE.tarmac)}, isTarmac) * (0.8 + 0.4 * dA1.a) * (0.86 + 0.28 * macro);
-  ac *= mix(1.0, (0.92 + 0.16 * tone) * (1.0 - 0.3 * smoothstep(0.465, 0.485, max(joint.x, joint.y))), slabs);
+  vec3 ac = mix(vtPavement(p, dist, mix(vec4(1.0, 0.0, 0.0, 0.5), photo, paved), macro, dA1.a), ${vec3(PALETTE.tarmac)} * (0.8 + 0.4 * dA1.a) * (0.86 + 0.28 * macro), isTarmac);
+  vtGroundSlope *= 1.0 - isTarmac;
   // winter: the snow takes its part of the open ground (no texture lookups in the branch)
   if (vtSnow > 0.0) {
     // (the blades stick out close by only: from afar their fine pattern would shimmer)
@@ -405,7 +435,7 @@ const MAP_BODY = /* glsl */ `
   diffuseColor.rgb = vtGroundColour();`;
 
 const NORMAL_BODY = /* glsl */ `
-  normal = normalize(mix(normal, normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz), vtWater));`;
+  normal = normalize(mix(normal, normalize((viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz), vtWater) + (viewMatrix * vec4(vtGroundSlope.x, 0.0, vtGroundSlope.y, 0.0)).xyz);`;
 
 const EMISSIVE_BODY = /* glsl */ `
   totalEmissiveRadiance += vtWaterLight;`;
@@ -435,6 +465,7 @@ export class GroundLook {
     m.name = 'ground';
     if (lawn || vines) m.defines = { ...(lawn ? { VT_LAWN: 1 } : {}), ...(vines ? { VT_VINES: 1 } : {}) };
     m.onBeforeCompile = (shader) => {
+      Object.assign(shader.uniforms, photoUniforms());
       shader.uniforms.vtLcA = { value: lcA };
       shader.uniforms.vtLcB = { value: lcB };
       shader.uniforms.vtDetA = { value: this.detailA };
