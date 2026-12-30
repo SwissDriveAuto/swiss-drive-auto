@@ -137,7 +137,11 @@ export class Driving {
     for (const v of [this.car, this.bike, this.kart]) {
       v.onStep = (dt) => {
         this.onStep?.(dt);
-        if (this.hills.length && !v.raceRules) this.hillRide.step(v, this.hills, (x, z, dx, dz) => this.slopeAt(x, z, dx, dz), this.onHill);
+        if (v === this.bike && this.bike.crash) {
+          // (who has fallen gets nothing from a hill)
+          v.boost = undefined;
+          v.snug = false;
+        } else if ((this.hills.length || this.hillRide.waits) && !v.raceRules) this.hillRide.step(v, this.hills, (x, z, dx, dz) => this.slopeAt(x, z, dx, dz), this.onHill);
         else v.snug = false;
       };
     }
@@ -163,6 +167,7 @@ export class Driving {
     const p = from.position;
     const speed = from.grounded ? from.speed : 0;
     this.kind = kind;
+    this.hillRide.reset();
     const to = this.vehicle;
     if (this.placed) {
       to.place(p.x, p.z, from.yaw, p.y + 0.3, from.level);
@@ -295,6 +300,7 @@ export class Driving {
 
   /** As `placeAt`, but back on the nearest road (keeping the heading) if that spot is inside a building. */
   placeClear(x: number, z: number, yaw: number, nearY?: number, level?: Level): void {
+    this.hillRide.reset();
     this.placeAt(x, z, yaw, nearY, level);
     this.outOfWalls();
   }
@@ -440,6 +446,7 @@ export class Driving {
     // a tunnel only from inside it (not from the hill or the road above)
     const hit = this.roadOf(x, z, nearY, ROAD_REACH, yaw, level);
     if (!hit) return false;
+    this.hillRide.reset();
     // keep right on a two-lane road
     const lane = hit.segment.half >= 2.5 ? hit.segment.half / 2 : 0;
     const px = hit.x + Math.cos(hit.yaw) * lane;

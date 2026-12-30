@@ -848,6 +848,8 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     say: (s, text) => void (splitMaps.say(s, text) || hud.setNote(text)),
     strength: () => prefs.options().hillStrength,
     saveStrength: (hillStrength) => void applySettings({ ...prefs.settings, options: { ...prefs.settings.options, hillStrength } }),
+    strengthPinned: () => prefs.url.hillStrength !== undefined,
+    pictureOpen: () => !!openPicture.light(),
     padButton: (s, id) => (s.gamepad.active && !s.desktop.half ? padHintText(prefs.settings.bindings, id) : ''),
     measuring: () => bench.running,
   });

@@ -126,6 +126,15 @@ export class HillRide {
   private target = 0;
   /** How much of the boost and the jump it gets: all of it over the middle. */
   private share = 0;
+  /** The strength when it came: another one counts from the next ride on. */
+  private strength: HillStrength | undefined;
+  /** The boost that this hill gave: it ends with the hill. */
+  private boost: DriveVehicle['boost'];
+
+  /** It is on a hill that has not thrown it up yet: `step` must know when that hill goes. */
+  get waits(): boolean {
+    return !!this.on && !this.jumped;
+  }
 
   /** Whether `hill` is ground for this vehicle. */
   carries(hill: JumpHill): boolean {
@@ -136,6 +145,7 @@ export class HillRide {
   reset(): void {
     this.on = undefined;
     this.jumped = false;
+    this.boost = undefined;
   }
 
   /** After a step of the vehicle; `slope`: how much the ground without hills rises per metre along (dx, dz). `boosted`: it got speed. */
@@ -148,7 +158,11 @@ export class HillRide {
     const { radius, liftOff, fullWidth } = JUMP_HILL;
     const p = v.position;
     const far = (h: JumpHill) => Math.hypot(p.x - h.x, p.z - h.z);
-    if (this.on && (!hills.includes(this.on) || far(this.on) > radius + LEFT)) this.reset();
+    if (this.on && !hills.includes(this.on)) {
+      if (this.boost && v.boost === this.boost) v.boost = undefined;
+      this.reset();
+    }
+    if (this.on && far(this.on) > radius + LEFT) this.reset();
     if (this.on && this.jumped) return;
     const hill = this.on ?? hills.find((h) => far(h) < radius + NOSE && Math.abs(p.y - h.y) < LEVEL);
     if (!hill) return;
@@ -158,7 +172,12 @@ export class HillRide {
     const over = Math.hypot(v.vx, v.vz);
     if (over < 0.05) return;
     const [dx, dz] = [v.vx / over, v.vz / over];
-    const up = (gravity: number, at: number, share: number) => jumpSpeed(at, gravity, hill.strength, share) + slope(p.x, p.z, dx, dz) * at;
+    const beside = Math.abs((hill.x - p.x) * dz - (hill.z - p.z) * dx);
+    // (it passes the hill: at most its wheels touch the edge)
+    if (!this.on && beside >= radius) return;
+    if (!this.on) this.strength = hill.strength;
+    const strength = this.strength ?? hill.strength;
+    const up = (gravity: number, at: number, share: number) => jumpSpeed(at, gravity, strength, share) + slope(p.x, p.z, dx, dz) * at;
     // backwards or sideways it is a bump: no boost, and never higher than a jump
     if (speed < over * 0.8) {
       this.on = hill;
@@ -170,11 +189,11 @@ export class HillRide {
     const before = (hill.x - p.x) * dx + (hill.z - p.z) * dz;
     if (!this.on) {
       this.on = hill;
-      const beside = Math.abs((hill.x - p.x) * dz - (hill.z - p.z) * dx);
       this.share = Math.max(0, Math.min(1, (radius - beside) / (radius - fullWidth)));
-      this.target = before > 0 ? Math.min(boostedSpeed(speed, hill.strength, this.share), Math.max(speed, v.topSpeed * JUMP_HILL.overTop)) : speed;
+      this.target = before > 0 ? Math.min(boostedSpeed(speed, strength, this.share), Math.max(speed, v.topSpeed * JUMP_HILL.overTop)) : speed;
       if (this.target > speed + 0.5) {
         v.startBoost(this.target, (2 * Math.max(0.5, before - liftOff)) / (speed + this.target));
+        this.boost = v.boost;
         boosted?.(speed, this.target);
       }
     }

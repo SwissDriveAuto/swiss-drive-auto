@@ -217,6 +217,26 @@ for (const [i, strength] of HILL_STRENGTHS.entries()) describe(`the jump from th
       }
   });
 
+  it('gives nothing to who passes it, has fallen or had it taken away', () => {
+    for (const kind of KINDS) {
+      const by = over(kind, 60, { beside: 4.2 });
+      assert.ok(!by.jumps && !by.end.vehicle.boost, `${kind} beside it: ${show(by)}`);
+      const d = over(kind, 2).end;
+      const v = d.vehicle;
+      const comes = () => {
+        d.hills = [{ x: 0, z: 0, y: 400, strength: HILL_STRENGTHS[4]! }];
+        v.place(0, JUMP_HILL.radius + 3, 0, 400);
+        v.vz = -5;
+        for (let i = 0; i < 600 && !v.boost; i++) d.update(1 / 60, { throttle: 0.3, steer: 0, handbrake: false });
+        assert.ok(v.boost, `${kind}: the boost begins`);
+      };
+      comes();
+      d.hills = [];
+      for (let i = 0; i < 60; i++) d.update(1 / 60, { throttle: 0, steer: 0, handbrake: false });
+      assert.ok(!v.boost && v.speed * 3.6 < 30, `${kind}: ${(v.speed * 3.6).toFixed(0)} km/h without the hill`);
+    }
+  });
+
   it('is as steep as its description says', () => assert.ok(about(steepest(), 26, 0.02), `${steepest()}`));
 
   it('takes one from a stop on the hill down again', () => {

@@ -23,6 +23,10 @@ export interface GameHillsHost {
   /** The strength in the settings (index in `HILL_STRENGTHS`), and how it is saved there. */
   strength(): number;
   saveStrength(strength: number): void;
+  /** The visit sets the strength: a key changes it only for now, and nothing is saved. */
+  strengthPinned(): boolean;
+  /** A saved picture is open: the hills of now are not in it. */
+  pictureOpen(): boolean;
   /** The button of an action on this person's gamepad, '' for a keyboard. */
   padButton(seat: Seat, id: 'jump-hill' | 'hill-strength'): string;
   /** The frame rate is measured: every run has the same picture. */
@@ -36,7 +40,7 @@ const FEELER = 0.9;
 /** The decks of bridges up to this high over a hill leave no room for a jump, m. */
 const HEADROOM = 18;
 
-export function makeGameHills({ game, scene, world, say, strength, saveStrength, padButton, measuring }: GameHillsHost) {
+export function makeGameHills({ game, scene, world, say, strength, saveStrength, strengthPinned, pictureOpen, padButton, measuring }: GameHillsHost) {
   const walls = world.subset((name) => name === 'house' || name.startsWith('buildings/'));
   const meshes = new HillMeshes(scene);
   const [low, high] = [new Vector3(), new Vector3()];
@@ -133,7 +137,7 @@ export function makeGameHills({ game, scene, world, say, strength, saveStrength,
     nextStrength(seat: Seat): void {
       if (!seat.driving?.active || game.races?.racing || game.races?.raceRules) return;
       const next = (strengthOf(seat) + 1) % HILL_STRENGTHS.length;
-      if (seat === game.seats[0]) saveStrength(next);
+      if (seat === game.seats[0] && !strengthPinned()) saveStrength(next);
       else own.set(seat, next);
       saysStrength(seat);
     },
@@ -143,6 +147,8 @@ export function makeGameHills({ game, scene, world, say, strength, saveStrength,
       // the split screen begins: its players got no hint when they got in, and only the keys stand in its dialog in full
       if (people !== game.seats.length) {
         people = game.seats.length;
+        // (the hill of who left goes at once)
+        laidAt = -Infinity;
         if (people > 1)
           for (const seat of game.seats) {
             const [hill, strong] = [padButton(seat, 'jump-hill'), padButton(seat, 'hill-strength')];
@@ -158,7 +164,7 @@ export function makeGameHills({ game, scene, world, say, strength, saveStrength,
         laidAt = now;
         hills.settle(game.seats);
       }
-      meshes.update(hills.list, now, again, (hill, x, z) => map.groundAt(x, z, hill.y));
+      meshes.update(pictureOpen() ? [] : hills.list, now, again, (hill, x, z) => map.groundAt(x, z, hill.y));
     },
 
     dispose(): void {
