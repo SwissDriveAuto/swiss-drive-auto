@@ -147,6 +147,9 @@ const WALL_VERTEX_BODY = `
 const WALL_DEPTH_BODY = `
   gl_Position.z += projectionMatrix[3][2] * 0.0015 * fract(floor(vtFacadeShape.w / 128.0) * 0.618034);
 `;
+/** The same for the depth of the walls ahead of their colours (depth-first.ts). */
+export const WALL_DEPTH = { head: 'attribute vec4 vtFacadeShape;', body: WALL_DEPTH_BODY } as const;
+
 const WALL_FRAGMENT_HEAD = `
 varying vec4 vtFa;
 varying vec4 vtFs;

@@ -83,7 +83,8 @@ import { TILE_FLAG_GROUND, TILE_FLAG_NO_IMAGERY, TILE_FLAG_ROADS_FITTED, WORLD_F
 import { decodeTerrain, terrainIndices, terrainPatchErrors, terrainPositions, terrainUvs, thinTerrainIndices, type PatchErrors } from '../../tools/map/world/terrain-format.ts';
 import { BOX_STRIDE, boxCentre, buildingBoxes, buildingHull, buildingPlan, FAR_BOX_TRIANGLES, farBoxCentres, insideBuilding, insideConvex, nearestFarBox, rayBox, rayBuilding, type TileBuilding } from './building-plans.ts';
 import { GROUND_ATTRIBUTES, groundFacades, TOPS_ATTRIBUTE } from './facade-ground.ts';
-import { createFacadeMaterials, prepareFacadeGeometry, type FacadeMaterials } from './facade-material.ts';
+import { DepthFirst } from './depth-first.ts';
+import { createFacadeMaterials, prepareFacadeGeometry, WALL_DEPTH, type FacadeMaterials } from './facade-material.ts';
 import { stripGlbImages } from './glb.ts';
 import { GroundLook, gridNormals, groundTextures, setPostHeights, type GroundTextures } from './ground-material.ts';
 import { Vines, VINES_BY_QUALITY, type VineSource, type VineTile } from './vines.ts';
@@ -752,6 +753,7 @@ export class WorldStreamer implements Scenery {
   private readonly roofMat = new MeshLambertMaterial({ color: 0xffffff, vertexColors: true, side: DoubleSide });
   /** The facade look's wall and roof materials, and the far boxes' switch to their facade tone. */
   private readonly facadeMats: FacadeMaterials;
+  private readonly depthFirst: DepthFirst;
   private readonly farLook = { value: 0 };
   private readonly roadMats;
   private design?: RibbonDesign;
@@ -924,6 +926,7 @@ export class WorldStreamer implements Scenery {
       m.shadowSide = BackSide;
     }
     this.facadeMats = createFacadeMaterials(opts.renderer.capabilities.getMaxAnisotropy(), (m) => opts.graphics.fadeAtEdge(m));
+    this.depthFirst = new DepthFirst(WALL_DEPTH);
     const m = this.manifest;
     this.origin = m.origin;
     this.extent = { minX: m.area.minX, maxX: m.area.maxX, minZ: m.area.minZ, maxZ: m.area.maxZ };
@@ -1664,6 +1667,7 @@ export class WorldStreamer implements Scenery {
       if (!m.isMesh) return;
       if (m.userData.kind === 'building-roofs' || m.name === 'roofs') m.material = facades ? this.facadeMats.roofs : this.roofMat;
       else m.material = facades && it.facades ? this.facadeMats.walls : this.wallMat;
+      this.depthFirst.add(m, m.material === this.facadeMats.walls);
     });
   }
 
@@ -2374,6 +2378,7 @@ export class WorldStreamer implements Scenery {
     this.frame++;
     const low = this.opts.quality() === 'low' || this.opts.quality() === 'lowest';
     this.facadeMats.setLow(low);
+    this.depthFirst.on = !low;
     this.trees?.setPlain(low);
     followViews(this.views, views, this.viewHeight ?? this.opts.renderer.getDrawingBufferSize(this.size).y, now);
     const { focuses } = this;
@@ -3214,6 +3219,7 @@ export class WorldStreamer implements Scenery {
     this.wallMaterial?.dispose();
     this.barrierMaterial?.dispose();
     this.facadeMats.dispose();
+    this.depthFirst.dispose();
     this.wallMat.dispose();
     this.roofMat.dispose();
     this.root.removeFromParent();

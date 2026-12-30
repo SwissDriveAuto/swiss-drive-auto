@@ -205,13 +205,11 @@ float vtSnowLie(float macro, float mid, float fine, float blades, float k) {
  * `vtGrassTint(p, y, k)`: the colour of grass at `p` (plan, m) and height `y`
  * without its fine detail: meadow colour drifting with the fields and hill
  * sides. Shared with the blades of grass.ts, so they match the ground. `k`:
- * 0 near … 1 far. Needs `vtDetB`.
+ * 0 near … 1 far. Needs `vtDetB`. `vtGrassTintOf`: the same for who has read
+ * the noise `macro`, `macro2` and `mid` already.
  */
 export const GRASS_TINT_GLSL = /* glsl */ `
-vec3 vtGrassTint(vec2 p, float y, float k) {
-  float macro = texture2D(vtDetB, p * (1.0 / 730.0)).b;
-  float macro2 = texture2D(vtDetB, mat2(0.8, -0.6, 0.6, 0.8) * p * (1.0 / 3100.0) + 0.21).b;
-  float mid = texture2D(vtDetB, mat2(0.6, -0.8, 0.8, 0.6) * p * (1.0 / 83.0) + 0.53).a;
+vec3 vtGrassTintOf(vec2 p, float y, float k, float macro, float macro2, float mid) {
   float h = y + (macro - 0.5) * 300.0;
   // drier and browner high up
   vec3 gc = mix(${vec3(PALETTE.grass)}, ${vec3(PALETTE.grassDry)}, smoothstep(0.35, 0.85, macro * 0.6 + macro2 * 0.4));
@@ -221,6 +219,12 @@ vec3 vtGrassTint(vec2 p, float y, float k) {
   vec3 fieldTint = field < 0.05 ? vec3(0.8, 0.78, 0.6) : mix(vec3(1.18, 1.1, 0.85), vec3(0.85, 0.95, 0.8), field);
   gc *= mix(fieldTint, vec3(1.0), smoothstep(900.0, 1300.0, h) * 0.8 + 0.2 * k);
   return mix(gc, ${vec3(PALETTE.grassAlpine)}, smoothstep(1500.0, 2200.0, h));
+}
+vec3 vtGrassTint(vec2 p, float y, float k) {
+  float macro = texture2D(vtDetB, p * (1.0 / 730.0)).b;
+  float macro2 = texture2D(vtDetB, mat2(0.8, -0.6, 0.6, 0.8) * p * (1.0 / 3100.0) + 0.21).b;
+  float mid = texture2D(vtDetB, mat2(0.6, -0.8, 0.8, 0.6) * p * (1.0 / 83.0) + 0.53).a;
+  return vtGrassTintOf(p, y, k, macro, macro2, mid);
 }`;
 
 /** `vtLawnTint(gc)`: the mown grass of a park where the meadow would be `gc`: greener and more even. Shared with the blades of grass.ts. */
@@ -267,6 +271,7 @@ float vtSharp(float w, float n, float width, float k) {
 ${GRASS_TINT_GLSL}
 ${LAWN_TINT_GLSL}
 ${SNOW_LIE_GLSL}
+vec2 vtWave(mat2 m, vec2 p, vec2 px, vec2 py, vec2 shift) { return textureGrad(vtDetB, m * p + shift, m * px, m * py).ba; }
 vec3 vtGroundColour() {
   vec2 p = vtGP.xz;
   vec3 n = normalize(vtGN);
@@ -309,7 +314,7 @@ vec3 vtGroundColour() {
   }
   float grass = 1.0 - sum;
 
-  vec3 gc = vtGrassTint(p, vtGP.y, k);
+  vec3 gc = vtGrassTintOf(p, vtGP.y, k, macro, macro2, mid);
   // close up a finer grass sample too (blades and tufts at a few centimetres)
   float gd = mix(dA1.r, dA2.r, 0.4);
   // (sampled outside any branch: a texture lookup in a branch has no reliable derivatives for its mip level)
@@ -372,14 +377,19 @@ vec3 vtGroundColour() {
 #endif
 
   // water: the sky reflected in small waves (Fresnel), which smooth out with distance, and the sun's glints
+  // (all of it only where there is water: the branch reads its textures with the slopes from before it)
   vtWater = water;
+  vtWaterLight = vec3(0.0);
+  vec2 px = dFdx(p);
+  vec2 py = dFdy(p);
+  if (water > 0.002) {
   vec3 v = normalize(cameraPosition - vtGP);
   // (from afar the small waves' texture would show its tiles: longer ones of another direction take over)
   // (the waves move on medium and high quality, which have the clouds; on low the water lies still)
   vec2 wave = vec2(0.0);
   if (vtCloudShade > 0.0) {
-    vec2 waveNear = texture2D(vtDetB, p * (1.0 / 9.0) + vtTime * vec2(0.021, 0.013)).ba + texture2D(vtDetB, mat2(0.6, -0.8, 0.8, 0.6) * p * (1.0 / 3.1) - vtTime * vec2(0.017, 0.031)).ba - 1.0;
-    vec2 waveFar = texture2D(vtDetB, mat2(0.8, 0.6, -0.6, 0.8) * p * (1.0 / 83.0) + vtTime * vec2(0.004, 0.002)).ba + texture2D(vtDetB, mat2(0.28, -0.96, 0.96, 0.28) * p * (1.0 / 37.0) - vtTime * vec2(0.003, 0.006)).ba - 1.0;
+    vec2 waveNear = vtWave(mat2(1.0 / 9.0), p, px, py, vtTime * vec2(0.021, 0.013)) + vtWave(mat2(0.6, -0.8, 0.8, 0.6) * (1.0 / 3.1), p, px, py, -vtTime * vec2(0.017, 0.031)) - 1.0;
+    vec2 waveFar = vtWave(mat2(0.8, 0.6, -0.6, 0.8) * (1.0 / 83.0), p, px, py, vtTime * vec2(0.004, 0.002)) + vtWave(mat2(0.28, -0.96, 0.96, 0.28) * (1.0 / 37.0), p, px, py, -vtTime * vec2(0.003, 0.006)) - 1.0;
     wave = mix(waveNear, waveFar * 0.6, smoothstep(25.0, 160.0, dist));
   }
   vec3 wn = normalize(vec3(wave.x, 5.5 + dist * 0.02, wave.y));
@@ -387,6 +397,7 @@ vec3 vtGroundColour() {
   float fres = 0.03 + 0.97 * pow(1.0 - clamp(dot(v, wn), 0.0, 1.0), 5.0);
   float sunny = max(dot(wr, vtSunDir), 0.0);
   vtWaterLight = water * (mix(vtWaterLow, vtWaterHigh, sqrt(clamp(wr.y, 0.0, 1.0))) * fres + vtWaterSun * (2.2 * pow(sunny, 420.0) + 0.16 * pow(sunny, 40.0)) * step(0.0001, vtCloudShade));
+  }
   return col;
 }`;
 
