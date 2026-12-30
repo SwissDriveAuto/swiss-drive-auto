@@ -984,7 +984,7 @@ async function buildingsJob(def: Extract<JobDef, { kind: 'buildings' }>, ctx: Jo
     // (a chapel at an airport stays a chapel)
     const look = church ? undefined : airport?.lookOf(x.b, buildingRect(x.b));
     // (a chapel has no clock)
-    const { tone, clocks } = addFacades(be.id, w, part('building-roof'), fromHex(be.colours.wall), be.colours.roofSampled ? fromHex(be.colours.roof) : undefined, x.b.facade, x.b.floor, church && { towers, clock: church.kind === 'church' }, look && { look, origin });
+    const { tone, clocks } = addFacades(be.id, w, part('building-roof'), fromHex(be.colours.wall), be.colours.roofSampled ? fromHex(be.colours.roof) : undefined, x.b.facade, x.b.floor, church && { towers, clock: church.kind === 'church' }, look && { look, origin }, x.b.grand);
     tones.set(x.node, tone);
     if (church) counts[church.kind === 'church' ? 'churches' : 'chapels']++;
     for (const o of on) matched.add(outlineName(o));

@@ -3,7 +3,7 @@
  * are a part of a door, its steps or a window. They are found by comparing it with the same wall without openings.
  */
 import { AmbientLight, BufferAttribute, BufferGeometry, Color, Mesh, OrthographicCamera, Scene, WebGLRenderer } from 'three';
-import { FACADE_UNIT, packStyle } from '../../tools/map/facade-style.ts';
+import { FACADE_UNIT, grandStoreyCode, packStyle } from '../../tools/map/facade-style.ts';
 import { GROUND_ATTRIBUTES, groundFacades, TOPS_ATTRIBUTE } from '../src/facade-ground.ts';
 import { createFacadeMaterials } from '../src/facade-material.ts';
 
@@ -16,6 +16,8 @@ export interface MadeWall {
   edge?: number;
   /** The right half of the wall ends at this height: the map data gives it for the whole wall. */
   low?: number;
+  /** A representative building with this many storeys. */
+  grand?: number;
 }
 export const WALL = { length: 12, height: 11, pixels: 40 } as const;
 
@@ -39,7 +41,7 @@ const mats = createFacadeMaterials(1, (m) => {
 });
 
 /** The pixels of the picture of a wall, `across` wide. */
-function draw({ seed, material, ground, edge = 0, low }: MadeWall, across: number = W): Uint8Array {
+function draw({ seed, material, ground, edge = 0, low, grand }: MadeWall, across: number = W): Uint8Array {
   const { length: l, height: h } = WALL;
   const u = (m: number) => Math.round(m / FACADE_UNIT);
   const part = (from: number, to: number, top: number) => [[from, edge], [to, edge], [to, top], [from, edge], [to, top], [from, top]] as const;
@@ -50,8 +52,8 @@ function draw({ seed, material, ground, edge = 0, low }: MadeWall, across: numbe
   put('position', 3, corners.flatMap(([x, y]) => [x, y, 0]), false);
   put('normal', 3, corners.flatMap(() => [0, 0, 1]), false);
   put('color', 3, corners.flatMap(() => [0.8, 0.8, 0.75]), false);
-  put('vtFacade', 4, corners.flatMap(([x, y]) => [u(x), u(y), u(edge), u(l)]));
-  put('vtFacadeShape', 4, corners.flatMap(() => [u(eave), u(l / 2), u(eave), packStyle(material, 6, seed)]));
+  put('vtFacade', 4, corners.flatMap(([x, y]) => [u(x), u(y), u(edge), u(grand ? -l : l)]));
+  put('vtFacadeShape', 4, corners.flatMap(() => [u(eave), u(l / 2), u(eave), packStyle(material, grand ? grandStoreyCode(eave, grand) : 6, seed)]));
   const out = [0, 1].map(() => new Int16Array(corners.length * 4)) as [Int16Array, Int16Array];
   const tops = new Int16Array(corners.length * 4);
   const walls = { position: g.getAttribute('position').array, facade: g.getAttribute('vtFacade').array, shape: g.getAttribute('vtFacadeShape').array, index: corners.map((_, i) => i) };

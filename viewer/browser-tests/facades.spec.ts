@@ -13,6 +13,7 @@ test.beforeAll(async () => {
 const PLASTER = 0;
 const HALL = 3;
 const MODERN = 4;
+const TOWN = 7;
 /** What touches the ground, and what is above it, of 24 houses of each look. */
 async function look(page: Page, wall: Omit<MadeWall, 'seed' | 'material'>, standsOn?: [number, number]): Promise<{ onGround: Part[]; above: Part[]; most: number }> {
   if (!(await page.evaluate(() => 'openings' in window))) await page.addScriptTag({ content: code });
@@ -112,4 +113,26 @@ test('a wall with a step in its top edge has windows up to the real edge, and no
   // the same at the edge of the data: a wall without a step has no other windows than before
   const whole = await look(page, { ground: [3, 3] });
   expect(whole.above.length).toBeGreaterThan(above.length);
+});
+
+test('a representative building has rows of tall windows, no shops, and another look than its neighbours', async ({ page }) => {
+  await page.addScriptTag({ content: code });
+  const fronts = await page.evaluate(
+    (walls) => {
+      const w = window as unknown as { openings(w: MadeWall): Part[]; canvasOf(w: MadeWall): string };
+      return walls.map((wall) => ({ parts: w.openings(wall), picture: w.canvasOf(wall), plain: w.canvasOf({ ...wall, grand: undefined }) }));
+    },
+    Array.from({ length: 24 }, (_, i): MadeWall => ({ material: TOWN, seed: i * 10 + 3, ground: [0, 0], grand: 2 })),
+  );
+  for (const { parts, picture, plain } of fronts) {
+    expect(picture).not.toBe(plain);
+    // (the hood over a window of the top floor crosses the shadow of the cornice: a strip that no opening is)
+    const hood = (p: Part) => p.low > 9.9 && p.high - p.low < 0.25;
+    const windows = parts.filter((p) => p.low > 0.06 && !hood(p));
+    expect(windows.length, 'two rows').toBeGreaterThanOrEqual(4);
+    for (const p of windows) {
+      expect(p.high - p.low, 'tall').toBeGreaterThan(2);
+      expect(p.to - p.from, 'narrow, so no shop').toBeLessThan(2.2);
+    }
+  }
 });

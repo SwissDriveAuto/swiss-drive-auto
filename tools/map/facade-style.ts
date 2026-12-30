@@ -22,6 +22,10 @@
  * house has 0). Its material is plaster or stone, and it has no storeys: the
  * storey code says what the wall is (CHURCH_WALL). The viewers of before the
  * churches draw a wall with L < 0 plain, without windows and doors.
+ *
+ * A wall of a representative building (a palace, a town hall) has a negative
+ * length too, and a storey code from GRAND_CODE on, which is its own scale of
+ * taller storeys (`grandStoreyCode`).
  */
 
 export type Rgb = [number, number, number];
@@ -141,6 +145,15 @@ export function storeyCode(eave: number): number {
   const n = Math.max(1, Math.round(avail / 2.9));
   const h = avail / n;
   return Math.max(0, Math.min(15, Math.round((h - 2.5) / 0.07)));
+}
+
+/** The storey codes of representative buildings start here (those below, with a negative length, are CHURCH_WALL): 3.2 m + (code − GRAND_CODE) × 0.2 m, up to 5.6 m. */
+export const GRAND_CODE = 3;
+export const GRAND_STOREY = { least: 3.2, step: 0.2 } as const;
+/** The storey code of a representative building with `storeys` storeys below its eaves, m above its floor. */
+export function grandStoreyCode(eave: number, storeys: number): number {
+  const h = (eave - FLOOR0 - STOREY_EXTRA) / Math.max(1, storeys);
+  return Math.max(GRAND_CODE, Math.min(15, GRAND_CODE + Math.floor((h - GRAND_STOREY.least) / GRAND_STOREY.step + 1e-6)));
 }
 
 /** Packs a style: material (3 bits), storey code (4 bits), seed (8 bits): fits an int16. */

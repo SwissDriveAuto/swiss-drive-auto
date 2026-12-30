@@ -19,7 +19,7 @@ import type { Mesh } from '../house/mesh.ts';
 import { packAirport, type AirportStyle } from './airport-style.ts';
 import type { Vec2 } from '../house/types.ts';
 import { hash32 } from './colours.ts';
-import { chooseMaterial, CHURCH_WALL, CHURCH_WINDOW_SHARE, churchMaterial, CLOCK, clockRadius, FACADE_UNIT, facadeTone, materialCode, packStyle, storeyCode, type FacadeMaterial, type Rgb } from './facade-style.ts';
+import { chooseMaterial, CHURCH_WALL, CHURCH_WINDOW_SHARE, churchMaterial, CLOCK, clockRadius, FACADE_UNIT, facadeTone, grandStoreyCode, materialCode, packStyle, storeyCode, type FacadeMaterial, type Rgb } from './facade-style.ts';
 
 /** Facades shorter than this get no windows (the shader also needs room for margins). */
 const MIN_LENGTH = 1.5;
@@ -306,15 +306,16 @@ const roomForClock = (f: Facade): boolean => f.length >= 2 && f.eave - Math.max(
  * from there, and what the walls reach below it is a plain plinth. `church` makes it a
  * church or chapel with towers at these outlines (world x, z), with a clock or without.
  * `airport`: the walls that have the look of an airport, and the origin of the mesh; the
- * tone from afar stays that of the building without them.
+ * tone from afar stays that of the building without them. `grand`: the storeys of a representative
+ * building, which gets tall windows, pilasters and a cornice (a church stays one).
  */
-export function addFacades(id: string, walls: Mesh, roofs: Mesh | undefined, plaster: Rgb, roof?: Rgb, known?: FacadeMaterial, floor?: number, church?: { towers: readonly (readonly Vec2[])[]; clock: boolean }, airport?: { look: FacadeLook; origin: { e0: number; n0: number } }): BuildingFacades {
+export function addFacades(id: string, walls: Mesh, roofs: Mesh | undefined, plaster: Rgb, roof?: Rgb, known?: FacadeMaterial, floor?: number, church?: { towers: readonly (readonly Vec2[])[]; clock: boolean }, airport?: { look: FacadeLook; origin: { e0: number; n0: number } }, grand?: number): BuildingFacades {
   const { facades, base, eave } = findFacades(walls, floor, church ? CHURCH_LOW : 0);
   const h = hash32(`facade:${id}`);
   const seed = h & 255;
   const r = ((h >>> 8) & 0xffff) / 65536;
   const material = known ?? (church ? churchMaterial(base, r) : undefined) ?? chooseMaterial({ area: planArea(walls, facades), eave, flatRoof: flatRoofShare(roofs), altitude: base, roof }, r);
-  const style = packStyle(materialCode(material), church ? CHURCH_WALL.plain : storeyCode(eave), seed);
+  const style = packStyle(materialCode(material), church ? CHURCH_WALL.plain : grand ? grandStoreyCode(eave, grand) : storeyCode(eave), seed);
   const tower = new Set(church?.towers.flatMap((ring) => towerWalls(walls, facades, ring)));
   const clocks = new Set(church?.clock ? [...tower].filter(roomForClock) : []);
   const count = walls.positions.length / 3;
@@ -349,7 +350,7 @@ export function addFacades(id: string, walls: Mesh, roofs: Mesh | undefined, pla
         a[o] = q(u);
         a[o + 1] = q(P[v * 3 + 1]! - base);
         a[o + 2] = q(real ? (level ?? groundAt(f, u)) : 0);
-        a[o + 3] = church ? -Math.max(1, real ? q(f.length) : 0) : real ? q(f.length) : 0;
+        a[o + 3] = church || (grand && !airportLook) ? -Math.max(1, real ? q(f.length) : 0) : real ? q(f.length) : 0;
         s[o] = q(f.eave);
         s[o + 1] = q(f.ridgeU);
         s[o + 2] = q(f.ridge);
@@ -360,7 +361,7 @@ export function addFacades(id: string, walls: Mesh, roofs: Mesh | undefined, pla
   for (let v = 0; v < count; v++) {
     if (done[v]) continue;
     a[v * 4 + 1] = q(P[v * 3 + 1]! - base);
-    if (church) a[v * 4 + 3] = -1;
+    if (church || grand) a[v * 4 + 3] = -1;
     s[v * 4 + 3] = style;
   }
   walls.attributes._FACADE = { size: 4, type: 'int16', values: a };

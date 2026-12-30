@@ -257,6 +257,7 @@ Use the quality "High", if the test says nothing else.
 | L24 | Drive through a commercial area with high halls, by day and at night. | The halls look like halls and differ from each other. No high wall is one empty surface. The colours are quiet, and nothing changes suddenly when you come near. |
 | L25 | Drive through a street of modern blocks. Come back to one of them. | Neighbours differ in colour, windows or loggias, and the colours look natural. The same block looks the same again. |
 | L26 | Walk through a town with houses of different heights. Look at large walls, also behind lower parts of a house. | Most large walls have windows. Only a few side walls are empty, as in reality. No window is cut by a roof. |
+| L27 | On a map made with `npm run osm:import`: walk around a palace or an old town hall, near and from 300 m, by day and at night. | It looks like an old public building: tall windows, pilasters, a cornice. No window is cut. Its neighbours look like houses. |
 
 ## N: Snow and night
 
