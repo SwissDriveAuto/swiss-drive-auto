@@ -63,8 +63,9 @@ test('a hill: the gamepad has a button for it; none in a tunnel, in front of a h
   // (the first button only wakes the gamepad)
   await tap(game, 0, BUTTON.left);
   // the picture of the D-pad stands in the line of keys, and in the hint of who gets in
-  await expect(game.page.locator('#drive-keys .pad-only .dpad-name')).toHaveText(/→/);
-  await expect(game.page.locator('#drive-keys .pad-only .dpad-name svg')).toBeVisible();
+  const right = game.page.locator('#drive-keys .pad-only .dpad-name', { hasText: '→' });
+  await expect(right).toHaveCount(1);
+  await expect(right.locator('svg')).toBeVisible();
   await tap(game, 0, BUTTON.y);
   await game.until('out', (vt) => !vt.driving?.active);
   await tap(game, 0, BUTTON.y);
