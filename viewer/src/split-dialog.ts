@@ -8,6 +8,7 @@ import { inputHeld } from './input-hold.ts';
 import { BUTTON, type PadState } from './gamepad.ts';
 import { FLY_BUTTON, HALF_BINDINGS, type KeyHalf } from './input-source.ts';
 import { t } from './locale.ts';
+import { writePadText } from './pad-picture.ts';
 import { PLAYER_LIMITS } from './players.ts';
 import { chooseKeys } from './split-chooser.ts';
 import { PLAYER_KEY, SplitJoin, type JoinChoices, type SplitPerson } from './split-join.ts';
@@ -29,7 +30,7 @@ export interface SplitDialogHost {
 export const PERSON_COLOURS = ['#ff6b6b', '#5aa9ff'] as const;
 
 /** The keys of a half in this order (`vehicle-look` stands beside the player, `chooseText`). */
-const SHOWN: readonly ActionId[] = ['throttle', 'steer', 'handbrake', 'lean', 'drive-view', 'drive-reset', 'vehicle', 'drive-map', 'drive'];
+const SHOWN: readonly ActionId[] = ['throttle', 'steer', 'handbrake', 'lean', 'drive-view', 'drive-reset', 'jump-hill', 'hill-strength', 'vehicle', 'drive-map', 'drive'];
 /** And what they do in the air, where it is something else: shown on a click, or the dialog would be too long. */
 const SHOWN_FLYING: readonly ActionId[] = ['strafe', 'climb', 'look', 'run'];
 
@@ -290,7 +291,8 @@ export class SplitDialog {
       const row = join.choosing[i]?.row;
       const rows = choices.rows(i);
       changed(form.rows, [rows, row], () => [choiceRows(rows, row, (id) => (this.typed(i), join.change(i, id), this.show()))]);
-      form.hint.textContent = this.chooseText(person, !!row);
+      const hint = this.chooseText(person, !!row);
+      if (form.hint.textContent !== hint) writePadText(form.hint, hint);
     });
     // (two gamepads need no keys, and the dialog is short)
     this.keyboard!.hidden = !!join.chosen?.every(({ source }) => source.kind === 'pad');
@@ -314,7 +316,11 @@ export class SplitDialog {
     const layout = this.host.keyLayout();
     if (open) return t('game.split.chooseKeys', chooseKeys(keys, layout));
     const key = keys ? keyName(keys['vehicle-look'].keys[0]!, layout) : padText(this.host.bindings(), 'vehicle-look');
-    return key && t('game.split.choose', { key });
+    const choose = key && t('game.split.choose', { key });
+    // (the keys stand in a table below, the buttons nowhere)
+    const hill = source.kind === 'pad' && padText(this.host.bindings(), 'jump-hill');
+    const strength = source.kind === 'pad' && padText(this.host.bindings(), 'hill-strength');
+    return [choose, hill && t('game.drive.hint.hill', { keys: hill }), strength && t('game.drive.hint.hillStrength', { keys: strength })].filter(Boolean).join(' · ');
   }
 
   /** What somebody in place `i` can change. */

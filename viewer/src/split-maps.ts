@@ -11,11 +11,12 @@ import type { GameSettings } from './game-settings.ts';
 import type { GameState } from './game-state.ts';
 import { HalfMap } from './half-map.ts';
 import { buttonsDown } from './gamepad.ts';
-import type { Hud } from './hud.ts';
+import { SHORT_NOTE_MS, type Hud } from './hud.ts';
 import { t } from './locale.ts';
 import { MapInput, type MapPress } from './map-input.ts';
 import { MapData, MapPainter } from './map-tiles.ts';
 import type { Navigation } from './navigation.ts';
+import { writePadText } from './pad-picture.ts';
 import { peopleOf, personColour } from './people.ts';
 import { FLY_BUTTON } from './input-source.ts';
 import { SplitJump, type SplitJumpHost } from './split-jump.ts';
@@ -70,6 +71,9 @@ interface Half {
   input: MapInput;
   note: HTMLElement;
   noteUntil: number;
+  noteText: string;
+  /** The note under a short one: it comes back for the rest of its time. */
+  covered: { text: string; until: number } | undefined;
   /** The vehicle stands: it was in the air when the map opened until then. */
   stands: boolean;
   /** Over the part: here the screen of the teleport stands. */
@@ -167,6 +171,8 @@ export function makeSplitMaps(host: SplitMapsHost) {
       input: new MapInput(),
       note,
       noteUntil: 0,
+      noteText: '',
+      covered: undefined,
       stands: false,
     };
     root.append(half.map.root, cover, asked, note);
@@ -228,16 +234,22 @@ export function makeSplitMaps(host: SplitMapsHost) {
     if (!wanted) tiles = undefined;
   }
 
-  /** Says `text` in the part of `seat`; `always`: also with the notes off. False when there is one picture. */
-  function say(seat: Seat, text: string, always = false): boolean {
+  /** Says `text` in the part of `seat`; `always`: also with the notes off; `short`: for a few seconds, and the note before comes back. False when there is one picture. */
+  function say(seat: Seat, text: string, always = false, short = false): boolean {
     const half = halfOf(seat);
     if (!half) return false;
     // (the numbers of a race are there)
     if (!text || (hud.notesOff && !always) || game.races?.racing) return true;
-    half.note.textContent = text;
-    half.note.hidden = false;
-    half.noteUntil = performance.now() + NOTE_MS;
+    const now = performance.now();
+    if (!short) half.covered = undefined;
+    else if (!half.covered && !half.note.hidden) half.covered = { text: half.noteText, until: half.noteUntil };
+    showNote(half, text, now + (short ? SHORT_NOTE_MS : NOTE_MS));
     return true;
+  }
+  function showNote(half: Half, text: string, until: number): void {
+    writePadText(half.note, text);
+    Object.assign(half, { noteText: text, noteUntil: until });
+    half.note.hidden = false;
   }
 
   function open(half: Half): void {
@@ -330,7 +342,7 @@ export function makeSplitMaps(host: SplitMapsHost) {
       return true;
     }
     // (the question has its place and some of its buttons)
-    if (!half.map.isOpen) return a === 'vehicle-look' && asks(half);
+    if (!half.map.isOpen) return (a === 'vehicle-look' || a === 'jump-hill' || a === 'hill-strength') && asks(half);
     if (a === 'map-teleport' || (a === 'vehicle' && seat.desktop.half)) press(half, 'teleport');
     else if (a === 'drive-reset') press(half, 'clear');
     else if (a === 'drive-view') press(half, 'centre');
@@ -425,7 +437,12 @@ export function makeSplitMaps(host: SplitMapsHost) {
         half.jump.update(now);
         askOn(half, dt, free);
         if (half.nav !== game.nav) half.nav.update(now);
-        if (!half.note.hidden && now > half.noteUntil) half.note.hidden = true;
+        if (!half.note.hidden && now > half.noteUntil) {
+          const under = half.covered;
+          half.covered = undefined;
+          if (under && now < under.until) showNote(half, under.text, under.until);
+          else half.note.hidden = true;
+        }
       }
     },
     /** Per frame, once everybody is at their new place: the maps over their parts (one part: a free camera or a headset has the whole screen). */

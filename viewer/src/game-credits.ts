@@ -69,7 +69,8 @@ export function makeGameCredits({ options, features, line, settingsPage, ...host
       title: host.racing() ? `${name}\n${t('map.button.teleport.endsRace')}` : name,
       go() {
         settingsPage.close();
-        host.teleportTo(at.x, at.z, title, { aim: 'object' });
+        const seen = host.world()?.landmarks?.seenObject(object!);
+        host.teleportTo(at.x, at.z, title, { aim: 'object', ...(seen ? { object: seen } : {}) });
       },
     };
   }

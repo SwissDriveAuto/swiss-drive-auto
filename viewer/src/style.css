@@ -319,6 +319,24 @@ kbd {
   padding: 0 4px;
   font: 12px ui-monospace, monospace;
 }
+/* the D-pad with one arm marked, beside its name (pad-picture.ts) */
+.dpad-name {
+  white-space: nowrap;
+}
+.dpad-picture {
+  width: 1.35em;
+  height: 1.35em;
+  margin-right: 0.3em;
+  vertical-align: -0.3em;
+}
+.dpad-picture .cross {
+  fill: rgb(255 255 255 / 0.22);
+  stroke: currentColor;
+}
+.dpad-picture .arm {
+  fill: #ffd21a;
+  stroke: #ffd21a;
+}
 .error {
   color: #ff8a80;
 }

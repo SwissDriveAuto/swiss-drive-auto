@@ -10,6 +10,7 @@ The game's terms in every language. Use these words in every namespace so the sa
 | start (of a race) | partenza | départ | Start | salida | partida | start | partenza | старт | nisje | start | startas | başlangıç |
 | finish | arrivo | arrivée | Ziel | meta | meta | sosire | finala | финиш | mbërritje | cilj | finišas | bitiş |
 | ramp | rampa | tremplin | Rampe | rampa | rampa | rampă | rampa | трамплин | rampë | rampa | tramplinas | rampa |
+| hill (to jump from) | collinetta | butte | Sprunghügel | montículo | montículo | movilă | muttet | горка | kodrinë | brežuljak | kalvelė | tümsek |
 | lap | giro | tour | Runde | vuelta | volta | tur | rundella | круг | xhiro | krug | ratas | tur |
 | circuit (laps) | circuito | circuit | Rundkurs | circuito | circuito | circuit | circuit | кольцевая трасса | qark | kružna staza | žiedinė trasa | pist (turlu) |
 | point to point | da punto a punto | point à point | von A nach B | de punto a punto | de ponto a ponto | de la punct la punct | da punct a punct | из точки в точку | nga pika në pikë | od tačke do tačke | iš taško į tašką | noktadan noktaya |

@@ -235,7 +235,7 @@ export function makeGameTeleport({ options, game, renderer, rig, desktop, hud, w
           w.fly = false;
           w.teleport(p.x, (v.terrainHeightAt(p.x, p.z) ?? w.position.y) + 0.05, p.z);
           desktop.yaw = p.yaw;
-          desktop.pitch = 0;
+          desktop.pitch = p.pitch ?? 0;
         }
         host.placed();
         rig.position.copy(w.position);
