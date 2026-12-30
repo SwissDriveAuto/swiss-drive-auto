@@ -98,6 +98,10 @@ const DRIVE: Partial<Record<ActionId, Check>> = {
   },
   'drive-view': (game, code) => switches(game, code, 'the camera', (vt) => vt.driving.view),
   'drive-reset': says(text('game.drive.reset')),
+  'jump-hill': async (game, code) => {
+    await switches(game, code, 'a hill', (vt) => vt.hills.length);
+    await switches(game, code, 'a hill', (vt) => vt.hills.length);
+  },
   vehicle: async (game, code) => {
     await switches(game, code, 'the vehicle', (vt) => vt.driving.kind);
     await switches(game, code, 'the vehicle', (vt) => vt.driving.kind);

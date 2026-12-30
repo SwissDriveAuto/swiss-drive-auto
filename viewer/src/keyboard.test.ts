@@ -128,10 +128,10 @@ describe('the keyboard of several people', () => {
   it('lets a key of nobody ask for what is nobody’s own, with the own keys of the first person', () => {
     halves();
     const own = defaultBindings();
-    own.map.keys = ['KeyG'];
+    own.map.keys = ['F9'];
     one.bindings = own;
     // the pause, the map (its own key; M is the map of the right half), the help; the game says of the others that they do nothing now (game-controls.ts)
-    for (const code of ['KeyJ', 'KeyG', 'KeyM', 'KeyH', 'F2', 'Enter']) down(code);
+    for (const code of ['KeyJ', 'F9', 'KeyM', 'KeyH', 'F2', 'Enter']) down(code);
     assert.deepEqual(actions, ['one pause', 'one map', 'two drive-map', 'one help', 'one design', 'one race-start']);
     // two gamepads: the right half is free, and the comma opens the settings again
     one.use({ kind: 'pad', index: 0, id: 'a' });
@@ -144,11 +144,11 @@ describe('the keyboard of several people', () => {
 
   it('leaves the whole keyboard with the own keys to a person beside a gamepad', () => {
     const own = defaultBindings();
-    own['drive-view'].keys = ['KeyG'];
+    own['drive-view'].keys = ['KeyT'];
     one.bindings = own;
     one.use({ kind: 'keys', half: 'all' });
     two.use({ kind: 'pad', index: 0, id: 'a' });
-    for (const code of ['ArrowUp', 'KeyG', 'KeyJ']) down(code);
+    for (const code of ['ArrowUp', 'KeyT', 'KeyJ']) down(code);
     assert.equal(one.value('throttle'), 1);
     assert.deepEqual(actions, ['one drive-view', 'one pause']);
     assert.deepEqual([...two.keys], []);

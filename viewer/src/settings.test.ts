@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { assign, defaultBindings, keyActions } from './bindings.ts';
 import { DETAIL_CHOICES, DETAIL_OFF } from './graphics.ts';
-import { MODEL_COLOUR, DETAIL_OPTIONS, DEFAULT_OPTIONS, defaultOptions, defaultSettings, effectiveOptions, fromStored, loadSettings, nextHelpLevel, raceStartsReach, saveSettings, stepFlySpeed, toStored, urlOptions, type SettingsStorage, TREE_SEASONS, treeSeason } from './settings.ts';
+import { SETTINGS_VERSION, MODEL_COLOUR, DETAIL_OPTIONS, DEFAULT_OPTIONS, defaultOptions, defaultSettings, effectiveOptions, fromStored, loadSettings, nextHelpLevel, raceStartsReach, saveSettings, stepFlySpeed, toStored, urlOptions, type SettingsStorage, TREE_SEASONS, treeSeason } from './settings.ts';
 import { LEGACY_SETTINGS_KEY, SETTINGS_KEY } from './storage-keys.ts';
 
 class MemoryStorage implements SettingsStorage {
@@ -383,4 +383,10 @@ describe('raceStartsReach', () => {
     assert.equal(DEFAULT_OPTIONS.showRaceStarts, true);
     assert.equal(raceStartsReach({ showRaceStarts: false, raceStarts: 0, raceStartsRange: 200 }), undefined);
   });
+});
+
+it('the strength of the hill: the strongest at the start, and in place of one that does not exist', () => {
+  const read = (hillStrength: unknown) => fromStored({ version: SETTINGS_VERSION, options: { hillStrength } }).settings.options.hillStrength;
+  assert.equal(DEFAULT_OPTIONS.hillStrength, 4);
+  assert.deepEqual([0, 3, -1, 5, 1.5, 'x', null].map(read), [0, 3, 4, 4, 4, 4, 4]);
 });

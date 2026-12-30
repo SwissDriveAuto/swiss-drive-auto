@@ -6,6 +6,7 @@
  */
 import { actionLabel, actionNeg, actionPos, actionShort, actionSpec, canBind, groupLabel, keyChips, keyText, padModesOf, padName, padText, parsePad, SPECS, type ActionId, type ActionSpec, type Bindings, type GroupId } from './bindings.ts';
 import { activeLocale, t, type EngineKey } from './locale.ts';
+import { writePadText } from './pad-picture.ts';
 
 export interface HelpRow {
   /** Key groups: each is shown as adjacent keys, groups separated by " / ". */
@@ -169,7 +170,7 @@ export function trainHints(b: Bindings, line: TrainLine, pad: boolean, layout?: 
 
 function kbd(text: string): HTMLElement {
   const k = document.createElement('kbd');
-  k.textContent = text;
+  writePadText(k, text);
   return k;
 }
 
@@ -249,7 +250,7 @@ export function renderPadLayout(table: HTMLTableElement, b: Bindings, hide: read
   const body = table.createTBody();
   for (const row of padLayoutRows(b, hide)) {
     const tr = body.insertRow();
-    tr.insertCell().textContent = row.input;
+    writePadText(tr.insertCell(), row.input);
     tr.insertCell().textContent = row.foot.join('; ');
     tr.insertCell().textContent = row.drive.join('; ');
     tr.insertCell().textContent = row.design.join('; ');

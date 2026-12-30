@@ -105,6 +105,8 @@ A test starts with the default settings if it says nothing else. After a test, s
 | D30 | Pause on a mountain road with the mountains behind the car. Press Enter and save a picture in each of the four formats. Look at them on a phone too. | Each picture looks like the screen and shows what the frame showed. Nothing is written on it, except the logo if the game has one; you see the logo well on light and on dark ground. You would like to send one to a friend. The box says in words that you understand at once what the file holds, and does not cover the view. |
 | D31 | Save a picture in the pause. Drive somewhere else and drop the file on the game. Try each choice under "Graphics" and "Change the view", then close it. | You see the same view as in the picture at once, and it does not jump when you change something. The best quality looks better. You understand each sentence in the box. After closing you are back where you were, as if nothing had happened. |
 | D32 | Make a race over a dirt road, a narrow path, a square and a car park. Drive it with the car, the motorbike and the go-kart. Leave the path onto the grass once. | All of it is as fast as a road and fun to drive, also with the go-kart. You can stay on the path at speed. Only the grass slows you down. |
+| D33 | Stand on a free, flat place and press G. Drive over the hill slowly, then fast, from several sides, also with the motorbike and the go-kart. | You see the hill at once, by day and at night. You feel the boost, each jump is high and fun, and it feels the same from every side. The landing is soft. |
+| D34 | Put a hill in front of you and press I (left on the D-pad) before each jump, five times. | Each strength feels clearly different, and the text on the screen says which one it is. The strongest is wild, but the vehicle lands without a crash. |
 
 ## B: Motorbike
 
@@ -530,6 +532,7 @@ Start: [Quest 2](../viewer/README.md#quest-2). Stop at once when you feel sick, 
 | P43 | One of you flies away from the vehicle of the other one, and comes back. | The engine gets quieter and louder without a jump. The driver still hears their own vehicle well. |
 | P44 | Open the dialog of the split screen with two gamepads. Type a name, choose vehicles, and both press all buttons and push the sticks. Then start. | It never starts before you want it. You find out without help how to start with the gamepad. The typed name is there while you drive. |
 | P45 | Open the game as in J93. One of you drives into the garage, the other one stays on the street above it. | Each of you sees the right picture: the hall below, the closed street above. |
+| P46 | Each of you puts a hill in front of the own vehicle (G and K, or right on the D-pad). Jump over both, and take away the one of the other. | It is always clear what the key will do. The hills are easy to see in both parts. |
 
 ## H: House
 
