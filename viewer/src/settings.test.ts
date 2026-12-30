@@ -111,11 +111,13 @@ describe('settings storage', () => {
     assert.deepEqual(fromStored({ version: 1, options: { quality: 0 } }).settings.options.quality, 0);
   });
 
-  it('has real surfaces and raised pavements by default, the automatic resolution on request, and keeps the choices', () => {
-    assert.deepEqual([DEFAULT_OPTIONS.surfaces, DEFAULT_OPTIONS.pavements, DEFAULT_OPTIONS.autoResolution], [true, true, false]);
-    const { settings, warnings } = fromStored({ version: 1, options: { surfaces: false, pavements: false, autoResolution: true } });
+  it('has the finer details of the picture by default, the automatic resolution on request, and keeps the choices', () => {
+    const off = { surfaces: false, pavements: false, softShade: false };
+    for (const key of Object.keys(off) as (keyof typeof off)[]) assert.equal(DEFAULT_OPTIONS[key], true, key);
+    assert.equal(DEFAULT_OPTIONS.autoResolution, false);
+    const { settings, warnings } = fromStored({ version: 1, options: { ...off, autoResolution: true } });
     assert.deepEqual(warnings, []);
-    assert.deepEqual(toStored(settings).options, { autoResolution: true, surfaces: false, pavements: false });
+    assert.deepEqual(toStored(settings).options, { autoResolution: true, ...off });
     assert.deepEqual(fromStored({ version: 1, options: { quality: 1 } }).settings.options.surfaces, true, 'also in settings stored before them');
   });
 

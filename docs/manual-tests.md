@@ -266,6 +266,7 @@ Use the quality "High", if the test says nothing else.
 | L29 | In the same street: look at the kerbs, also around a junction and at a crossing. Drive over them. | The pavement stands a little above the street, without gaps. No kerb lies across a street. The car rolls over it. |
 | L30 | Settings, "Graphics": switch "Real surfaces" and "Raised pavements" off and on again. | Each change shows at once or after a moment. Without them the street still looks good. |
 | L31 | On a notebook: switch on "Automatic resolution" and drive through a town for some minutes. | The game runs more smoothly. The picture may get softer, but it does not swing between soft and sharp. |
+| L32 | Walk along a row of houses, in the sun and in the shade. Look at the ground beside the walls. Then switch "Soft shade at walls" off and on. | The ground gets softly darker towards the walls. There is no hard edge, not at corners and not between two houses. |
 
 ## N: Snow and night
 

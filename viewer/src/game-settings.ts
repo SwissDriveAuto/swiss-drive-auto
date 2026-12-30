@@ -254,6 +254,7 @@ export function makeGameSettings(host: GameSettingsHost) {
     w.treeDetail = o.treeDetail;
     w.grassDetail = o.grassDetail;
     w.pavements = o.pavements;
+    w.softShade = o.softShade;
     w.treeSeason = treeSeason(o);
   }
 

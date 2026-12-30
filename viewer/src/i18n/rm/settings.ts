@@ -273,6 +273,8 @@ export const settings: Messages<typeof en> = {
   'settings.option.surfaces.note': 'fotografias da vias, sulads, erva, mirs e tetgs reals en tia vischinanza; mo mesauna ed auta; pli spert sch’inactiv',
   'settings.option.pavements.label': 'Trottuars auzads',
   'settings.option.pavements.note': 'cordons e trottuars in stgalim sur la via, en tia vischinanza; mo mesauna ed auta',
+  'settings.option.softShade.label': 'Sumbriva loma sper ils mirs',
+  'settings.option.softShade.note': 'il terren è pli stgir al pe dals edifizis, uschia ch’els stattan sin el; mo mesauna ed auta',
   'settings.option.sky.label': 'Nivels e brentina',
   'settings.option.sky.note': 'mo mesauna ed auta; inactiv: in tschiel cler, senza sumbrivas da nivels e senza brentina en la distanza',
 };

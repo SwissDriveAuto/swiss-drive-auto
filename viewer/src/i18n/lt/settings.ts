@@ -278,6 +278,8 @@ export const settings: Messages<typeof en> = {
   'settings.option.surfaces.note': 'tikro asfalto, grindinio, žolės, tinko ir čerpių nuotraukos netoli tavęs; tik vidutinė ir aukšta; išjungus veikia greičiau',
   'settings.option.pavements.label': 'Pakelti šaligatviai',
   'settings.option.pavements.note': 'bordiūrai ir šaligatviai laipteliu aukščiau gatvės, netoli tavęs; tik vidutinė ir aukšta',
+  'settings.option.softShade.label': 'Švelnus šešėlis prie sienų',
+  'settings.option.softShade.note': 'žemė prie pastatų apačios tamsesnė, kad jie ant jos stovėtų; tik vidutinė ir aukšta',
   'settings.option.sky.label': 'Debesys ir migla',
   'settings.option.sky.note': 'tik vidutinė ir aukšta; išjungta: giedras dangus be debesų šešėlių ir be miglos tolumoje',
 };

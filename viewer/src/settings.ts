@@ -133,6 +133,8 @@ export interface Options {
   surfaces: boolean;
   /** Kerbs with raised pavements along the streets of towns (medium and high; sidewalks.ts). */
   pavements: boolean;
+  /** The soft shade on the ground at the foot of buildings (medium and high; foot-shade.ts). */
+  softShade: boolean;
   /** The clouds (and their shadows) and the haze of medium and high; off: a clear sky. */
   sky: boolean;
   /** The distant buildings: simple boxes beyond the detailed ones. */
@@ -195,7 +197,7 @@ export function stepFlySpeed(kmh: number, dir: 1 | -1): number {
   return FLY_SPEEDS.findLast((v) => v < kmh - 0.5) ?? FLY_SPEEDS[0]!;
 }
 
-export const DEFAULT_OPTIONS: Readonly<Options> = { mouseLook: 1, invertMouseY: false, padLook: 1, padMove: 1, padSteer: 1, moveCurve: 1.5, lookCurve: 2, invertY: false, deadZone: 0.15, groundLook: 0, buildingLook: 0, xmasEdition: false, snowing: false, evening: false, night: false, treeSeason: 0, showStats: true, helpLevel: 1, notes: 0, shortNotes: true, showCoords: false, showAddress: true, minimap: true, compass: true, trainSpeed: true, showRemoved: false, treeCollisions: true, parkedCars: 1, guardrails: true, roadHumps: false, trains: true, realisticRaces: false, ghostCar: true, showRaceStarts: true, raceStarts: 0, raceStartsRange: 50, carTopSpeed: RACE_TOP_SPEED_KMH, bikeTopSpeed: RACE_TOP_SPEED_KMH, vehicle: 0, hillStrength: 4, carModel: 'coupe', bikeModel: 'motocross', carPaint: MODEL_COLOUR, bikePaint: MODEL_COLOUR, kartPaint: MODEL_COLOUR, sound: true, soundVolume: 0.6, carSound: 0, bikeSound: 0, kartSound: 0, flySpeed: 144, quality: 3, resolution: 1, autoResolution: false, trees: true, treeDetail: 0, grassDetail: 0, surfaces: true, pavements: true, sky: true, farBuildings: true, shadows: true, antialias: true };
+export const DEFAULT_OPTIONS: Readonly<Options> = { mouseLook: 1, invertMouseY: false, padLook: 1, padMove: 1, padSteer: 1, moveCurve: 1.5, lookCurve: 2, invertY: false, deadZone: 0.15, groundLook: 0, buildingLook: 0, xmasEdition: false, snowing: false, evening: false, night: false, treeSeason: 0, showStats: true, helpLevel: 1, notes: 0, shortNotes: true, showCoords: false, showAddress: true, minimap: true, compass: true, trainSpeed: true, showRemoved: false, treeCollisions: true, parkedCars: 1, guardrails: true, roadHumps: false, trains: true, realisticRaces: false, ghostCar: true, showRaceStarts: true, raceStarts: 0, raceStartsRange: 50, carTopSpeed: RACE_TOP_SPEED_KMH, bikeTopSpeed: RACE_TOP_SPEED_KMH, vehicle: 0, hillStrength: 4, carModel: 'coupe', bikeModel: 'motocross', carPaint: MODEL_COLOUR, bikePaint: MODEL_COLOUR, kartPaint: MODEL_COLOUR, sound: true, soundVolume: 0.6, carSound: 0, bikeSound: 0, kartSound: 0, flySpeed: 144, quality: 3, resolution: 1, autoResolution: false, trees: true, treeDetail: 0, grassDetail: 0, surfaces: true, pavements: true, softShade: true, sky: true, farBuildings: true, shadows: true, antialias: true };
 
 /**
  * The defaults of a device: those above, with the quality that this device starts on (graphics.ts `deviceQuality`),
@@ -266,6 +268,7 @@ export const OPTION_RANGES: Readonly<Record<keyof Options, { min: number; max: n
   grassDetail: { min: 0, max: DETAIL_OFF, step: 1 },
   surfaces: 'boolean',
   pavements: 'boolean',
+  softShade: 'boolean',
   sky: 'boolean',
   farBuildings: 'boolean',
   shadows: 'boolean',

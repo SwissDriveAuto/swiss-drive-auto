@@ -83,6 +83,7 @@ import { TILE_FLAG_GROUND, TILE_FLAG_NO_IMAGERY, TILE_FLAG_ROADS_FITTED, WORLD_F
 import { decodeTerrain, terrainIndices, terrainPositions, terrainUvs, thinPosts, thinTerrainIndices, type ThinPosts } from '../../tools/map/world/terrain-format.ts';
 import { BOX_STRIDE, boxCentre, buildingBoxes, buildingHull, buildingPlan, FAR_BOX_TRIANGLES, farBoxCentres, insideBuilding, insideConvex, nearestFarBox, rayBox, rayBuilding, type TileBuilding } from './building-plans.ts';
 import { GROUND_ATTRIBUTES, groundFacades, TOPS_ATTRIBUTE } from './facade-ground.ts';
+import { FootShade, type FootSource, type Strips, TileFeet } from './foot-shade.ts';
 import { DepthFirst } from './depth-first.ts';
 import { createFacadeMaterials, prepareFacadeGeometry, WALL_DEPTH, type FacadeMaterials } from './facade-material.ts';
 import { stripGlbImages } from './glb.ts';
@@ -340,6 +341,8 @@ const OPENINGS_REACH = 250;
 const OPENINGS_PIXEL = 0.32;
 /** That shares this much of a frame, ms. */
 const OPENINGS_MS = 0.5;
+/** As long can the shade at the foot of buildings take, a few times each second, ms. */
+const FEET_MS = 1.5;
 /** Then what the picture near the player does not need is loaded after all that it needs (added to the priority). */
 const LATER = 1e5;
 /**
@@ -427,6 +430,8 @@ interface Item {
   facades?: boolean;
   /** Buildings: which of them have the ground beside their facades (`groundFacades`), 1 each. */
   grounded?: Uint8Array;
+  /** Buildings: the lower edges of their walls as they are drawn now, once asked for, and the shade beside them (foot-shade.ts). */
+  feet?: TileFeet;
   /** Buildings: what their windows light on the ground at night, once worked out. */
   spill?: TileSpill;
   /** Terrain came in near it since: to be worked out again (until then the light stays as it is). */
@@ -854,6 +859,10 @@ export class WorldStreamer implements Scenery {
   /** What the windows light near each view, and the list that `spillsNear` fills. */
   private readonly spills: TileSpill[][] = [];
   private readonly spilling: TileSpill[] = [];
+  /** The soft shade on the ground at the foot of the buildings, and how often a tile's drawn buildings changed. */
+  private readonly footShade: FootShade;
+  private readonly footSource: FootSource = { version: () => this.counters.loaded + this.counters.unloaded + this.footVersion, strips: (eyes, reach, end, out) => this.footStrips(eyes, reach, end, out) };
+  private footVersion = 0;
   private readonly grass: Grass;
   private readonly grassSource: GrassSource;
   private readonly treeSource: TreeSource;
@@ -907,6 +916,13 @@ export class WorldStreamer implements Scenery {
   }
   set pavements(on: boolean) {
     this.street.pavements = on;
+  }
+  /** Whether the ground has a soft shade at the foot of buildings (medium and high). */
+  get softShade(): boolean {
+    return this.footShade.on;
+  }
+  set softShade(on: boolean) {
+    this.footShade.on = on;
   }
   private treeEdits: TreeEdits | undefined;
   private buildingRemovals: HiddenBuilding[] = [];
@@ -989,6 +1005,8 @@ export class WorldStreamer implements Scenery {
     this.root.add(this.speedTableLayer.root);
     this.addLights();
     this.streetSource = { roads: this.network, ground: (x, z) => this.streetGround(x, z), terrain: (x, z) => this.terrainHeightAt(x, z), mapped: this.streetObjects, yellowAt: inSwitzerland(m.origin, projectionOf(m)), origin: m.origin, version: () => this.loadVersion + this.linesVersion + this.crossingsVersion, detail: () => this.groundLook?.detailB };
+    this.footShade = new FootShade(opts.graphics.sunlight);
+    this.root.add(this.footShade.mesh);
     this.grass = new Grass(plant);
     this.root.add(this.grass.mesh);
     this.vineSource = {
@@ -1610,6 +1628,31 @@ export class WorldStreamer implements Scenery {
     return true;
   }
 
+  /** Other buildings of a tile are drawn now: the shade beside them has to be worked out again. */
+  private dropFeet(it: Item): void {
+    delete it.feet;
+    this.footVersion++;
+  }
+
+  /** The shade beside the buildings near the cameras (`FootSource.strips`). */
+  private footStrips(eyes: readonly { x: number; z: number }[], reach: number, end: number, out: Strips[]): boolean {
+    let whole = true;
+    for (const it of this.items.values()) {
+      const g = it.kind === 'buildings' && it.state === 'ready' && it.extras ? it.walls?.geometry : undefined;
+      if (!g?.index || !eyes.some((e) => boxDistanceXz(it.box, e.x, e.z) <= reach)) continue;
+      const b = this.boxesOf(it);
+      const feet = (it.feet ??= new TileFeet({ position: g.getAttribute('position').array, index: g.index.array }, it.extras!.buildings.map((x) => x.walls), b));
+      for (let i = 0; i < it.extras!.buildings.length; i++) {
+        const o = i * BOX_STRIDE;
+        if (!eyes.some((e) => Math.hypot(Math.max(b[o]! - e.x, 0, e.x - b[o + 3]!), Math.max(b[o + 2]! - e.z, 0, e.z - b[o + 5]!)) <= reach)) continue;
+        const strips = feet.known(i) ?? (performance.now() < end ? feet.make(i, this.finestHeight) : undefined);
+        if (strips) out.push(strips);
+        else whole = false;
+      }
+    }
+    return whole;
+  }
+
   /** The street lamps give light: by night, where they can stand. */
   private get lampsShine(): boolean {
     return this.opts.graphics.dark && this.obstaclesStand;
@@ -1922,6 +1965,7 @@ export class WorldStreamer implements Scenery {
     const roofs = it.roofs?.geometry;
     const geometries = [walls, roofs].filter((g): g is BufferGeometry => !!g?.index);
     this.leaveOut(it, []);
+    this.dropFeet(it);
     delete it.under;
     const wanted = near(it.box, this.buildingRemovals);
     const cleared = near(it.box, this.landmarks?.cleared ?? []);
@@ -2086,6 +2130,7 @@ export class WorldStreamer implements Scenery {
     const key = list.join();
     if ((it.leftOut ?? '') === key) return;
     it.leftOut = key;
+    this.dropFeet(it);
     const walls = it.walls?.geometry;
     const roofs = it.roofs?.geometry;
     if (it.solid) {
@@ -2565,6 +2610,7 @@ export class WorldStreamer implements Scenery {
     }
 
     this.groundOpenings(needed ? COVERED_BUDGET_MS : OPENINGS_MS);
+    this.footShade.update(this.views, this.opts.quality(), this.footSource, needed ? COVERED_BUDGET_MS : FEET_MS, !!needed);
     this.applyVisibility(wanted);
     this.tunnels?.update(this.views, needed ? COVERED_BUDGET_MS : TUNNEL_BUILD_MS);
     this.garages?.update(this.views);
@@ -3231,6 +3277,7 @@ export class WorldStreamer implements Scenery {
     this.cards.dispose();
     this.street.dispose();
     this.speedTableLayer.dispose();
+    this.footShade.dispose();
     for (const lights of this.lights.splice(0)) lights.dispose();
     this.grass.dispose();
     this.vines?.dispose();
@@ -3362,6 +3409,7 @@ export class WorldStreamer implements Scenery {
       !(this.plantsTrees && (this.trees.planting || this.cards.planting)) &&
       !(this.look === 'game' && (this.grass.planting || this.vines?.count.waiting)) &&
       !(this.obstaclesStand && !this.street.current(this.streetSource)) &&
+      !this.footShade.waiting &&
       !this.tunnels?.buildingNear &&
       !this.tracks?.laying &&
       !this.focuses.some((f) => this.landmarks?.comingNear(f.x, f.z, FINISHED_VIEW.buildings));

@@ -273,6 +273,8 @@ export const settings: Messages<typeof en> = {
   'settings.option.surfaces.note': 'des photos d’asphalte, de pavés, d’herbe, de crépi et de tuiles réels près de toi ; moyenne et haute seulement ; plus rapide si c’est désactivé',
   'settings.option.pavements.label': 'Trottoirs surélevés',
   'settings.option.pavements.note': 'des bordures et des trottoirs une marche au-dessus de la rue, près de toi ; moyenne et haute seulement',
+  'settings.option.softShade.label': 'Ombre douce au pied des murs',
+  'settings.option.softShade.note': 'le sol est plus sombre au pied des bâtiments, pour qu’ils y soient bien posés ; moyenne et haute seulement',
   'settings.option.sky.label': 'Nuages et brume',
   'settings.option.sky.note': 'moyenne et haute seulement ; désactivé : un ciel dégagé, sans ombres de nuages et sans brume au loin',
 };

@@ -271,6 +271,8 @@ export const settings = {
   'settings.option.surfaces.note': 'photographs of real asphalt, paving, grass, plaster and roof tiles close to you; medium and high only; faster when off',
   'settings.option.pavements.label': 'Raised pavements',
   'settings.option.pavements.note': 'kerbs and pavements a step above the street, close to you; medium and high only',
+  'settings.option.softShade.label': 'Soft shade at walls',
+  'settings.option.softShade.note': 'the ground is darker at the foot of buildings, so that they stand on it; medium and high only',
   'settings.option.sky.label': 'Clouds and haze',
   'settings.option.sky.note': 'medium and high only; off: a clear sky without cloud shadows and without haze in the distance',
 } as const;

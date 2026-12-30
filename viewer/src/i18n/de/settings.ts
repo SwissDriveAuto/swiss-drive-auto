@@ -273,6 +273,8 @@ export const settings: Messages<typeof en> = {
   'settings.option.surfaces.note': 'Fotos von echtem Asphalt, Pflaster, Gras, Verputz und Dachziegeln in deiner Nähe; nur mittel und hoch; ausgeschaltet ist es schneller',
   'settings.option.pavements.label': 'Erhöhte Trottoirs',
   'settings.option.pavements.note': 'Randsteine und Trottoirs eine Stufe über der Strasse, in deiner Nähe; nur mittel und hoch',
+  'settings.option.softShade.label': 'Weicher Schatten an Mauern',
+  'settings.option.softShade.note': 'der Boden ist am Fuss der Gebäude dunkler, so dass sie auf ihm stehen; nur mittel und hoch',
   'settings.option.sky.label': 'Wolken und Dunst',
   'settings.option.sky.note': 'nur mittel und hoch; aus: ein klarer Himmel ohne Wolkenschatten und ohne Dunst in der Ferne',
 };

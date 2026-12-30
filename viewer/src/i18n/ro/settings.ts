@@ -277,6 +277,8 @@ export const settings: Messages<typeof en> = {
   'settings.option.surfaces.note': 'fotografii de asfalt, pavaj, iarbă, tencuială și țigle reale în apropierea ta; doar la medie și ridicată; mai rapid când e oprit',
   'settings.option.pavements.label': 'Trotuare înălțate',
   'settings.option.pavements.note': 'borduri și trotuare cu o treaptă deasupra străzii, în apropierea ta; doar la medie și ridicată',
+  'settings.option.softShade.label': 'Umbră moale la ziduri',
+  'settings.option.softShade.note': 'pământul este mai întunecat la baza clădirilor, ca ele să stea pe el; doar la medie și ridicată',
   'settings.option.sky.label': 'Nori și ceață',
   'settings.option.sky.note': 'doar la medie și ridicată; oprit: un cer senin, fără umbre de nori și fără ceață în depărtare',
 };

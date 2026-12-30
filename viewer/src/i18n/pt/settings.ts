@@ -273,6 +273,8 @@ export const settings: Messages<typeof en> = {
   'settings.option.surfaces.note': 'fotografias de asfalto, calçada, relva, reboco e telhas reais perto de ti; só média e alta; mais rápido quando desligado',
   'settings.option.pavements.label': 'Passeios elevados',
   'settings.option.pavements.note': 'lancis e passeios um degrau acima da rua, perto de ti; só média e alta',
+  'settings.option.softShade.label': 'Sombra suave junto às paredes',
+  'settings.option.softShade.note': 'o chão é mais escuro na base dos edifícios, para que assentem nele; só média e alta',
   'settings.option.sky.label': 'Nuvens e neblina',
   'settings.option.sky.note': 'só média e alta; desligado: um céu limpo, sem sombras de nuvens e sem neblina ao longe',
 };

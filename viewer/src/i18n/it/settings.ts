@@ -273,6 +273,8 @@ export const settings: Messages<typeof en> = {
   'settings.option.surfaces.note': 'fotografie di asfalto, selciato, erba, intonaco e tegole reali vicino a te; solo media e alta; più veloce se spento',
   'settings.option.pavements.label': 'Marciapiedi rialzati',
   'settings.option.pavements.note': 'cordoli e marciapiedi un gradino sopra la strada, vicino a te; solo media e alta',
+  'settings.option.softShade.label': 'Ombra morbida ai muri',
+  'settings.option.softShade.note': 'il terreno è più scuro ai piedi degli edifici, così vi poggiano sopra; solo media e alta',
   'settings.option.sky.label': 'Nuvole e foschia',
   'settings.option.sky.note': 'solo media e alta; spento: un cielo sereno, senza ombre delle nuvole e senza foschia in lontananza',
 };

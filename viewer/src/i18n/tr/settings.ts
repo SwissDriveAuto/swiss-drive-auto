@@ -273,6 +273,8 @@ export const settings: Messages<typeof en> = {
   'settings.option.surfaces.note': 'yakınındaki asfalt, kaldırım taşı, çimen, sıva ve kiremitler için gerçek fotoğraflar; yalnızca orta ve yüksek; kapalıyken daha hızlı',
   'settings.option.pavements.label': 'Yükseltilmiş kaldırımlar',
   'settings.option.pavements.note': 'yakınında, sokağın bir basamak üstünde bordürler ve kaldırımlar; yalnızca orta ve yüksek',
+  'settings.option.softShade.label': 'Duvar diplerinde yumuşak gölge',
+  'settings.option.softShade.note': 'binaların dibinde zemin daha koyudur, böylece binalar yere oturur; yalnızca orta ve yüksek',
   'settings.option.sky.label': 'Bulutlar ve pus',
   'settings.option.sky.note': 'yalnızca orta ve yüksek; kapalı: bulut gölgeleri ve uzakta pus olmadan açık bir gökyüzü',
 };

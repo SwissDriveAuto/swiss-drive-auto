@@ -278,6 +278,8 @@ export const settings: Messages<typeof en> = {
   'settings.option.surfaces.note': 'фотографии настоящего асфальта, мостовых, травы, штукатурки и черепицы рядом с тобой; только на среднем и высоком; без них быстрее',
   'settings.option.pavements.label': 'Приподнятые тротуары',
   'settings.option.pavements.note': 'бордюры и тротуары на ступеньку выше улицы рядом с тобой; только на среднем и высоком',
+  'settings.option.softShade.label': 'Мягкая тень у стен',
+  'settings.option.softShade.note': 'земля у основания зданий темнее, и они стоят на ней; только на среднем и высоком',
   'settings.option.sky.label': 'Облака и дымка',
   'settings.option.sky.note': 'только на среднем и высоком; выкл.: ясное небо без теней от облаков и без дымки вдали',
 };

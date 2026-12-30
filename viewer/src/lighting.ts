@@ -466,6 +466,8 @@ export class Graphics {
   };
   /** What the night's own unlit things read (the tunnels, the flakes). */
   readonly night: NightUniforms = this.uniforms;
+  /** Where the sun is, and whether it shines itself: for the shade that is drawn on the ground (foot-shade.ts). */
+  readonly sunlight: Pick<WorldUniforms, 'vtSunDir' | 'vtDirectSun'> = this.uniforms;
   /** Unlit materials whose own colour the night darkens. */
   private readonly dimmed = new Map<MeshBasicMaterial, Color>();
   /** The map area: centre and half-sizes, once known. */

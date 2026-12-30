@@ -273,6 +273,8 @@ export const settings: Messages<typeof en> = {
   'settings.option.surfaces.note': 'fotografi të asfaltit, kalldrëmit, barit, suvasë dhe tjegullave të vërteta pranë teje; vetëm mesatare dhe e lartë; më e shpejtë kur është fikur',
   'settings.option.pavements.label': 'Trotuare të ngritura',
   'settings.option.pavements.note': 'bordura dhe trotuare një shkallë mbi rrugë, pranë teje; vetëm mesatare dhe e lartë',
+  'settings.option.softShade.label': 'Hije e butë pranë mureve',
+  'settings.option.softShade.note': 'toka është më e errët në këmbë të ndërtesave, që ato të qëndrojnë mbi të; vetëm mesatare dhe e lartë',
   'settings.option.sky.label': 'Retë dhe mjegulla',
   'settings.option.sky.note': 'vetëm mesatare dhe e lartë; fikur: një qiell i kthjellët, pa hije resh dhe pa mjegull në largësi',
 };
