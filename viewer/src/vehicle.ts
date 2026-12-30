@@ -156,6 +156,8 @@ export interface DriveVehicle {
   /** Over or in a tunnel: which of the two it is on (kept until it leaves the tunnel's outline). */
   level: Level | undefined;
   startBoost(target: number, seconds: number): void;
+  /** Throws the vehicle up with this speed, m/s, for the gravity that it flies with (a hill to jump from: jump-hill.ts). */
+  jump(up: (gravity: number) => number): void;
   update(dt: number, input: VehicleInput): number;
   /** The model's pose at the last physics step. */
   pose(): VehiclePose;
@@ -255,6 +257,11 @@ export class Vehicle implements DriveVehicle {
     const gain = target - this.speed;
     if (gain <= 0) return;
     this.boost = { target, rate: gain / Math.max(seconds, 1e-3), left: seconds + 0.25 };
+  }
+
+  jump(up: (gravity: number) => number): void {
+    this.grounded = false;
+    this.vy = up(CAR.gravity);
   }
 
   /** Signed speed along the heading, m/s. */

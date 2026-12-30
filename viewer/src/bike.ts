@@ -276,6 +276,20 @@ export class Bike implements DriveVehicle {
     this.boost = { target, rate: gain / Math.max(seconds, 1e-3), left: seconds + 0.25 };
   }
 
+  jump(up: (gravity: number) => number): void {
+    if (this.grounded) this.leaveGround();
+    this.vy = up(BIKE.airGravity);
+  }
+
+  /** The body keeps its pitch and turn rate into the air. */
+  private leaveGround(): void {
+    this.grounded = false;
+    this.kick = 0;
+    this.pitchRate = this.wheelieRate;
+    this.wheelie = this.wheelieRate = 0;
+    this.endWheelie();
+  }
+
   get speed(): number {
     return this.vx * -Math.sin(this.yaw) + this.vz * -Math.cos(this.yaw);
   }
@@ -485,14 +499,10 @@ export class Bike implements DriveVehicle {
           : undefined
         : this.takeOff.leaves(p.y, Math.hypot(this.vx, this.vz), g.height, dt, BIKE.airGravity, (t, y) => this.wheelGround(y, p.x + this.vx * t, p.z + this.vz * t)?.height);
       if (vy !== undefined) {
-        // off a crest or a lip: the body keeps its pitch and turn rate into the air
-        this.grounded = false;
+        // off a crest or a lip
+        this.leaveGround();
         this.vy = vy;
         if (this.vy > 0) this.vy *= BIKE.pop;
-        this.kick = 0;
-        this.pitchRate = this.wheelieRate;
-        this.wheelie = this.wheelieRate = 0;
-        this.endWheelie();
         this.vy -= BIKE.airGravity * dt;
         p.y += this.vy * dt;
       } else {

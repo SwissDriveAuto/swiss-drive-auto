@@ -16,6 +16,7 @@ import type { CollisionWorld } from './collider.ts';
 import type { Level, RoadHit, RoadNetwork } from './roadnet.ts';
 import type { BikeLook } from './settings.ts';
 import type { HeadlightPose } from './headlights.ts';
+import { HillRide, hillRise, JUMP_HILL, type JumpHill } from './jump-hill.ts';
 import { KART_EYE, KartModel } from './kart-model.ts';
 import { CAR, KART, Vehicle, type VehicleKind, type DriveVehicle, type VehicleInput } from './vehicle.ts';
 import type { Underground } from './garages.ts';
@@ -100,6 +101,11 @@ export class Driving {
   extraGround: ((x: number, z: number, nearY: number) => number | undefined) | undefined;
   /** More soft walls for the car (a race's ramps): the push out for a body circle at (x, z) with its wheels at `y`, or undefined. */
   extraWalls: ((x: number, y: number, z: number, radius: number) => { x: number; z: number } | undefined) | undefined;
+  /** The little hills that players put on the ground to jump from (jump-hills.ts), and this vehicle on them. */
+  hills: readonly JumpHill[] = [];
+  /** Called when a hill gave the vehicle speed. */
+  onHill: (() => void) | undefined;
+  private readonly hillRide = new HillRide();
   private readonly cam = new Vector3();
   /** Where the chase camera wanted to be in the frame before, and the point it looked at. */
   private readonly camWant = new Vector3();
@@ -128,7 +134,12 @@ export class Driving {
     this.car = new Vehicle(env);
     this.bike = new Bike(env);
     this.kart = new Vehicle(env, 'kart');
-    for (const v of [this.car, this.bike, this.kart]) v.onStep = (dt) => this.onStep?.(dt);
+    for (const v of [this.car, this.bike, this.kart]) {
+      v.onStep = (dt) => {
+        this.onStep?.(dt);
+        if (this.hills.length) this.hillRide.step(v, this.hills, (x, z, dx, dz) => this.slopeAt(x, z, dx, dz), this.onHill);
+      };
+    }
     // after a crash the bike stands up where it fell (back on a road if that is inside a building)
     this.bike.onRecover = () => this.placeClear(this.bike.position.x, this.bike.position.z, this.bike.yaw, this.bike.position.y, this.bike.level);
     this.model.root.visible = false;
@@ -234,7 +245,16 @@ export class Driving {
     let g = this.world.roads.groundAt(x, z, nearY, this.world.terrainHeightAt(x, z), undefined, level, airborne);
     const extra = this.extraGround?.(x, z, nearY);
     if (this.world.underground) g = this.world.underground.groundAt(x, z, nearY, g);
+    if (this.hills.length && g !== undefined) for (const h of this.hills) if (this.hillRide.carries(h)) g += hillRise(h, x, z, g);
     return extra === undefined ? g : g === undefined ? extra : Math.max(g, extra);
+  }
+
+  /** How much the ground under the vehicle rises along (dx, dz), without the little hills on it, rise over run. */
+  private slopeAt(x: number, z: number, dx: number, dz: number): number {
+    const { level, position } = this.vehicle;
+    const at = (d: number) => this.world.roads.groundAt(x + dx * d, z + dz * d, position.y, this.world.terrainHeightAt(x + dx * d, z + dz * d), undefined, level);
+    const [behind, ahead] = [at(-JUMP_HILL.radius), at(JUMP_HILL.radius)];
+    return behind === undefined || ahead === undefined ? 0 : (ahead - behind) / (2 * JUMP_HILL.radius);
   }
 
   /** In a jump in a tunnel the body is as high as a road over it, where the tunnel's walls do not stop (tunnels.ts): they still stop who is on the tunnel's level. */
