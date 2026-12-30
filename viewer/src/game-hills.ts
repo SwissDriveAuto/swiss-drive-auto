@@ -72,7 +72,7 @@ export function makeGameHills({ game, scene, world, say, sayShort, strength, sav
     waterAt(x, y, z) {
       // (not on a bridge over it)
       const ground = terrain(x, z);
-      return ground !== undefined && Math.abs(ground - y) < 1 && !!game.worldPkg?.waterAt(x, z);
+      return ground !== undefined && Math.abs(ground - y) < 1 && !!game.worldPkg?.waterAt(x, z, 0.4);
     },
     blocked(x, y, z, radius) {
       const d = anyDriving();

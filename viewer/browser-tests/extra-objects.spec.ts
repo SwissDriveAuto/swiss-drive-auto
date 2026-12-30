@@ -300,6 +300,23 @@ test('a plugin shows a new version in the place of the old one, hears how each r
     expect(Math.abs(at[0]! - 700), 'at that place, a street away at most').toBeLessThan(30);
     expect(await loaded()).toBe(true);
 
+    // to one object, out of the car and flying: on foot beside it, looking at it
+    await page.keyboard.press('KeyV');
+    await expect.poll(() => vt((v) => v.driving.active)).toBe(false);
+    await vt((v) => void (v.walker.fly = true));
+    const beside = await example(async (e) => {
+      const { e0, n0 } = e.handle.debug.worldStreamer.manifest.origin;
+      const there = await e.context.teleport({ e: e0 + 700, n: n0 - 250, heading: 90, object: { size: { width: 2, length: 1, height: 1 } } });
+      const p = e.context.position();
+      const [east, north] = [e0 + 700 - p.e, n0 - 250 - p.n];
+      const turn = ((Math.atan2(east, north) + e.handle.debug.camera.parent.rotation.y) * 180) / Math.PI;
+      return { there, fly: e.handle.debug.walker.fly, away: Math.hypot(east, north), off: Math.abs((((turn % 360) + 540) % 360) - 180) };
+    });
+    expect([beside.there, beside.fly]).toEqual([true, false]);
+    expect(beside.away).toBeGreaterThan(1.5);
+    expect(beside.away).toBeLessThan(10);
+    expect(beside.off, 'it looks at the object').toBeLessThan(2);
+
     // back to the fountain; the old one again
     await (await section()).getByRole('button', { name: 'Go to the fountain' }).click();
     await expect.poll(now, { timeout }).toEqual([true, false]);

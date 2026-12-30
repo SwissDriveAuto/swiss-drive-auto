@@ -218,6 +218,85 @@ describe('teleporter', () => {
       assert.equal(t.watching, false, 'no altitude to correct');
     });
 
+  it('to one object: who flies or walks waits, then stands beside it and looks at it; a vehicle goes to its road', async () => {
+    const object = { width: 2, length: 1, height: 1, heading: 180 };
+    for (const mode of ['fly', 'walk', 'drive'] as const) {
+      let loaded = false;
+      const { h, log } = host(mode, { loaded: () => loaded, y: 400 });
+      h.beside = { ground: () => 100, known: () => true, stand: () => true, top: () => 100, sees: () => true };
+      const t = new Teleporter(h);
+      const done = t.go(-300, 25, { object });
+      assert.equal(t.update(0), true, mode);
+      loaded = true;
+      t.update(100);
+      assert.equal(await done, true);
+      const p = log.placed[0]!;
+      assert.equal(p.mode, mode === 'drive' ? 'drive' : 'walk');
+      assert.equal(t.watching, false);
+      assert.equal(log.placed.length, 1);
+      if (mode === 'drive') continue;
+      assert.ok(Math.abs(p.x + 300) < 1e-9 && p.z > 27 && p.z < 31, 'in front of it, to the south');
+      assert.ok(Math.abs(p.yaw) < 1e-9, 'looking north at it');
+    }
+  });
+
+  const near = { ground: () => 100, known: () => true, stand: () => true, top: () => 100, sees: () => true };
+  const post = { width: 2, length: 1, height: 1, heading: 180 };
+
+  it('to one object: nobody lands where the ground, the roads or the water are not loaded; in time or from the air', async () => {
+    for (const late of ['ready', 'known'] as const)
+      for (const comes of [true, false]) {
+        let there = false;
+        const { h, log } = host('walk');
+        // only farther away one can stand, and that is another tile
+        const far = (x: number, z: number) => Math.hypot(x + 300, z - 25) > 5;
+        h.bound = () => 180;
+        h.beside = { ...near, stand: far, ...(late === 'known' ? { known: (x: number, z: number) => there || !far(x, z) } : {}) };
+        if (late === 'ready') h.ready = (x, z) => there || !far(x, z);
+        const t = new Teleporter(h);
+        const done = t.go(-300, 25, { object: post });
+        assert.equal(t.update(0), true, 'held');
+        assert.equal(t.update(5000), true, 'still held');
+        assert.equal(log.placed.length, 0);
+        there = comes;
+        t.update(comes ? 6000 : TELEPORT.holdMs + 1);
+        assert.equal(await done, true);
+        const p = log.placed[0]!;
+        assert.equal(p.mode, comes ? 'walk' : 'fly', `${late} ${comes}`);
+        if (comes) assert.ok(far(p.x, p.z));
+        else assert.ok(p.pitch! < 0 && (!far(p.x, p.z) || p.y! >= 180), 'in the air, clear of what may stand there');
+      }
+  });
+
+  it('to one object at the edge of the map: looks at the object, and lands inside', async () => {
+    const { h, log } = host('walk');
+    h.beside = near;
+    const t = new Teleporter(h);
+    const done = t.go(-4999.5, 0, { object: post });
+    t.update(0);
+    assert.equal(await done, true);
+    const p = log.placed[0]!;
+    assert.ok(p.x >= -4995);
+    const d = Math.hypot(p.x + 4999.5, p.z);
+    assert.ok(Math.hypot(p.x - Math.sin(p.yaw) * d + 4999.5, p.z - Math.cos(p.yaw) * d) < 1e-6);
+  });
+
+  it('with a vehicle an object changes nothing, also beside a gap of the map', async () => {
+    const placed = [];
+    for (const object of [undefined, { ...post, height: 60 }]) {
+      const { h, log } = host('drive');
+      h.beside = near;
+      h.covers = (_x, z) => z < 30;
+      const t = new Teleporter(h);
+      const done = t.go(-20, 25, { yaw: 1, ...(object ? { object } : {}) });
+      t.update(0);
+      assert.equal(await done, true);
+      placed.push(log.placed);
+    }
+    assert.deepEqual(placed[1], placed[0]);
+    assert.equal(placed[0]![0]!.how, 'road');
+  });
+
   it('leaves a race before the player is moved, and only when it goes', async () => {
     const at: number[] = [];
     const { h, log, me } = host('fly', { left: () => at.push(me.x) });

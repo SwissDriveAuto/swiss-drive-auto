@@ -462,7 +462,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     if (game.nav?.mapOpen) game.nav.toggleMap();
   }
   /** A teleport for a plugin (`PluginContext.teleport`): that of the map, but a place without a map is always refused. */
-  async function teleport({ e, n, heading, label = '' }: TeleportTarget): Promise<boolean> {
+  async function teleport({ e, n, heading, label = '', object }: TeleportTarget): Promise<boolean> {
     if (disposed || !loaded || !scenery || !Number.isFinite(e) || !Number.isFinite(n) || bench.running || houseArea.placingHouse()) return false;
     const x = e - scenery.origin.e0;
     const z = scenery.origin.n0 - n;
@@ -472,7 +472,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     }
     pause.end();
     closeAll();
-    return (await jumps.go(x, z, { label, ...(Number.isFinite(heading) ? { yaw: yawOf(heading!) } : {}) })) && !disposed;
+    return (await jumps.go(x, z, { label, ...(object ? { object: { ...object.size, heading: heading ?? 0, ...(object.height === undefined ? {} : { foot: object.height }) } } : {}), ...(Number.isFinite(heading) ? { yaw: yawOf(heading!) } : {}) })) && !disposed;
   }
 
   /** The player gets out of the vehicle: who drives with them on a split screen cannot stay. */

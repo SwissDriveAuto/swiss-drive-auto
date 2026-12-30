@@ -20,6 +20,7 @@
 import { Box3, Group, Mesh, MeshLambertMaterial, Vector3 } from 'three';
 import { isSlug } from '../../tools/lib/slug.ts';
 import { HEIGHTS, isCollisionShape, KINDS, LV95, MAX_SHAPES, type ClearedPlace, type CollisionShape, type ObjectFile, type ObjectPlace } from '../../tools/object/standard.ts';
+import type { SeenObject } from './arrive-beside.ts';
 import { insideModel } from './building-plans.ts';
 import type { ObjectGround } from './buildings-under.ts';
 import { LastEyes, nearestEye, type Eye } from './eyes.ts';
@@ -388,6 +389,13 @@ export class LandmarkLayer {
   placeOf(id: string): { x: number; z: number } | undefined {
     const item = this.items.find((i) => i.id === id && i.extra?.area !== OWN);
     return item && { x: item.x, z: item.z };
+  }
+
+  /** The size of an extra object of the host, to arrive beside it; undefined: no such object, or a landmark. */
+  seenObject(id: string): SeenObject | undefined {
+    const item = this.items.find((i) => i.id === id && i.extra && i.extra.area !== OWN);
+    const entry = item?.extra?.entry;
+    return entry && { ...entry.size, heading: entry.place.heading, ...(entry.place.height === undefined ? {} : { foot: entry.place.height }) };
   }
 
   /** Whether everything that can be solid at (x, z) is known, or will not come. */

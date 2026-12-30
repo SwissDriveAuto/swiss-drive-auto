@@ -1,6 +1,6 @@
 /** What a teleport asks of the roads, and where the vehicle stands then. Made-up geometry. */
 import assert from 'node:assert/strict';
-import { describe, it } from 'node:test';
+import { describe, it, test } from 'node:test';
 import { Box3, Vector3 } from 'three';
 import type { RoadCentreline, RoadJunction } from '../../tools/map/types.ts';
 import { Driving } from './drive.ts';
@@ -28,7 +28,7 @@ function setup(lines: RoadCentreline[], top: number | undefined, { junctions = [
       box: new Box3(new Vector3(0, GROUND, -50), new Vector3(50, roof, 50)),
       make: () => ({ groundAt: (_x, _z, fromY, depth) => (roof <= fromY && roof >= fromY - depth ? roof : undefined), pushOut: () => undefined }),
     });
-  const { queries } = teleportWorld({ world, terrainAt: () => GROUND, roads: () => roads, streamer: { readyAt: () => true, heightBound: () => undefined, objectTopAt: () => top } });
+  const { queries } = teleportWorld({ world, terrainAt: () => GROUND, roads: () => roads, streamer: { readyAt: () => true, heightBound: () => undefined, objectTopAt: () => top, waterAt: () => false, coverKnownAt: () => true } });
   const car = new Driving({ roads, terrainHeightAt: () => GROUND, obstacles: world, cameraObstacles: world });
   /** Where a teleport with the car to (x, z) ends: the height of its wheels, or 'fly'. */
   const arrive = (x: number, z: number) => {
@@ -114,4 +114,26 @@ describe('a teleport with the car to a road at a building', () => {
   it('without a building all is as before', () => {
     assert.equal(setup([line(110, EAST)], undefined).arrive(20, 30), 110);
   });
+});
+
+test('beside an object nobody is put into water, a building or a tree, nor under a bridge', () => {
+  const world = new CompositeWorld();
+  world.add({
+    name: 'buildings/one',
+    box: new Box3(new Vector3(40, GROUND, 40), new Vector3(50, GROUND + 10, 50)),
+    make: () => ({ groundAt: (_x, _z, fromY, depth) => (GROUND + 10 <= fromY && GROUND + 10 >= fromY - depth ? GROUND + 10 : undefined), pushOut: () => undefined }),
+  });
+  const roads = new RoadNetwork([line(108, EAST), line(GROUND, NORTH)], 32, []);
+  const { beside } = teleportWorld({
+    world,
+    terrainAt: (x) => (x > 90 ? undefined : GROUND),
+    roads: () => roads,
+    trunksNear: () => [{ x: 20, z: 20, y0: GROUND, y1: GROUND + 3, r: 0.3 }],
+    streamer: { readyAt: () => true, heightBound: () => undefined, objectTopAt: () => undefined, waterAt: (x) => x < -50, coverKnownAt: () => true },
+  });
+  const at: [string, number, number, boolean][] = [['free', 30, 30, true], ['a road on the ground', 0, 30, true], ['a building', 45, 45, false], ['a tree', 20.5, 20, false], ['a bridge', 30, 0, false], ['water', -60, 30, false], ['not loaded', 95, 30, false]];
+  for (const [what, x, z, free] of at) assert.equal(beside.stand(x, z), free, what);
+  assert.equal(beside.sees([10, GROUND + 4, 20], [30, GROUND + 4, 20]), false, 'through the crown of the tree');
+  assert.equal(beside.sees([10, GROUND + 4, 26], [30, GROUND + 4, 26]), true, 'past it');
+  assert.equal(beside.sees([10, GROUND + 1.6, 20], [30, GROUND + 0.5, 20]), true, 'under it');
 });
