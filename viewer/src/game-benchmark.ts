@@ -150,6 +150,10 @@ export function makeGameBenchmark(host: GameBenchmarkHost) {
         if (!game.worldPkg?.obstaclesStand) return false;
         usePhysics(o);
         return true;
+      case 'pavements':
+        if (!game.worldPkg?.obstaclesStand || (off && !o.pavements)) return false;
+        game.worldPkg.pavements = !off && o.pavements;
+        return true;
       case 'farBuildings':
         if (!game.worldPkg || (off && !o.farBuildings)) return false;
         game.worldPkg.farBuildings = !off && o.farBuildings;
@@ -157,6 +161,10 @@ export function makeGameBenchmark(host: GameBenchmarkHost) {
       case 'facades':
         if (!game.scenery?.hasFacades || applied.buildingStyle !== 'facades') return false;
         game.scenery.setBuildingStyle(off ? 'coloured' : applied.buildingStyle);
+        return true;
+      case 'surfaces':
+        if (off && (!o.surfaces || !QUALITY_SETTINGS[graphics.quality].surfaces)) return false;
+        graphics.setSurfaces(!off && o.surfaces);
         return true;
       case 'shadows':
         if (off && (!o.shadows || !QUALITY_SETTINGS[graphics.quality].shadows)) return false;

@@ -116,12 +116,18 @@ export interface Options {
   quality: number;
   /** Render resolution, × the screen's (pixel ratio capped at 2): below 1 draws fewer pixels and scales them up. */
   resolution: number;
+  /** Draws fewer pixels than `resolution` says while the game runs slowly, and all of them when there is time (auto-resolution.ts). */
+  autoResolution: boolean;
   /** The game look's trees (3D trees and the cards beyond them). */
   trees: boolean;
   /** How many 3D trees and cards, and how far: a detail level (`DETAIL_OPTIONS`) without off (the `trees` switch is off). */
   treeDetail: number;
   /** The grass at the camera in the game look: a detail level (`DETAIL_OPTIONS`). */
   grassDetail: number;
+  /** Streets, lawns, walls and roofs with photographs of real ones (medium and high; photo-surfaces.ts). */
+  surfaces: boolean;
+  /** Kerbs with raised pavements along the streets of towns (medium and high; sidewalks.ts). */
+  pavements: boolean;
   /** The clouds (and their shadows) and the haze of medium and high; off: a clear sky. */
   sky: boolean;
   /** The distant buildings: simple boxes beyond the detailed ones. */
@@ -184,7 +190,7 @@ export function stepFlySpeed(kmh: number, dir: 1 | -1): number {
   return FLY_SPEEDS.findLast((v) => v < kmh - 0.5) ?? FLY_SPEEDS[0]!;
 }
 
-export const DEFAULT_OPTIONS: Readonly<Options> = { mouseLook: 1, invertMouseY: false, padLook: 1, padMove: 1, padSteer: 1, moveCurve: 1.5, lookCurve: 2, invertY: false, deadZone: 0.15, groundLook: 0, buildingLook: 0, xmasEdition: false, snowing: false, evening: false, night: false, treeSeason: 0, showStats: true, helpLevel: 1, notes: 0, showCoords: false, showAddress: true, minimap: true, compass: true, trainSpeed: true, showRemoved: false, treeCollisions: true, parkedCars: 1, guardrails: true, roadHumps: false, trains: true, realisticRaces: false, ghostCar: true, showRaceStarts: true, raceStarts: 0, raceStartsRange: 50, carTopSpeed: RACE_TOP_SPEED_KMH, bikeTopSpeed: RACE_TOP_SPEED_KMH, vehicle: 0, carModel: 'coupe', bikeModel: 'motocross', carPaint: MODEL_COLOUR, bikePaint: MODEL_COLOUR, kartPaint: MODEL_COLOUR, sound: true, soundVolume: 0.6, carSound: 0, bikeSound: 0, kartSound: 0, flySpeed: 144, quality: 3, resolution: 1, trees: true, treeDetail: 0, grassDetail: 0, sky: true, farBuildings: true, shadows: true, antialias: true };
+export const DEFAULT_OPTIONS: Readonly<Options> = { mouseLook: 1, invertMouseY: false, padLook: 1, padMove: 1, padSteer: 1, moveCurve: 1.5, lookCurve: 2, invertY: false, deadZone: 0.15, groundLook: 0, buildingLook: 0, xmasEdition: false, snowing: false, evening: false, night: false, treeSeason: 0, showStats: true, helpLevel: 1, notes: 0, showCoords: false, showAddress: true, minimap: true, compass: true, trainSpeed: true, showRemoved: false, treeCollisions: true, parkedCars: 1, guardrails: true, roadHumps: false, trains: true, realisticRaces: false, ghostCar: true, showRaceStarts: true, raceStarts: 0, raceStartsRange: 50, carTopSpeed: RACE_TOP_SPEED_KMH, bikeTopSpeed: RACE_TOP_SPEED_KMH, vehicle: 0, carModel: 'coupe', bikeModel: 'motocross', carPaint: MODEL_COLOUR, bikePaint: MODEL_COLOUR, kartPaint: MODEL_COLOUR, sound: true, soundVolume: 0.6, carSound: 0, bikeSound: 0, kartSound: 0, flySpeed: 144, quality: 3, resolution: 1, autoResolution: false, trees: true, treeDetail: 0, grassDetail: 0, surfaces: true, pavements: true, sky: true, farBuildings: true, shadows: true, antialias: true };
 
 /**
  * The defaults of a device: those above, with the quality that this device starts on (graphics.ts `deviceQuality`),
@@ -247,9 +253,12 @@ export const OPTION_RANGES: Readonly<Record<keyof Options, { min: number; max: n
   flySpeed: { min: 20, max: FLY_SPEED_MAX, step: 10 },
   quality: { min: 0, max: 3, step: 1 },
   resolution: { min: 0.25, max: 1, step: 0.05 },
+  autoResolution: 'boolean',
   trees: 'boolean',
   treeDetail: { min: 0, max: DETAIL_OFF - 1, step: 1 },
   grassDetail: { min: 0, max: DETAIL_OFF, step: 1 },
+  surfaces: 'boolean',
+  pavements: 'boolean',
   sky: 'boolean',
   farBuildings: 'boolean',
   shadows: 'boolean',

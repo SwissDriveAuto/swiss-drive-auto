@@ -170,9 +170,12 @@ const OPTION_META: Record<keyof Options, { percent?: boolean; unit?: 'km/h' | 'm
   flySpeed: { unit: 'km/h', note: true },
   quality: { note: true, choices: ['lowest', 'low', 'medium', 'high'] },
   resolution: { percent: true, note: true },
+  autoResolution: { note: true },
   trees: { note: true },
   treeDetail: { note: true },
   grassDetail: { note: true },
+  surfaces: { note: true },
+  pavements: { note: true },
   sky: { note: true },
   farBuildings: { note: true },
   shadows: { note: true },
@@ -207,7 +210,7 @@ const VEHICLE_OPTIONS: (keyof Options)[] = ['vehicle', 'carModel', 'carPaint', '
 const RACE_START_OPTIONS: (keyof Options)[] = ['raceStarts', 'raceStartsRange'];
 const RACE_OPTIONS: (keyof Options)[] = ['realisticRaces', 'ghostCar', 'showRaceStarts', ...RACE_START_OPTIONS];
 const SOUND_OPTIONS: (keyof Options)[] = ['sound', 'soundVolume', 'carSound', 'bikeSound', 'kartSound'];
-const GRAPHICS_OPTIONS: (keyof Options)[] = ['quality', 'resolution', 'trees', 'treeDetail', 'grassDetail', 'sky', 'farBuildings', 'shadows', 'antialias', 'parkedCars'];
+const GRAPHICS_OPTIONS: (keyof Options)[] = ['quality', 'resolution', 'autoResolution', 'trees', 'treeDetail', 'grassDetail', 'surfaces', 'pavements', 'sky', 'farBuildings', 'shadows', 'antialias', 'parkedCars'];
 const VIEW_OPTIONS: (keyof Options)[] = ['groundLook', 'buildingLook', 'xmasEdition', 'snowing', 'evening', 'night', 'treeSeason', 'helpLevel', 'notes', 'showStats', 'showCoords', 'showAddress', 'minimap', 'compass', 'trainSpeed'];
 const MOVING_OPTIONS: (keyof Options)[] = ['flySpeed', 'treeCollisions', 'guardrails', 'roadHumps', 'trains'];
 /** On the "Removed objects" page, above the list. */

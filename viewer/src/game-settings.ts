@@ -4,6 +4,7 @@
  * themselves are in settings.ts, their page in settings-page.ts.
  */
 import type { WebGLRenderer } from 'three';
+import { AutoResolution } from './auto-resolution.ts';
 import type { SweepItem } from './benchmark-report.ts';
 import type { ActionId, Bindings } from './bindings.ts';
 import { readKeyboardLayout } from './control-text.ts';
@@ -81,6 +82,14 @@ export const nextVehicle = (kind: VehicleKind): VehicleKind => VEHICLE_CHOICES[(
 
 export const padOptions = (o: Options): Partial<PadOptions> => ({ deadZone: o.deadZone, moveCurve: o.moveCurve, lookCurve: o.lookCurve, invertY: o.invertY, lookSpeed: o.padLook, moveSpeed: o.padMove, steerSensitivity: o.padSteer });
 
+/** How many pixels are drawn: the resolution setting, the automatic one while it is on with the share it draws, and the benchmark's. */
+export interface DrawnPixels {
+  resolution: number;
+  auto: AutoResolution | undefined;
+  share: number;
+  sweepScale: number;
+}
+
 export interface GameSettingsHost {
   /** An element of the game's page, by its id. */
   $<T extends HTMLElement = HTMLElement>(id: string): T;
@@ -97,7 +106,7 @@ export interface GameSettingsHost {
   storage: Storage | undefined;
   prefs: GameSettings;
   /** The render resolution now. */
-  drawn: { resolution: number };
+  drawn: DrawnPixels;
   /** The pixel ratio to draw with: the screen's and the render resolution. */
   pixelRatio(): number;
   /** What the benchmark's sweep has switched off now. */
@@ -242,19 +251,23 @@ export function makeGameSettings(host: GameSettingsHost) {
     w.farBuildings = o.farBuildings;
     w.treeDetail = o.treeDetail;
     w.grassDetail = o.grassDetail;
+    w.pavements = o.pavements;
     w.treeSeason = treeSeason(o);
   }
 
   function useLight(o: Options): void {
     graphics.setShadows(o.shadows);
     graphics.setSky(o.sky);
+    graphics.setSurfaces(o.surfaces);
     graphics.setSnow(o.xmasEdition ? 1 : 0);
     graphics.setLook(...lookOf(o));
   }
 
   function useResolution(o: Options): void {
-    if (o.resolution === drawn.resolution) return;
+    if (o.resolution === drawn.resolution && o.autoResolution === !!drawn.auto) return;
     drawn.resolution = o.resolution;
+    drawn.auto = o.autoResolution ? new AutoResolution() : undefined;
+    drawn.share = 1;
     // three.js refuses resizing while presenting and restores its old ratio afterwards: the session's end applies it
     if (renderer.xr.isPresenting) return;
     renderer.setPixelRatio(pixelRatio());

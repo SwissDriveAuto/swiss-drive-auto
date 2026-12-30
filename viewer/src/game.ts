@@ -29,6 +29,7 @@ import { makeGameCredits } from './game-credits.ts';
 import { makeGameDataWait } from './game-data-wait.ts';
 import { gameDebug } from './game-debug.ts';
 import { makeGameDisplays } from './game-displays.ts';
+import { AutoResolution } from './auto-resolution.ts';
 import { makeGameFrame } from './game-frame.ts';
 import { makeGameHouse } from './game-house.ts';
 import { makeGameLastPlace } from './game-last-place.ts';
@@ -43,7 +44,7 @@ import { DEFAULT_FEATURES, type GameFeatures, type GameHandle, type GameOptions,
 import type { GameState } from './game-state.ts';
 import { makeRaceDialogs } from './game-race-dialogs.ts';
 import { makeGameRaces } from './game-races.ts';
-import { chosenVehicle, loadGameSettings, makeGameSettings, padOptions } from './game-settings.ts';
+import { chosenVehicle, loadGameSettings, makeGameSettings, padOptions, type DrawnPixels } from './game-settings.ts';
 import { EYE_HEIGHT, makeSeat, seatFlies, type Seat } from './game-seat.ts';
 import { makeGameSplit, SPLIT_CLASS } from './game-split.ts';
 import { makeSplitGuides } from './split-guides.ts';
@@ -137,10 +138,10 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
 
   // a reversed (floating-point) depth buffer keeps far terrain and buildings apart up to the horizon; `visit.reversedDepth: false` turns it off
   const renderer = new WebGLRenderer({ antialias: startOptions.antialias, powerPreference: 'high-performance', reversedDepthBuffer: visit.reversedDepth ?? true });
-  /** The render resolution: the resolution setting, and the half of it for one step of the benchmark's sweep. */
-  const drawn = { resolution: startOptions.resolution, sweepScale: 1 };
+  /** The render resolution: the resolution setting, the share of it that the automatic one draws while it is on, and the half of it for one step of the benchmark's sweep. */
+  const drawn: DrawnPixels = { resolution: startOptions.resolution, auto: startOptions.autoResolution ? new AutoResolution() : undefined, share: 1, sweepScale: 1 };
   /** The screen's pixel ratio (at most 2) × the render resolution. */
-  const pixelRatio = () => Math.min(window.devicePixelRatio, 2) * drawn.resolution * drawn.sweepScale;
+  const pixelRatio = () => Math.min(window.devicePixelRatio, 2) * drawn.resolution * drawn.share * drawn.sweepScale;
   renderer.setPixelRatio(pixelRatio());
   renderer.setSize(window.innerWidth, window.innerHeight);
   renderer.xr.enabled = features.xr;
@@ -165,7 +166,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   // Lights, sky, fog and shadows by graphics quality (O cycles, `visit.quality`); WebXR always gets low (see lighting.ts).
   // the saved quality, unless the visit names one (`?quality=`, in `urlSettings`)
   const graphics = new Graphics(renderer, scene, QUALITIES[startOptions.quality] ?? DEFAULT_QUALITY);
-  graphics.setSurfaces(true);
+  graphics.setSurfaces(startOptions.surfaces);
   graphics.setShadows(startOptions.shadows);
   graphics.setSky(startOptions.sky);
   graphics.setSnow(startOptions.xmasEdition ? 1 : 0);
@@ -990,6 +991,8 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     game,
     signal,
     renderer,
+    drawn,
+    pixelRatio,
     scene,
     eyeHeight: EYE_HEIGHT,
     graphics,

@@ -261,6 +261,8 @@ Use the quality "High", if the test says nothing else.
 | L27 | On a map made with `npm run osm:import`: walk around a palace or an old town hall, near and from 300 m, by day and at night. | It looks like an old public building: tall windows, pilasters, a cornice. No window is cut. Its neighbours look like houses. |
 | L28 | Quality "High", in a town on a sunny day: walk along a street. Look at the asphalt, the pavement, a lawn, old walls and a roof, from near and from 100 m. | They look like real ones and catch the sun. From afar no pattern repeats. Most houses are clean, a few old ones have stains or bricks. |
 | L29 | In the same street: look at the kerbs, also around a junction and at a crossing. Drive over them. | The pavement stands a little above the street, without gaps. No kerb lies across a street. The car rolls over it. |
+| L30 | Settings, "Graphics": switch "Real surfaces" and "Raised pavements" off and on again. | Each change shows at once or after a moment. Without them the street still looks good. |
+| L31 | On a notebook: switch on "Automatic resolution" and drive through a town for some minutes. | The game runs more smoothly. The picture may get softer, but it does not swing between soft and sharp. |
 
 ## N: Snow and night
 

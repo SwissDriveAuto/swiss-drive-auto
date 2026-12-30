@@ -16,7 +16,7 @@ export const BENCHMARK_KINDS: readonly BenchmarkKind[] = ['run', 'sweep', 'route
 export type PartName = 'fly' | 'town' | 'fast' | 'route' | 'play' | 'sweep';
 
 /** What the sweep switches off, one at a time. */
-export const SWEEP_ITEMS = ['trees', 'grass', 'lampsAndCars', 'streetObjects', 'farBuildings', 'facades', 'shadows', 'haze', 'antialias', 'halfResolution'] as const;
+export const SWEEP_ITEMS = ['trees', 'grass', 'lampsAndCars', 'streetObjects', 'pavements', 'farBuildings', 'facades', 'surfaces', 'shadows', 'haze', 'antialias', 'halfResolution'] as const;
 export type SweepItem = (typeof SWEEP_ITEMS)[number];
 
 /** How the player (or the benchmark's camera) moves. */
