@@ -133,14 +133,27 @@ function wander(a, b, wild, depth = 7) {
 /** Its width: none at both ends, uneven between. */
 const tapered = (width) => (t) => width * Math.min(1, 6 * t, 6 * (1 - t)) * (0.55 + 0.9 * noise(t, 0.3, 24, 5));
 
-/** The photograph as an even tone, about −1 … 1, that repeats. */
+/** The photograph as an even tone, about −1 … 1, that repeats, without its grain: the asphalt has its own (surfaces.mjs), much finer. */
 function readPhoto(file) {
   const { width: n, data } = jpeg.decode(readFileSync(file), { useTArray: true, maxMemoryUsageInMB: 1024 });
-  const light = new Float32Array(n * n);
+  let light = new Float32Array(n * n);
   let sum = 0;
   for (let i = 0; i < n * n; i++) sum += light[i] = data[i * 4] * 0.3 + data[i * 4 + 1] * 0.6 + data[i * 4 + 2] * 0.1;
   const mean = sum / (n * n);
   const wrap = (i) => ((i % n) + n) % n;
+  // (the mean of 9 px each way, twice: about 10 cm)
+  for (const [along, across] of [[1, n], [n, 1], [1, n], [n, 1]]) {
+    const to = new Float32Array(n * n);
+    for (let line = 0; line < n; line++) {
+      let row = 0;
+      for (let i = -4; i <= 4; i++) row += light[line * across + wrap(i) * along];
+      for (let i = 0; i < n; i++) {
+        to[line * across + i * along] = row / 9;
+        row += light[line * across + wrap(i + 5) * along] - light[line * across + wrap(i - 4) * along];
+      }
+    }
+    light = to;
+  }
   return {
     px: n / 30,
     at(x, y) {
