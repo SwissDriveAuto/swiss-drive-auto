@@ -1,9 +1,9 @@
-/** The jump from the little hill: the same from every side, high enough from a crawl and bounded at top speed. The table: `HILL_TABLE=1 node --test viewer/src/jump-hill.test.ts`. */
+/** The jump from the little hill: the same from every side, high enough from a crawl and farther with every km/h. The table: `HILL_TABLE=1 node --test viewer/src/jump-hill.test.ts`. */
 import assert from 'node:assert/strict';
 import { before, describe, it } from 'node:test';
 import { BIKE } from './bike.ts';
 import { Driving } from './drive.ts';
-import { boostedSpeed, domeRise, JUMP_HILL, steepest, type JumpHill } from './jump-hill.ts';
+import { boostedSpeed, domeRise, JUMP_HILL, jumpSpeed, steepest, type JumpHill } from './jump-hill.ts';
 import { STRENGTHS, useStrength } from './jump-hill-tryout.ts'; // hill tryout
 import { RoadNetwork } from './roadnet.ts';
 import { CAR, KART, type VehicleInput, type VehicleKind } from './vehicle.ts';
@@ -140,24 +140,25 @@ const about = (a: number, b: number, share: number) => Math.abs(a - b) <= share 
 for (const strength of STRENGTHS.keys()) describe(`the jump from the little hill, strength ${strength + 1}`, () => {
   before(() => useStrength(strength + 1));
   /** How high and far the jump of `j` goes at most over flat ground: it begins about 0.6 m up on the hill, and the motorbike falls more slowly. */
-  const highest = (j: Jump) => (Math.max(JUMP_HILL.jumpHeight, (Math.max(j.from + JUMP_HILL.boost, j.to) / 3.6 * Math.tan((JUMP_HILL.angle * Math.PI) / 180)) ** 2 / (2 * BIKE.airGravity)) + 1);
-  const farthest = () => JUMP_HILL.longest + 10;
+  const most = (j: Jump) => Math.max(j.from + JUMP_HILL.boost, j.to) / 3.6;
+  const highest = (j: Jump) => jumpSpeed(most(j), BIKE.airGravity) ** 2 / (2 * BIKE.airGravity) + 1;
+  const farthest = (j: Jump) => (2 * most(j) * jumpSpeed(most(j), BIKE.airGravity)) / BIKE.airGravity + 10;
 
   for (const kind of KINDS) {
-    it(`throws the ${kind} high enough from a crawl and not too far at top speed`, () => {
+    it(`throws the ${kind} high enough from a crawl, and farther the faster it comes`, () => {
       const jumps = SPEEDS.map((kmh) => over(kind, kmh));
       for (const j of jumps) {
         assert.ok(j.jumps === 1 && !j.crash && j.roll < 0.1, show(j));
-        assert.ok(j.height > (j.from <= 120 ? JUMP_HILL.jumpHeight : 2) && j.height < highest(j), show(j));
-        // steeper from a crawl, as steep as it says at 80, flatter only at speed
-        assert.ok(j.from > 80 || j.angle > JUMP_HILL.angle - 1, show(j));
-        // it lands on the wheels, straight ahead, and about as fast as it left (the air takes some in a long flight)
-        assert.ok(Math.abs(j.nose) < 0.15 && j.off < 0.1 && j.after > j.to * 0.85, show(j));
-        assert.ok(j.length > 24 && j.length < farthest(), show(j));
+        assert.ok(j.height > JUMP_HILL.jumpHeight && j.height < highest(j), show(j));
+        // steeper from a crawl, as steep as it says at speed
+        assert.ok(j.angle > (j.from <= JUMP_HILL.fast ? JUMP_HILL.angle : JUMP_HILL.angleFast) - 1, show(j));
+        // it lands on the wheels, straight ahead, and about as fast as it left (the air takes some in a long flight: up to a sixth after 11 s)
+        assert.ok(Math.abs(j.nose) < 0.15 && j.off < 0.1 && j.after > j.to * 0.82, show(j));
+        assert.ok(j.length > 24 && j.length < farthest(j), show(j));
         // the wheels follow the ground a little late, as on every road: more of it at speed, for a frame or two
         assert.ok(j.wheels > (j.from <= 80 ? -0.18 : -0.35) && j.body > (j.from <= 80 ? -0.13 : -0.3), show(j));
       }
-      for (let i = 1; i < jumps.length; i++) assert.ok(jumps[i]!.to > jumps[i - 1]!.to && jumps[i]!.length > jumps[i - 1]!.length - 5, 'faster is farther, or as far as it may be');
+      for (let i = 1; i < jumps.length; i++) assert.ok(jumps[i]!.to > jumps[i - 1]!.to && jumps[i]!.length > jumps[i - 1]!.length, 'faster is farther');
       assert.ok(about(jumps[6]!.to, 200 + JUMP_HILL.boostAtSpeed, 0.02), 'the boost is felt at speed too');
     });
 
@@ -180,7 +181,7 @@ for (const strength of STRENGTHS.keys()) describe(`the jump from the little hill
       for (const kmh of [5, 25, 90]) {
         for (const beside of [-2.5, -1.8, 1.8, 2.5, 3.5]) {
           const j = over(kind, kmh, { beside });
-          assert.ok(!j.crash && j.height < highest(j) && j.length < farthest(), `${beside}: ${show(j)}`);
+          assert.ok(!j.crash && j.height < highest(j) && j.length < farthest(j), `${beside}: ${show(j)}`);
         }
         assert.ok(!over(kind, kmh, { input: { throttle: -1 } }).crash);
       }

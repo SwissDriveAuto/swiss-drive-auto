@@ -7,16 +7,15 @@
  */
 import { JUMP_HILL } from './jump-hill.ts';
 
-type Strength = Record<'boost' | 'boostAtSpeed' | 'angle' | 'jumpHeight' | 'longest', number>;
+type Strength = Record<'boost' | 'boostAtSpeed' | 'angle' | 'angleFast' | 'jumpHeight', number>;
 
 /** What `JUMP_HILL` says about each of these numbers holds here too. */
 export const STRENGTHS: readonly (Strength & { name: string })[] = [
-  { name: 'strong', boost: 50, boostAtSpeed: 18, angle: 18, jumpHeight: 3.4, longest: 80 },
-  { name: 'very strong', boost: 62, boostAtSpeed: 22, angle: 22, jumpHeight: 5, longest: 105 },
-  { name: 'crazy', boost: 75, boostAtSpeed: 25, angle: 27, jumpHeight: 8, longest: 130 },
-  // these two keep their angle up to 150 km/h: that alone says how far they go
-  { name: 'huge', boost: 90, boostAtSpeed: 40, angle: 32, jumpHeight: 14, longest: 360 },
-  { name: 'insane', boost: 110, boostAtSpeed: 60, angle: 38, jumpHeight: 30, longest: 550 },
+  { name: 'strong', boost: 50, boostAtSpeed: 30, angle: 20, angleFast: 15, jumpHeight: 3.4 },
+  { name: 'very strong', boost: 62, boostAtSpeed: 35, angle: 23, angleFast: 18, jumpHeight: 5 },
+  { name: 'crazy', boost: 75, boostAtSpeed: 40, angle: 27, angleFast: 22, jumpHeight: 8 },
+  { name: 'huge', boost: 90, boostAtSpeed: 50, angle: 32, angleFast: 28, jumpHeight: 14 },
+  { name: 'insane', boost: 110, boostAtSpeed: 60, angle: 38, angleFast: 33, jumpHeight: 30 },
 ];
 
 let used = 2;

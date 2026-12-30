@@ -5,7 +5,7 @@
  * A round dome on the ground, whatever that does under it. A vehicle that comes up it forwards gets speed (`boost`, along its
  * own heading; most from a crawl, less at speed), and near the top it is thrown up. How high does not come from the dome
  * and the physics, where each metre per second and each wheelbase would jump differently, but from the numbers below: so the jump is
- * the same from every side, and bounded at every speed. Backwards or sideways the dome is only a bump.
+ * the same from every side, and who comes faster flies farther. Backwards or sideways the dome is only a bump.
  *
  * Nothing of it exists in a race (`JumpHills` takes them all away at its start).
  */
@@ -19,19 +19,21 @@ export const JUMP_HILL = {
   height: 1,
 
   /** The speed that a vehicle gets which arrives almost at a standstill. */
-  boost: 65,
+  boost: 62,
   /** What it gets from the speed `boostUntil` on; from the standstill to there it goes steadily from `boost` to this. (`boost` − `boostAtSpeed` stays under `boostUntil`, or a slow vehicle would leave faster than a quick one.) */
-  boostAtSpeed: 25,
+  boostAtSpeed: 35,
   boostUntil: 80,
   /** The boost goes over the top speed of the vehicle by at most this much, ×. A vehicle that lands faster than `AIR.landing` (vehicle.ts) crashes: keep it under that. */
   overTop: 1.15,
 
-  /** How steeply a vehicle leaves the hill, degrees, over the ground around it: the jump of who comes quickly. */
-  angle: 22,
+  /** How steeply a vehicle leaves the hill, degrees, over the ground around it, when it arrives with up to `fast`. */
+  angle: 23,
+  /** From `fast` on it leaves less and less steeply, down to `angleFast` at `fastest`. Over that it goes up no quicker, but still farther: who comes faster always flies farther. (Too small an `angleFast` takes that away.) */
+  angleFast: 18,
+  fast: 120,
+  fastest: 200,
   /** No jump is lower than this, over the place on the hill where it began (over the ground it is about 0.6 m more): who comes slowly leaves more steeply than `angle`. */
   jumpHeight: 5,
-  /** No jump is longer than about this (and the hill's own height adds a little): a very fast vehicle leaves less steeply. */
-  longest: 105,
 
   /** The jump begins this far before the middle: the front wheels of a car are then on the top, and its underbody never touches the hill. */
   liftOff: 1.3,
@@ -85,10 +87,13 @@ export function boostedSpeed(speed: number, share = 1): number {
   return speed + ((boostAtSpeed + Math.max(0, 1 - (speed * 3.6) / boostUntil) * (boost - boostAtSpeed)) / 3.6) * share;
 }
 
-/** How fast a vehicle goes up from the hill, m/s, over ground that falls with `gravity`. */
+/** How fast a vehicle goes up that leaves the hill with `speed` (the boost is in it), m/s; it falls with `gravity`. */
 export function jumpSpeed(speed: number, gravity: number, share = 1): number {
-  const { angle, jumpHeight, longest } = JUMP_HILL;
-  return Math.min(Math.max(Math.sqrt(2 * gravity * jumpHeight), speed * Math.tan((angle * Math.PI) / 180)), (gravity * longest) / (2 * Math.max(1, speed))) * share;
+  const { angle, angleFast, fast, fastest, boostAtSpeed, jumpHeight } = JUMP_HILL;
+  const most = (fastest + boostAtSpeed) / 3.6;
+  const quick = Math.max(0, Math.min(1, 1 - ((most - speed) * 3.6) / (fastest - fast)));
+  const steep = ((angle + quick * (angleFast - angle)) * Math.PI) / 180;
+  return Math.max(Math.sqrt(2 * gravity * jumpHeight), Math.min(speed, most) * Math.tan(steep)) * share;
 }
 
 /** One vehicle on the hills, step by step. */
