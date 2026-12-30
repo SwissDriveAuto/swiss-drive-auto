@@ -11,6 +11,8 @@ import { VEHICLES, VEHICLE_MATERIALS } from './standard.ts';
 
 const FOLDER = path.resolve(import.meta.dirname, '../../viewer/public/models/vehicles');
 const IDS = readdirSync(FOLDER, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name);
+/** Their scripts need files that are not in the repository (see there where to get them). */
+const FROM_A_DOWNLOAD = new Set(['ghepardo']);
 type Json = Record<string, any>;
 
 const read = (id: string) => ({ fields: JSON.parse(readFileSync(path.join(FOLDER, id, 'object.json'), 'utf8')) as Json, glb: new Uint8Array(readFileSync(path.join(FOLDER, id, 'model.glb'))) });
@@ -51,6 +53,7 @@ test('the vehicles of the game pass, the list names them, and their scripts make
     const report = await checkPath(path.join(FOLDER, id));
     assert.deepEqual([report.problems, report.notes], [[], []], id);
     assert.deepEqual(list.find((v) => v.id === id), { id, kind: report.vehicle!.type, name: report.object!.name });
+    if (FROM_A_DOWNLOAD.has(id)) continue;
     const file = path.join(testFolder('vehicle-kit-'), 'model.glb');
     execFileSync(process.execPath, [path.join(import.meta.dirname, 'vehicles', `${id}.mjs`), file]);
     assert.ok(readFileSync(file).equals(read(id).glb), `${id}: run its script again`);
@@ -94,7 +97,8 @@ test('the size, the triangles, the paint and the lamps', () => {
     for (const k of ['width', 'length', 'height']) f.size[k] *= 1.4;
   }), 'vehicle-size', /length/);
   breaks(changed('marmotta', (j, f) => ((node(j, 'body').translation[1] -= 0.3), (f.size.height -= 0.3))), 'vehicle-size', /ground/);
-  breaks(changed('marmotta', (j) => j.nodes.push({ mesh: node(j, 'body').mesh }) && j.scenes[0].nodes.push(j.nodes.length - 1)), 'triangles', /model/);
+  const bodies = Array(12).fill(0);
+  breaks(changed('marmotta', (j) => bodies.forEach(() => j.nodes.push({ mesh: node(j, 'body').mesh }) && j.scenes[0].nodes.push(j.nodes.length - 1))), 'triangles', /model/);
   for (const name of VEHICLE_MATERIALS.needed) breaks(changed('marmotta', (j) => (material(j, name).name = 'x')), 'paint', new RegExp(name), /no surface/);
   breaks(changed('marmotta', (j) => (material(j, 'amber').name = 'paint')), 'paint', /paint/, /2 materials/);
   breaks(changed('marmotta', (j) => ([material(j, 'rim').name, material(j, 'headlight').name] = ['headlight', 'x'])), 'paint', /wheel/, /lamp/);

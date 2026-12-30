@@ -31,6 +31,8 @@ export interface ModelLimits {
   imageSide: number;
   /** Of `model.glb`, bytes. */
   bytes: number;
+  /** The game shows its metal as metal: it mirrors the sky. Other objects are lit without that, and metal would be dark. */
+  metal?: true;
 }
 
 /*
@@ -46,7 +48,7 @@ const SINGLE: ModelLimits = { triangles: 5000, materials: 5, images: 4, imageSid
 const LANDMARK: ModelLimits = { triangles: 30_000, materials: 8, images: 4, imageSide: 1024, bytes: 5 * MB };
 
 /** The player drives one of it, and sees it from near all the time. */
-const VEHICLE: ModelLimits = { triangles: 20_000, materials: 12, images: 2, imageSide: 512, bytes: 2 * MB };
+const VEHICLE: ModelLimits = { triangles: 40_000, materials: 12, images: 2, imageSide: 512, bytes: 2 * MB, metal: true };
 
 /** The kinds of objects. Those that the map has too carry the same id (tools/map/world/objects-format.ts). */
 export const KINDS = {

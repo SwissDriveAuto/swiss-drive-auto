@@ -291,7 +291,7 @@ test('a host gets the picture and its recipe; a device that cannot make it says 
     const [a, b] = await Promise.all([tools.take(), tools.take()]);
     return { same: a === b, now: tools.format, type: a.blob.type, bytes: a.blob.size, format: a.format, width: a.width, height: a.height, credits: a.credits, recipe: a.recipe };
   });
-  expect(got).toMatchObject({ same: true, now: '1.91:1', type: 'image/png', format: '1.91:1', width: 2400, height: 1260, recipe: { version: 1, picture: { format: '1.91:1', width: 2400, height: 1260 }, vehicles: [{ kind: 'car', model: 'coupe' }] } });
+  expect(got).toMatchObject({ same: true, now: '1.91:1', type: 'image/png', format: '1.91:1', width: 2400, height: 1260, recipe: { version: 1, picture: { format: '1.91:1', width: 2400, height: 1260 }, vehicles: [{ kind: 'car', model: 'ghepardo' }] } });
   expect(got.bytes).toBeGreaterThan(20_000);
   const attribution = await game.vt((vt) => vt.village.manifest.attribution as string);
   expect(attribution).toContain('© swisstopo');

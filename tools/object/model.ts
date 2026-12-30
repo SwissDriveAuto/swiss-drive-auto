@@ -234,7 +234,7 @@ export function checkModel(glb: Uint8Array, limits: ModelLimits, size: ObjectSiz
     if (out.problems.some((p) => p.rule === 'compression')) return undefined;
     const model = new Model(json, bin);
     const images = checkImages(json, model, limits, bad);
-    checkTextures(json, images.length, out);
+    checkTextures(json, images.length, limits, out);
     return checkShape(json, model, { bytes: glb.byteLength, images }, limits, size, bad, out);
   } catch (err) {
     if (!(err instanceof Broken)) throw err;
@@ -275,7 +275,7 @@ function checkImages(json: Json, model: Model, limits: ModelLimits, bad: Bad): I
 }
 
 /** The links from the materials to their images, and what the game does not show. */
-function checkTextures(json: Json, images: number, out: Findings): void {
+function checkTextures(json: Json, images: number, limits: ModelLimits, out: Findings): void {
   const textures = objects(json.textures, 'textures');
   for (const t of textures) {
     const webp = isObj(t.extensions) && isObj(t.extensions.EXT_texture_webp) ? t.extensions.EXT_texture_webp.source : undefined;
@@ -290,7 +290,7 @@ function checkTextures(json: Json, images: number, out: Findings): void {
     [pbr.baseColorTexture, material.emissiveTexture, ...others].forEach(uses);
     const name = `${MODEL_GLB}: material "${textOf(material.name ?? '')}"`;
     if (others.some((v) => v !== undefined)) out.note('images', name, 'it has a normal, roughness or shadow image', 'Remove it: the look of the game is plain colours, and the file becomes smaller.');
-    if ((pbr.metallicFactor ?? 1) !== 0 && pbr.metallicRoughnessTexture === undefined) out.note('content', name, 'it is a metal, which looks dark in the game', 'Set "metallicFactor" to 0 (Blender: Metallic). A file that does not say it means 1.');
+    if (!limits.metal && (pbr.metallicFactor ?? 1) !== 0 && pbr.metallicRoughnessTexture === undefined) out.note('content', name, 'it is a metal, which looks dark in the game', 'Set "metallicFactor" to 0 (Blender: Metallic). A file that does not say it means 1.');
   }
 }
 

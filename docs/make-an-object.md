@@ -43,7 +43,7 @@ To send it, pack the folder as a zip. The zip and its content have at most 30 MB
 | `bench`, `street-lamp`, `traffic-light`, `street-furniture` (bins, bollards, racks, signs) | 1,500 | 3 | 2 | 256 px | 500 kB |
 | `bus-stop`, `fountain`, `playground`, `garden`, `animal`, `structure` (cranes, pylons, towers), `other` | 5,000 | 5 | 4 | 512 px | 2 MB |
 | `landmark` (one famous building or monument) | 30,000 | 8 | 4 | 1024 px | 5 MB |
-| `vehicle` (a car or a motorbike, [with rules of its own](make-a-vehicle.md)) | 20,000 | 12 | 2 | 512 px | 2 MB |
+| `vehicle` (a car or a motorbike, [with rules of its own](make-a-vehicle.md)) | 40,000 | 12 | 2 | 512 px | 2 MB |
 
 These are the largest values. Use less when you can: a good bench needs 100 to 700 triangles. `other` is for everything without a kind of its own.
 

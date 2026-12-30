@@ -3,6 +3,9 @@ import { settings as german } from '../src/i18n/de/settings.ts';
 import { DEFAULT_OPTIONS, OPTION_RANGES, type Options } from '../src/settings.ts';
 import { expect, test, text } from './game.ts';
 
+/** What a new player starts with: the engine's defaults, and the car of this app (main.ts). */
+const STANDARD: Options = { ...DEFAULT_OPTIONS, carModel: 'ghepardo' };
+
 const TABS = ['settings.tab.graphics', 'settings.tab.driving', 'settings.tab.world', 'settings.tab.keys', 'settings.tab.pad'] as const;
 
 test.describe('settings', () => {
@@ -23,18 +26,18 @@ test.describe('settings', () => {
         const range = OPTION_RANGES[key];
         if (range === 'boolean') {
           await control.click();
-          changed[key] = !DEFAULT_OPTIONS[key];
+          changed[key] = !STANDARD[key];
         } else if (range === 'colour') {
           await control.click();
           await page.locator(`#${id}-picker`).fill('#ffe000');
           changed[key] = 0xffe000;
         } else if (range === 'id') {
-          const other = await control.evaluate((e, now) => [...(e as HTMLSelectElement).options].map((o) => o.value).find((v) => v !== now)!, String(DEFAULT_OPTIONS[key]));
+          const other = await control.evaluate((e, now) => [...(e as HTMLSelectElement).options].map((o) => o.value).find((v) => v !== now)!, String(STANDARD[key]));
           await control.selectOption(other);
           changed[key] = other;
         } else {
           const choices = await control.evaluate((e) => (e instanceof HTMLSelectElement ? [...e.options].map((o) => o.value) : undefined));
-          const value = choices ? choices.find((v) => v !== String(DEFAULT_OPTIONS[key])) : String(DEFAULT_OPTIONS[key] === range.min ? range.max : range.min);
+          const value = choices ? choices.find((v) => v !== String(STANDARD[key])) : String(STANDARD[key] === range.min ? range.max : range.min);
           if (value === undefined) continue;
           await (choices ? control.selectOption(value) : control.fill(value));
           changed[key] = Number(value);
