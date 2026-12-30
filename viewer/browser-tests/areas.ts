@@ -24,6 +24,7 @@ export const TESTS: Readonly<Record<string, readonly Area[]>> = {
   'house-place.spec.ts': ['house', 'objects'],
   'house.spec.ts': ['house', 'walk'],
   'jump.spec.ts': ['map', 'ground', 'roads'],
+  'jump-hill.spec.ts': ['drive'],
   'keys.spec.ts': ['walk', 'drive'],
   'landmarks.spec.ts': ['objects', 'buildings'],
   'last-place.spec.ts': ['start', 'drive'],
@@ -81,6 +82,7 @@ export const SOURCES: readonly (readonly [files: string, ...needs: (Area | TestF
   ['last-place.ts', 'start', 'drive'],
   ['game-last-place.ts', 'last-place.spec.ts', 'start.spec.ts', 'house-place.spec.ts', 'pause.spec.ts'],
   // (the second person at the same screen)
+  ['jump-hill*.ts game-hills.ts', 'jump-hill.spec.ts', 'keys.spec.ts', 'split-screen.spec.ts'],
   ['split-*.ts game-split.ts', 'split-screen.spec.ts', 'split-race.spec.ts', 'panels.spec.ts', 'pause.spec.ts'],
   // (a vehicle at a place of its own, and one that is half see-through)
   ['place-world.ts start-grid.ts see-through.ts', 'split-screen.spec.ts', 'split-race.spec.ts'],

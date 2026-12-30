@@ -8,6 +8,7 @@ import { padText, type ActionId, type Bindings } from './bindings.ts';
 import { Driving } from './drive.ts';
 import { compassPoint } from './compass.ts';
 import { appendText, chipsNode, deviceChips, deviceKeys, flyAwayAction, renderTrainKeys, type TrainLine } from './controls-help.ts';
+import type { GameHills } from './game-hills.ts';
 import { seatPosition, usesPad, type Seat } from './game-seat.ts';
 import type { GameSettings, makeGameSettings } from './game-settings.ts';
 import type { GameState } from './game-state.ts';
@@ -71,6 +72,7 @@ export interface GameVehiclesHost {
   prefs: GameSettings;
   applied: Pick<ReturnType<typeof makeGameSettings>, 'usePhysics' | 'useVehicleLooks' | 'useVehicleOptions' | 'tellVehicleProblem' | 'showTrainLine' | 'keyLayout'>;
   jumps: Pick<GameTeleport, 'put'>;
+  hills: Pick<GameHills, 'list'>;
   /** The key of an action for a note: the sign on a touch screen, else the key. */
   keys(id: ActionId): string;
   /** The keys of an action, '' when none is bound. */
@@ -133,6 +135,12 @@ export function makeGameVehicles(host: GameVehiclesHost) {
         note(t(`game.crash.${v.kind}Fast`));
         gamepad.rumble(1, 0.8, 450);
       };
+    d.hills = host.hills.list;
+    // as on the ramp of a race
+    d.onHill = (from, to) => {
+      gamepad.rumble(0.3, 0.8, 250);
+      note(t('races.run.boost', { boost: `+${Math.round((to - from) * 3.6)} km/h`, speed: Math.round(to * 3.6) }));
+    };
     game.races?.attach(d);
     return d;
   }
@@ -191,6 +199,8 @@ export function makeGameVehicles(host: GameVehiclesHost) {
       hint('drive-view', 'game.drive.hint.camera'),
       hint('vehicle', bike ? 'game.drive.hint.toKart' : d.kind === 'kart' ? 'game.drive.hint.toCar' : 'game.drive.hint.toBike'),
       hint('drive-reset', 'game.drive.hint.reset'),
+      hint('jump-hill', 'game.drive.hint.hill'),
+      hint('hill-strength', 'game.drive.hint.hillStrength'),
       hint('drive', 'game.drive.hint.exit'),
     ]
       .filter(Boolean)
