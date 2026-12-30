@@ -28,7 +28,7 @@ function setup(lines: RoadCentreline[], top: number | undefined, { junctions = [
       box: new Box3(new Vector3(0, GROUND, -50), new Vector3(50, roof, 50)),
       make: () => ({ groundAt: (_x, _z, fromY, depth) => (roof <= fromY && roof >= fromY - depth ? roof : undefined), pushOut: () => undefined }),
     });
-  const { queries } = teleportWorld({ world, terrainAt: () => GROUND, roads: () => roads, streamer: { readyAt: () => true, heightBound: () => undefined, objectTopAt: () => top, waterAt: () => false } });
+  const { queries } = teleportWorld({ world, terrainAt: () => GROUND, roads: () => roads, streamer: { readyAt: () => true, heightBound: () => undefined, objectTopAt: () => top, waterAt: () => false, coverKnownAt: () => true } });
   const car = new Driving({ roads, terrainHeightAt: () => GROUND, obstacles: world, cameraObstacles: world });
   /** Where a teleport with the car to (x, z) ends: the height of its wheels, or 'fly'. */
   const arrive = (x: number, z: number) => {
@@ -129,7 +129,7 @@ test('beside an object nobody is put into water, a building or a tree, nor under
     terrainAt: (x) => (x > 90 ? undefined : GROUND),
     roads: () => roads,
     trunksNear: () => [{ x: 20, z: 20, y0: GROUND, y1: GROUND + 3, r: 0.3 }],
-    streamer: { readyAt: () => true, heightBound: () => undefined, objectTopAt: () => undefined, waterAt: (x) => x < -50 },
+    streamer: { readyAt: () => true, heightBound: () => undefined, objectTopAt: () => undefined, waterAt: (x) => x < -50, coverKnownAt: () => true },
   });
   const at: [string, number, number, boolean][] = [['free', 30, 30, true], ['a road on the ground', 0, 30, true], ['a building', 45, 45, false], ['a tree', 20.5, 20, false], ['a bridge', 30, 0, false], ['water', -60, 30, false], ['not loaded', 95, 30, false]];
   for (const [what, x, z, free] of at) assert.equal(beside.stand(x, z), free, what);

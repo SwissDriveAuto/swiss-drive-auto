@@ -23,6 +23,8 @@ export interface BesideQueries {
   ground(x: number, z: number): number | undefined;
   /** Somebody can stand on the ground at (x, z): it is loaded, and there is no building, no wall, no tree, no water and no bridge over it. */
   stand(x: number, z: number): boolean;
+  /** The land cover at (x, z), which says where water is, is loaded or will not come. */
+  known(x: number, z: number): boolean;
   /** The highest thing at (x, z). */
   top(x: number, z: number): number | undefined;
   /** Nothing solid is between the two points. */

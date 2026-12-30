@@ -2212,6 +2212,13 @@ export class WorldStreamer implements Scenery {
     return ground && hardGroundIn(ground, at);
   }
 
+  /** The land cover at (x, z) is loaded, or it will not come: there is none, it is lost, or nothing asks for it (an imagery look without trees). */
+  coverKnownAt(x: number, z: number): boolean {
+    const id = this.coverAt(x, z)?.node.id;
+    if (id === undefined || !this.hasGroundFile(id) || (this.look !== 'game' && !this.plantsTrees)) return true;
+    return !!this.readyGround(id) || this.isLost(groundKey(id));
+  }
+
   /** There is water at (x, z), by the land cover; false where it is not loaded. */
   waterAt(x: number, z: number): boolean {
     const c = this.coverAt(x, z);

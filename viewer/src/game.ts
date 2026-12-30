@@ -471,7 +471,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     }
     pause.end();
     closeAll();
-    return (await jumps.go(x, z, { label, ...(object ? { object: { ...object.size, heading: heading ?? 0, ...(object.height === undefined ? {} : { foot: object.height }) } } : Number.isFinite(heading) ? { yaw: yawOf(heading!) } : {}) })) && !disposed;
+    return (await jumps.go(x, z, { label, ...(object ? { object: { ...object.size, heading: heading ?? 0, ...(object.height === undefined ? {} : { foot: object.height }) } } : {}), ...(Number.isFinite(heading) ? { yaw: yawOf(heading!) } : {}) })) && !disposed;
   }
 
   /** The player gets out of the vehicle: who drives with them on a split screen cannot stay. */

@@ -11,6 +11,7 @@ function town(blocks: Block[] = [], over: Partial<BesideQueries> = {}): BesideQu
   const at = (x: number, z: number, b: Block, edge = 0) => x > b.x[0] - edge && x < b.x[1] + edge && z > b.z[0] - edge && z < b.z[1] + edge;
   return {
     ground: () => 400,
+    known: () => true,
     stand: (x, z) => !blocks.some((b) => at(x, z, b, 0.6)),
     top: (x, z) => Math.max(400, ...blocks.filter((b) => at(x, z, b)).map((b) => b.top)),
     sees: (from, to) =>
