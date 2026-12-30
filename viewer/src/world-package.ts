@@ -572,7 +572,7 @@ const gunzip = async (buf: ArrayBuffer): Promise<Uint8Array> => new Uint8Array(a
 
 /** The texture coordinates and triangles of version 2 terrain tiles, shared by every tile of a post count (one GPU buffer each). */
 const sharedTerrain = new Map<number, { uv: BufferAttribute; index: BufferAttribute }>();
-/** Flat patches of the ground are drawn with fewer triangles where that is off by less than this on the screen, px. */
+/** The ground is drawn with fewer triangles where that is off by less than this on the screen, px. */
 const THIN_PX = 0.3;
 /** The errors allowed are this times a power of two, m; close by it is half of it, whatever that is on the screen. */
 const THIN_FROM = 0.02;
@@ -901,6 +901,13 @@ export class WorldStreamer implements Scenery {
   /** The detail levels of the trees and the grass: the settings' choices (graphics.ts `DETAIL_CHOICES`, 0 as the quality level). */
   treeDetail = 0;
   grassDetail = 0;
+  /** Whether kerbs with raised pavements run along the streets (medium and high). */
+  get pavements(): boolean {
+    return this.street.pavements;
+  }
+  set pavements(on: boolean) {
+    this.street.pavements = on;
+  }
   private treeEdits: TreeEdits | undefined;
   private buildingRemovals: HiddenBuilding[] = [];
   /** The landmarks and the extra objects near the players; undefined: the host has none, or the map is not in Swiss coordinates. */
@@ -981,7 +988,7 @@ export class WorldStreamer implements Scenery {
     opts.graphics.adoptTerrain(this.speedTableLayer.root);
     this.root.add(this.speedTableLayer.root);
     this.addLights();
-    this.streetSource = { roads: this.network, ground: (x, z) => this.streetGround(x, z), terrain: (x, z) => this.terrainHeightAt(x, z), mapped: this.streetObjects, yellowAt: inSwitzerland(m.origin, projectionOf(m)), origin: m.origin, version: () => this.loadVersion + this.linesVersion + this.crossingsVersion };
+    this.streetSource = { roads: this.network, ground: (x, z) => this.streetGround(x, z), terrain: (x, z) => this.terrainHeightAt(x, z), mapped: this.streetObjects, yellowAt: inSwitzerland(m.origin, projectionOf(m)), origin: m.origin, version: () => this.loadVersion + this.linesVersion + this.crossingsVersion, detail: () => this.groundLook?.detailB };
     this.grass = new Grass(plant);
     this.root.add(this.grass.mesh);
     this.vineSource = {
@@ -1173,6 +1180,7 @@ export class WorldStreamer implements Scenery {
   private setIslandHeights(it: Item, p: IslandPosts): void {
     const heights = this.islandsStand ? p.own : p.level;
     p.posts.forEach((k, i) => (it.heights!.heights[k] = heights[i]!));
+    if (it.thin) Object.assign(it.thin, { posts: undefined, level: THIN_NEW });
     it.object?.traverse((o) => {
       if ((o as Mesh).isMesh) setPostHeights((o as Mesh).geometry, it.heights!.n, p.posts, heights);
     });
@@ -1180,7 +1188,6 @@ export class WorldStreamer implements Scenery {
 
   /** Plants the cells again whose trees stand where `blocked` is true (a tunnel that has come since: the same trees whatever was loaded first), or all over `box`. */
   private clearGrowth(places: readonly { box: Box2; blocked?: (x: number, z: number) => boolean }[]): void {
-    if (it.thin) Object.assign(it.thin, { posts: undefined, level: THIN_NEW });
     for (const { box, blocked } of places) {
       this.trees.replant(box, blocked);
       this.cards.replant(box, blocked);

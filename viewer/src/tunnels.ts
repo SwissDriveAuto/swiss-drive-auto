@@ -511,8 +511,8 @@ export class Tunnels {
 
   /** Whether no tree may grow at (x, z): in a portal's opening or in front of its head wall. */
   blocked(x: number, z: number): boolean {
-    // where the ground runs through a bore
-    const ground = this.terrainAt(x, z);
+    // where the ground runs through a bore (most places are far from any, and need no height)
+    let ground = this.network.tubesNear(x, z) ? this.terrainAt(x, z) : undefined;
     let hit = ground !== undefined && !!this.network.tubeAt(x, z, ground);
     this.near(x, z, 150, (p) => {
       if (hit || p.closed) return;
@@ -520,7 +520,10 @@ export class Tunnels {
       const hw = portalSection(p).halfWidth;
       if (a >= -collarOf(p) - 6 && a <= p.open + 2 && Math.abs(u) <= hw + wingOf(p) + 2) hit = true;
       // the opening of a tunnel that bends goes on beside that strip
-      else hit = ground !== undefined && p.openings.some((b) => insideOpening([b[0], b[1], b[2], b[3], b[4] + ROOTS, b[5] + ROOTS, b[6], b[7], b[8], b[9]], x, ground, z));
+      else if (p.openings.length) {
+        const y = (ground ??= this.terrainAt(x, z));
+        hit = y !== undefined && p.openings.some((b) => insideOpening([b[0], b[1], b[2], b[3], b[4] + ROOTS, b[5] + ROOTS, b[6], b[7], b[8], b[9]], x, y, z));
+      }
     });
     return hit;
   }

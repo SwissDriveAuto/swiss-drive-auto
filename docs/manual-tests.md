@@ -260,6 +260,7 @@ Use the quality "High", if the test says nothing else.
 | L26 | Walk through a town with houses of different heights. Look at large walls, also behind lower parts of a house. | Most large walls have windows. Only a few side walls are empty, as in reality. No window is cut by a roof. |
 | L27 | On a map made with `npm run osm:import`: walk around a palace or an old town hall, near and from 300 m, by day and at night. | It looks like an old public building: tall windows, pilasters, a cornice. No window is cut. Its neighbours look like houses. |
 | L28 | Quality "High", in a town on a sunny day: walk along a street. Look at the asphalt, the pavement, a lawn, old walls and a roof, from near and from 100 m. | They look like real ones and catch the sun. From afar no pattern repeats. Most houses are clean, a few old ones have stains or bricks. |
+| L29 | In the same street: look at the kerbs, also around a junction and at a crossing. Drive over them. | The pavement stands a little above the street, without gaps. No kerb lies across a street. The car rolls over it. |
 
 ## N: Snow and night
 

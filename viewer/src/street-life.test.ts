@@ -133,6 +133,27 @@ test('the layer collides as drawn, and keeps its obstacles on low quality', () =
   life.dispose();
 });
 
+test('raised pavements are a choice: without them no kerb is drawn, and all the rest stays', () => {
+  const life = new StreetLife();
+  const src = { roads: new RoadNetwork([street()]), ground: town, terrain: () => 10, version: () => 1 };
+  const eyes = [new Vector3(0, 12, 0)];
+  /** A frame a second later, and the next ones while the search goes on. */
+  let now = 0;
+  const look = (): (typeof life)['count'] => {
+    now += 1000;
+    for (let i = 0; i < 200; i++) life.update(eyes, 'high', src, now + i);
+    return life.count;
+  };
+  const all = look();
+  assert.ok(all.kerbs > 0 && life.pavements);
+  life.pavements = false;
+  assert.deepEqual(look(), { ...all, kerbs: 0 });
+  assert.equal(life.root.getObjectByName('kerbs'), undefined);
+  life.pavements = true;
+  assert.deepEqual(look(), all);
+  life.dispose();
+});
+
 test('land cover that loads right after a refresh is waited for, but placed at once when forced', () => {
   const life = new StreetLife();
   let version = 1;

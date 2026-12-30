@@ -21,7 +21,9 @@ The engine's public API is what `viewer/src/engine.ts` exports (the package's `.
 - A vehicle from a file may have 40,000 triangles (before: 20,000), see-through glass, bare metal and light at its points ([docs/make-a-vehicle.md](docs/make-a-vehicle.md#materials)). A checker of an older version refuses one with more than 20,000.
 - **Streets with many buildings draw faster** at medium and high quality: walls behind other walls cost nothing now. The picture is the same.
 - **Streets, lawns, walls and roofs look like real ones close up** at medium and high quality: photographs of real asphalt with cracks, patches and tyre marks, of paving, grass, plaster, bricks and roof tiles, with their relief in the sun. Old houses have stains, and a few of them show bricks where the plaster is gone. The page fetches the pictures (4 MB) from `./textures/` when they are first shown; without them everything looks as before.
+- **Pavements stand a step above the street**, with a kerb of stones, along the streets of towns and around junctions. They are drawn only: a vehicle rolls over them, and nothing changes in races.
 - **The ground draws faster.** Close to the camera it is made of far fewer triangles, and never off by more than a centimetre there.
+- **Driving through a town no longer stops for a moment every few metres:** what stands along the streets is looked up in small steps.
 - **A teleport with the car to a bridge over a building arrives on the bridge**, with the car. Before, it ended in the air above the building, and the car stayed behind. A building that is higher than the road, for example over a passage, is still seen from above.
 
 ## 0.4.0 — 2026-12-29
