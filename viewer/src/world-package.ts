@@ -2226,6 +2226,21 @@ export class WorldStreamer implements Scenery {
     return ground && hardGroundIn(ground, at);
   }
 
+  /** The land cover at (x, z) is loaded, or it will not come: there is none, it is lost, or nothing asks for it (an imagery look without trees). */
+  coverKnownAt(x: number, z: number): boolean {
+    const id = this.coverAt(x, z)?.node.id;
+    if (id === undefined || !this.hasGroundFile(id) || (this.look !== 'game' && !this.plantsTrees)) return true;
+    return !!this.readyGround(id) || this.isLost(groundKey(id));
+  }
+
+  /** The land cover has more than `share` of water at (x, z); false where it is not loaded (the aerial image needs none). */
+  waterAt(x: number, z: number, share = 0.3): boolean {
+    const c = this.coverAt(x, z);
+    const g = c && this.readyGround(c.node.id);
+    if (!c || !g) return false;
+    return groundShare(g, 'water', Math.min(g.size - 1, Math.floor(c.u * g.size)), Math.min(g.size - 1, Math.floor(c.v * g.size))) > share;
+  }
+
   /** What the land cover says beside a street: the paved share, and the room to the nearest building or road; undefined where it is not loaded, or nothing may stand. */
   private streetGround(x: number, z: number): StreetGround | undefined {
     if (this.closedAt(x, z)) return undefined;

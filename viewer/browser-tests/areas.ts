@@ -24,6 +24,7 @@ export const TESTS: Readonly<Record<string, readonly Area[]>> = {
   'house-place.spec.ts': ['house', 'objects'],
   'house.spec.ts': ['house', 'walk'],
   'jump.spec.ts': ['map', 'ground', 'roads'],
+  'jump-hill.spec.ts': ['drive'],
   'keys.spec.ts': ['walk', 'drive'],
   'landmarks.spec.ts': ['objects', 'buildings'],
   'last-place.spec.ts': ['start', 'drive'],
@@ -81,6 +82,7 @@ export const SOURCES: readonly (readonly [files: string, ...needs: (Area | TestF
   ['last-place.ts', 'start', 'drive'],
   ['game-last-place.ts', 'last-place.spec.ts', 'start.spec.ts', 'house-place.spec.ts', 'pause.spec.ts'],
   // (the second person at the same screen)
+  ['jump-hill*.ts game-hills.ts', 'jump-hill.spec.ts', 'keys.spec.ts', 'split-screen.spec.ts'],
   ['split-*.ts game-split.ts', 'split-screen.spec.ts', 'split-race.spec.ts', 'panels.spec.ts', 'pause.spec.ts'],
   // (a vehicle at a place of its own, and one that is half see-through)
   ['place-world.ts start-grid.ts see-through.ts', 'split-screen.spec.ts', 'split-race.spec.ts'],
@@ -108,7 +110,7 @@ export const SOURCES: readonly (readonly [files: string, ...needs: (Area | TestF
   // the map
   ['map-screen.ts map-menu.ts map-tiles.ts map-overview.ts navigation.ts place-label.ts places.ts route.ts border-line.ts', 'map', 'panels.spec.ts', 'phone.spec.ts', 'touch.spec.ts', 'races.spec.ts', 'race-edit.spec.ts', 'race-drive.spec.ts', 'objects.spec.ts', 'house-place.spec.ts', 'road-styles.spec.ts', 'zebra-crossings.spec.ts'],
   ['minimap.ts', 'map.spec.ts', 'boxes.spec.ts', 'look.spec.ts', 'race-drive.spec.ts', 'races.spec.ts', 'objects.spec.ts'],
-  ['teleport*.ts finished-view.ts jump-wait.ts', 'jump.spec.ts', 'map.spec.ts', 'landmarks.spec.ts', 'last-place.spec.ts', 'start.spec.ts', 'race-drive.spec.ts', 'races.spec.ts', 'house-place.spec.ts', 'objects.spec.ts'],
+  ['teleport*.ts arrive-beside.ts finished-view.ts jump-wait.ts', 'jump.spec.ts', 'map.spec.ts', 'landmarks.spec.ts', 'last-place.spec.ts', 'start.spec.ts', 'race-drive.spec.ts', 'races.spec.ts', 'house-place.spec.ts', 'objects.spec.ts'],
   ['game-map.ts', 'map', 'panels.spec.ts', 'phone.spec.ts', 'touch.spec.ts', 'start.spec.ts', 'races.spec.ts', 'race-edit.spec.ts', 'race-drive.spec.ts', 'objects.spec.ts', 'house-place.spec.ts', 'road-styles.spec.ts', 'zebra-crossings.spec.ts'],
   ['game-teleport.ts', 'jump.spec.ts', 'map.spec.ts', 'landmarks.spec.ts', 'last-place.spec.ts', 'start.spec.ts', 'race-drive.spec.ts', 'races.spec.ts', 'house-place.spec.ts', 'objects.spec.ts'],
   ['game-data-wait.ts', 'jump.spec.ts', 'map.spec.ts', 'drive.spec.ts', 'race-drive.spec.ts', 'objects.spec.ts'],

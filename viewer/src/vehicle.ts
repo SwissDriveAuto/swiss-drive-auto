@@ -143,6 +143,8 @@ export interface DriveVehicle {
   onStep: ((dt: number) => void) | undefined;
   boost: { target: number; rate: number; left: number } | undefined;
   topSpeedScale: number;
+  /** The top speed on paved roads, m/s. */
+  readonly topSpeed: number;
   /**
    * In a race (races.ts sets it, from before the vehicle stands on the line until the finish) the vehicle keeps the rules
    * of races: open ground beside the roads, tracks, paths and squares is slow (car-specs.ts `raceGround`), and it leaves the ground
@@ -156,6 +158,10 @@ export interface DriveVehicle {
   /** Over or in a tunnel: which of the two it is on (kept until it leaves the tunnel's outline). */
   level: Level | undefined;
   startBoost(target: number, seconds: number): void;
+  /** On a hill to jump from the body tilts with the ground at once: springs would put its nose into the steep side. */
+  snug: boolean;
+  /** Throws the vehicle up with this speed, m/s, for the gravity that it flies with (a hill to jump from: jump-hill.ts). */
+  jump(up: (gravity: number) => number): void;
   update(dt: number, input: VehicleInput): number;
   /** The model's pose at the last physics step. */
   pose(): VehiclePose;
@@ -257,6 +263,11 @@ export class Vehicle implements DriveVehicle {
     this.boost = { target, rate: gain / Math.max(seconds, 1e-3), left: seconds + 0.25 };
   }
 
+  jump(up: (gravity: number) => number): void {
+    this.grounded = false;
+    this.vy = up(CAR.gravity);
+  }
+
   /** Signed speed along the heading, m/s. */
   get speed(): number {
     return this.vx * -Math.sin(this.yaw) + this.vz * -Math.cos(this.yaw);
@@ -269,6 +280,11 @@ export class Vehicle implements DriveVehicle {
 
   /** Scales every surface's top speed (1: the built-in car, about 120 km/h on paved roads). Air drag shrinks with it, so the car reaches the higher speed. */
   topSpeedScale = 1;
+  snug = false;
+
+  get topSpeed(): number {
+    return this.specs.surfaces.paved.topSpeed * this.topSpeedScale;
+  }
 
   /** Advances by `dt` seconds of frame time in fixed steps; returns the number of steps taken. */
   update(dt: number, input: VehicleInput): number {
@@ -433,7 +449,7 @@ export class Vehicle implements DriveVehicle {
         this.vy = groundFollow(g.height - p.y, dt, this.speed, this.vy);
         p.y = g.height;
         this.takeOff.follow(this.vy, Math.hypot(this.vx, this.vz), dt);
-        this.settle(dt, g, 15);
+        this.settle(dt, g, this.snug ? 100 : 15);
         return;
       }
     } else {
@@ -447,7 +463,7 @@ export class Vehicle implements DriveVehicle {
       this.grounded = true;
       this.takeOff.reset();
       this.settle(dt, g, 25);
-      if (landsTooFast(this.airTime, this.vx, this.vz, this.specs.surfaces.paved.topSpeed * this.topSpeedScale)) {
+      if (landsTooFast(this.airTime, this.vx, this.vz, this.topSpeed)) {
         this.vx = this.vz = 0;
         this.boost = undefined;
         this.onCrash?.();

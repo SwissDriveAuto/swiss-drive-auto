@@ -300,7 +300,7 @@ const plugin: GamePlugin<GameHandle> = {
 | `playing?()` | What the player does now: `race` (from the start line to the finish or the giving up, also a test drive and a race for two), `design` (a race is edited, in 3D or on the open map), `place` (objects are placed, there too), `drive`, `train`, `fly` or `walk`; undefined before `worldReady`. Else the map, the menu and the pause change nothing of it. Always set by the engine; optional in the type like `openMenuPage`. |
 | `showOnMap?(area)` | Opens the map on an area (LV95 metres, `{ minE, minN, maxE, maxN }`) and closes the settings or a menu page first; false without a map. Always set by the engine; optional in the type like `openMenuPage`. |
 | `openPicture?(picture)` | Opens a saved picture again: its PNG or its `PictureRecipe` (below, "Opening a picture"). Always set by the engine; optional in the type like `openMenuPage`. |
-| `teleport?(to)` | Takes the player to `{ e, n, heading?, label? }` (LV95 metres; degrees clockwise from north), see "Teleport" below. Always set by the engine; optional in the type like `openMenuPage`. |
+| `teleport?(to)` | Takes the player to `{ e, n, heading?, label?, object? }` (LV95 metres; degrees clockwise from north), see "Teleport" below. Always set by the engine; optional in the type like `openMenuPage`. |
 | `locale` | The language the game runs in (fixed for the game's life). A plugin shows its own texts in it. |
 | `signal` | An `AbortSignal` aborted when the game is disposed. |
 
@@ -360,6 +360,7 @@ const there = await ctx.teleport?.({ e: 2600000, n: 1200000, heading: 90, label:
 
 It is the teleport of the map: the player keeps walking, driving or flying, a vehicle goes onto a road near the place, and nobody ends inside a building. On a building the player arrives in the air above it. With a vehicle, on a bridge over the building, the player arrives on the bridge. What covers the view closes first: the map, the menu, the settings and the lists of times. The [screen for jumps](#jumps) shows while the place loads, also when its block is not open yet, and `teleported` follows. It resolves with `true` when the player is there and the screen is gone.
 
+- **To one object:** give `object: { size, height? }`, and `e`, `n` and `heading` of its `place` (not a point in front of it); `height` is that of its `place`, if it has one. Who walks or flies then arrives on the ground beside the object, looking at it, with all of it in view: near its front, or where there is room and nothing hides it. Who flew walks now. For an object on a roof, or without a free place around it, the player arrives in the air and looks down at it. With a vehicle `object` changes nothing. Without `object`, who flies stays high in the air.
 - **A race** ends, as with the map (`raceAborted` with the reason `teleport`). It does not ask the player: do that first when you want it.
 - **No map there:** resolves with `false`, and a note says so. The player stays, and a race goes on. The map's own teleport goes to the edge when the place is a little outside; this one never does. When a block that should be there cannot be loaded, the player comes back to where they were, but the race has ended.
 - **While the game loads** (before `worldReady`) it does nothing and resolves with `false`. For the first place use the option `start`.

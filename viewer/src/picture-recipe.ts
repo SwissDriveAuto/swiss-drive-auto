@@ -43,8 +43,8 @@ export type PictureOption = (typeof PICTURE_OPTIONS)[number];
 /** The options that do not: the controls, the sounds, the panels (hidden in a picture), the map, what only the physics know, and the automatic resolution (a picture has all its pixels). */
 export const OTHER_OPTIONS = [
   'mouseLook', 'invertMouseY', 'padLook', 'padMove', 'padSteer', 'moveCurve', 'lookCurve', 'invertY', 'deadZone',
-  'showStats', 'helpLevel', 'notes', 'showCoords', 'showAddress', 'minimap', 'compass', 'trainSpeed', 'showRemoved',
-  'treeCollisions', 'carTopSpeed', 'bikeTopSpeed', 'flySpeed', 'autoResolution',
+  'showStats', 'helpLevel', 'notes', 'shortNotes', 'showCoords', 'showAddress', 'minimap', 'compass', 'trainSpeed', 'showRemoved',
+  'treeCollisions', 'carTopSpeed', 'bikeTopSpeed', 'hillStrength', 'flySpeed', 'autoResolution',
   'sound', 'soundVolume', 'carSound', 'bikeSound', 'kartSound',
 ] as const satisfies readonly (keyof Options)[];
 

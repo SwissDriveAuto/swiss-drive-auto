@@ -30,6 +30,7 @@ import { makeGameDataWait } from './game-data-wait.ts';
 import { gameDebug } from './game-debug.ts';
 import { makeGameDisplays } from './game-displays.ts';
 import { AutoResolution } from './auto-resolution.ts';
+import { makeGameHills } from './game-hills.ts';
 import { makeGameFrame } from './game-frame.ts';
 import { makeGameHouse } from './game-house.ts';
 import { makeGameLastPlace } from './game-last-place.ts';
@@ -464,7 +465,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     if (game.nav?.mapOpen) game.nav.toggleMap();
   }
   /** A teleport for a plugin (`PluginContext.teleport`): that of the map, but a place without a map is always refused. */
-  async function teleport({ e, n, heading, label = '' }: TeleportTarget): Promise<boolean> {
+  async function teleport({ e, n, heading, label = '', object }: TeleportTarget): Promise<boolean> {
     if (disposed || !loaded || !scenery || !Number.isFinite(e) || !Number.isFinite(n) || bench.running || houseArea.placingHouse()) return false;
     const x = e - scenery.origin.e0;
     const z = scenery.origin.n0 - n;
@@ -474,7 +475,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     }
     pause.end();
     closeAll();
-    return (await jumps.go(x, z, { label, ...(Number.isFinite(heading) ? { yaw: yawOf(heading!) } : {}) })) && !disposed;
+    return (await jumps.go(x, z, { label, ...(object ? { object: { ...object.size, heading: heading ?? 0, ...(object.height === undefined ? {} : { foot: object.height }) } } : {}), ...(Number.isFinite(heading) ? { yaw: yawOf(heading!) } : {}) })) && !disposed;
   }
 
   /** The player gets out of the vehicle: who drives with them on a split screen cannot stay. */
@@ -843,6 +844,19 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   let addressTiles: AddressTiles | undefined;
   // ---------------------------------------------------------------- driving, trains
 
+  const hills = makeGameHills({
+    game,
+    scene,
+    world,
+    say: (s, text) => void (splitMaps.say(s, text) || hud.setNote(text)),
+    sayShort: (s, text) => void (hud.shortOff || splitMaps.say(s, text, true, true) || hud.setShortNote(text)),
+    strength: () => prefs.options().hillStrength,
+    saveStrength: (hillStrength) => void applySettings({ ...prefs.settings, options: { ...prefs.settings.options, hillStrength } }),
+    strengthPinned: () => prefs.url.hillStrength !== undefined,
+    pictureOpen: () => !!openPicture.light(),
+    padButton: (s, id) => (s.gamepad.active && !s.desktop.half ? padHintText(prefs.settings.bindings, id) : ''),
+    measuring: () => bench.running,
+  });
   const vehicleArea = makeGameVehicles({
     container,
     storage: settingsStorage,
@@ -857,6 +871,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     prefs,
     applied,
     jumps,
+    hills,
     keys,
     boundKeys,
     showHint: (text) => controlArea.showHint(text),
@@ -949,6 +964,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     splitFly,
     splitVehicles,
     splitRace,
+    hills,
     keys,
     askConfirm,
     trainAction,
@@ -1022,6 +1038,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     placeArea,
     pause,
     split,
+    hills,
     splitGuides: makeSplitGuides({ container, game, options: () => prefs.options(), minimap, locationHud, navOf: splitMaps.navOf, height: (s) => splitFly.flight(s)?.height ?? 0 }),
     splitMaps,
     splitFly,
@@ -1150,6 +1167,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     split.dispose();
     splitMaps.dispose();
     splitVehicles.dispose();
+    hills.dispose();
     menu.dispose();
     settingsPage.dispose();
     game.nav?.dispose();
@@ -1202,6 +1220,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       split,
       splitMaps,
       splitRace,
+      hills,
       openPicture,
       toggleDriving,
       measure,

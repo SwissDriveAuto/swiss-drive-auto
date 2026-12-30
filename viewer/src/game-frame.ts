@@ -9,6 +9,7 @@ import { type EngineSound, type Heard, heardFrom, voicePan } from './engine-soun
 import type { makeGameBenchmark } from './game-benchmark.ts';
 import type { makeGameControls } from './game-controls.ts';
 import type { makeGameDisplays } from './game-displays.ts';
+import type { GameHills } from './game-hills.ts';
 import type { makeGameHouse } from './game-house.ts';
 import type { makeGameLastPlace } from './game-last-place.ts';
 import type { makeGameLoad } from './game-load.ts';
@@ -93,6 +94,7 @@ export interface GameFrameHost {
   splitMaps: SplitMaps;
   splitFly: SplitFly;
   splitVehicles: SplitVehicles;
+  hills: Pick<GameHills, 'update'>;
   openPicture: Pick<GameOpenPicture, 'update' | 'light'>;
   /** Says of each vehicle whether it must wait for the map data under it (`Seat.dataHold`); `active`: they drive now. */
   waitForData(now: number, active: boolean): void;
@@ -100,7 +102,7 @@ export interface GameFrameHost {
 
 export function makeGameFrame(host: GameFrameHost) {
   const { options, game, signal, renderer, drawn, scene, eyeHeight, graphics, touch, inputHold, hud, locationHud, version, aimEl, previewEl, engineSound } = host;
-  const { menu, settingsPage, confirmDialog, boardDialog, playersDialog, prefs, jumps, houseArea, objectArea, placeArea, pause, openPicture, split, splitMaps, splitRace, splitFly, splitVehicles, waitForData } = host;
+  const { menu, settingsPage, confirmDialog, boardDialog, playersDialog, prefs, jumps, houseArea, objectArea, placeArea, pause, openPicture, split, splitMaps, splitRace, splitFly, splitVehicles, hills, waitForData } = host;
   const { updateDriving, updateTrains, updateTrainHelp, updateRide } = host.vehicleArea;
   const { updateDesktop, updateXr, levelLabel } = host.walkArea;
   const { pollGamepad } = host.controlArea;
@@ -431,6 +433,7 @@ export function makeGameFrame(host: GameFrameHost) {
     // (an opened picture has a race of its own, and the player's run waits)
     if (!openPicture.update(worldTime / 1000, camPos) && game.races && game.walker) game.races.update(worldTime / 1000, camPos.x, camPos.z, camPos.y, seats.length > 1 ? seatPosition(seats[1]!) : undefined);
     game.removals?.update();
+    hills.update(worldTime / 1000);
     engineSound.update(dt, everyVehicleHeard());
     aimEl.hidden = !game.designer?.on || paused;
     const worldDt = still ? 0 : dt;

@@ -185,6 +185,8 @@ export function makeGameSettings(host: GameSettingsHost) {
     hud.statsVisible = o.showStats;
     hud.notesOff = o.notes === 2;
     if (hud.notesOff) hud.setNote('');
+    hud.shortOff = !o.shortNotes;
+    if (hud.shortOff) hud.setShortNote('');
     // the full help also hides while the mouse is locked and in VR; the setting only says what H last chose
     if (o.helpLevel < 2) helpEl.hidden = true;
     else if (!renderer.xr.isPresenting && document.pointerLockElement !== renderer.domElement) helpEl.hidden = false;
