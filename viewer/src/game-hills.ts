@@ -6,10 +6,12 @@ import { Vector3, type Scene } from 'three';
 import type { Driving } from './drive.ts';
 import type { Seat } from './game-seat.ts';
 import type { GameState } from './game-state.ts';
+import { HILL_STRENGTHS } from './jump-hill.ts';
 import { HillMeshes } from './jump-hill-mesh.ts';
 import { JumpHills, type HillMap } from './jump-hills.ts';
 import { t } from './locale.ts';
 import { RoadNetwork } from './roadnet.ts';
+import { optionChoices } from './settings-page.ts';
 import type { CompositeWorld } from './world.ts';
 
 export interface GameHillsHost {
@@ -18,10 +20,11 @@ export interface GameHillsHost {
   world: CompositeWorld;
   /** Says something to one person. */
   say(seat: Seat, text: string): void;
-  /** Hill tryout: a hill appeared for this person (goes before the merge). */
-  placed?(seat: Seat): void;
-  /** The button of the hill on this person's gamepad, '' for a keyboard. */
-  padButton(seat: Seat): string;
+  /** The strength in the settings (index in `HILL_STRENGTHS`), and how it is saved there. */
+  strength(): number;
+  saveStrength(strength: number): void;
+  /** The button of an action on this person's gamepad, '' for a keyboard. */
+  padButton(seat: Seat, id: 'jump-hill' | 'hill-strength'): string;
   /** The frame rate is measured: every run has the same picture. */
   measuring(): boolean;
 }
@@ -33,7 +36,7 @@ const FEELER = 0.9;
 /** The decks of bridges up to this high over a hill leave no room for a jump, m. */
 const HEADROOM = 18;
 
-export function makeGameHills({ game, scene, world, say, placed, padButton, measuring }: GameHillsHost) {
+export function makeGameHills({ game, scene, world, say, strength, saveStrength, padButton, measuring }: GameHillsHost) {
   const walls = world.subset((name) => name === 'house' || name.startsWith('buildings/'));
   const meshes = new HillMeshes(scene);
   const [low, high] = [new Vector3(), new Vector3()];
@@ -92,6 +95,13 @@ export function makeGameHills({ game, scene, world, say, placed, padButton, meas
     },
   };
   const hills = new JumpHills(map);
+  /** What the other players of the split screen chose with their key; until then they have the strength in the settings, as the first one. */
+  const own = new WeakMap<Seat, number>();
+  const strengthOf = (seat: Seat): number => own.get(seat) ?? strength();
+  const saysStrength = (seat: Seat) => say(seat, t('game.hill.strength', { number: strengthOf(seat) + 1, name: optionChoices('hillStrength')![strengthOf(seat)]! }));
+  const useStrengths = () => {
+    for (const seat of game.seats) hills.strengthen(seat, HILL_STRENGTHS[strengthOf(seat)]!);
+  };
   const eye = new Vector3();
   const look = new Vector3();
 
@@ -113,9 +123,19 @@ export function makeGameHills({ game, scene, world, say, placed, padButton, meas
         { x: eye.x, y: eye.y, z: eye.z, yaw: Math.atan2(-look.x, -look.z) },
         { x, y, z, yaw: v.yaw, vx: v.vx, vz: v.vz, underground: v.level === 'tunnel' || map.underground(x, y, z) },
         game.seats.filter((s) => s !== seat && s.driving?.placed).map((s) => s.driving!.vehicle.position),
+        HILL_STRENGTHS[strengthOf(seat)]!,
       );
-      if (did === 'placed') placed?.(seat); // hill tryout
-      if (did !== 'placed' && did !== 'removed') say(seat, t(`game.hill.${did}`));
+      if (did === 'placed') saysStrength(seat);
+      else if (did !== 'removed') say(seat, t(`game.hill.${did}`));
+    },
+
+    /** The key for the next strength of `seat`; after the strongest comes the weakest. As the other key, only in a vehicle and not in a race. */
+    nextStrength(seat: Seat): void {
+      if (!seat.driving?.active || game.races?.racing || game.races?.raceRules) return;
+      const next = (strengthOf(seat) + 1) % HILL_STRENGTHS.length;
+      if (seat === game.seats[0]) saveStrength(next);
+      else own.set(seat, next);
+      saysStrength(seat);
     },
 
     /** Per frame; `now`: the time of the world, s. */
@@ -125,11 +145,14 @@ export function makeGameHills({ game, scene, world, say, placed, padButton, meas
         people = game.seats.length;
         if (people > 1)
           for (const seat of game.seats) {
-            const keys = padButton(seat);
-            if (keys) say(seat, t('game.drive.hint.hill', { keys }));
+            const [hill, strong] = [padButton(seat, 'jump-hill'), padButton(seat, 'hill-strength')];
+            const text = [hill && t('game.drive.hint.hill', { keys: hill }), strong && t('game.drive.hint.hillStrength', { keys: strong })].filter(Boolean).join(' · ');
+            if (text) say(seat, text);
           }
       }
       if (hills.list.length && (game.races?.racing || game.races?.raceRules || measuring())) hills.clear();
+      // (from the key or the settings: a hill that stands follows)
+      if (hills.list.length) useStrengths();
       const again = !!hills.list.length && Math.abs(now - laidAt) > AGAIN;
       if (again) {
         laidAt = now;

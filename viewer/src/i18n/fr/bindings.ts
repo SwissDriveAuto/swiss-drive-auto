@@ -74,6 +74,8 @@ export const bindings: Messages<typeof en> = {
   'bindings.action.driveReset.short': 'retour sur la route',
   'bindings.action.jumpHill.label': 'Placer devant toi une butte pour sauter, ou l’enlever',
   'bindings.action.jumpHill.short': 'butte pour sauter',
+  'bindings.action.hillStrength.label': 'Changer la force de la butte pour sauter',
+  'bindings.action.hillStrength.short': 'force de la butte',
   'bindings.action.driveRun.label': 'Recommencer la course',
   'bindings.action.driveRun.short': 'recommencer la course',
   'bindings.action.raceStart.label': 'Au départ d’une course : la lancer (à pied ou en vol : monter et partir ; manette : Y à cet endroit)',

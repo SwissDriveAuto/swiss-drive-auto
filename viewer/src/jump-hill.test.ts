@@ -3,8 +3,7 @@ import assert from 'node:assert/strict';
 import { before, describe, it } from 'node:test';
 import { BIKE } from './bike.ts';
 import { Driving } from './drive.ts';
-import { boostedSpeed, domeRise, JUMP_HILL, jumpSpeed, steepest, type JumpHill } from './jump-hill.ts';
-import { STRENGTHS, useStrength } from './jump-hill-tryout.ts'; // hill tryout
+import { boostedSpeed, domeRise, HILL_STRENGTHS, JUMP_HILL, jumpSpeed, steepest, type JumpHill } from './jump-hill.ts';
 import { RoadNetwork } from './roadnet.ts';
 import { CAR, KART, type VehicleInput, type VehicleKind } from './vehicle.ts';
 
@@ -18,6 +17,9 @@ const KINDS = ['car', 'bike', 'kart'] as const satisfies readonly VehicleKind[];
 const BODY = { car: { half: CAR.wheelbase / 2, side: CAR.track / 2, under: 0.17 }, bike: { half: BIKE.wheelbase / 2, side: 0, under: 0.25 }, kart: { half: KART.wheelbase / 2, side: KART.track / 2, under: 0.05 } };
 const SPEEDS = [2, 10, 30, 50, 80, 120, 200];
 const DIRECTIONS = [0, 45, 90, 135, 180, 225, 270, 315];
+
+/** The strength of the hill; for the table `STRENGTH=1` to 5. */
+let used = HILL_STRENGTHS[Number(process.env['STRENGTH'] ?? 5) - 1]!;
 
 interface Jump {
   /** At the hill, before the boost, and at the take-off, km/h. */
@@ -60,7 +62,7 @@ function over(kind: VehicleKind, kmh: number, { ground = FLAT, way = 0, beside =
   const roads = new RoadNetwork([]);
   roads.surfaceAt = () => surface;
   const d = new Driving({ roads, obstacles: { pushOut: () => undefined }, terrainHeightAt: ground });
-  const hill: JumpHill = { x: 0, z: 0, y: ground(0, 0) };
+  const hill: JumpHill = { x: 0, z: 0, y: ground(0, 0), strength: used };
   d.hills = [hill];
   d.kind = kind;
   const v = d.vehicle;
@@ -128,7 +130,6 @@ function over(kind: VehicleKind, kmh: number, { ground = FLAT, way = 0, beside =
 const show = (j: Jump) => `${j.from} -> ${j.to.toFixed(0)} km/h at ${j.angle.toFixed(0)}° (nose ${j.tilt.toFixed(0)}°): ${j.height.toFixed(2)} m high, ${j.length.toFixed(1)} m long, ${j.time.toFixed(2)} s, wheels ${j.wheels.toFixed(2)}, body ${j.body.toFixed(2)}, nose ${((j.nose * 180) / Math.PI).toFixed(0)}°, after ${j.after.toFixed(0)}, off ${j.off.toFixed(1)}, jumps ${j.jumps}${j.crash ? ', CRASH' : ''}`;
 
 // other numbers to try: HILL='{"height":0.6}'
-if (process.env['STRENGTH']) useStrength(Number(process.env['STRENGTH'])); // hill tryout
 if (process.env['HILL']) Object.assign(JUMP_HILL, JSON.parse(process.env['HILL']));
 if (process.env['HILL_TABLE'])
   for (const [name, ground] of [['flat', FLAT], ['up 10 %', slope(0.1)], ['down 10 %', slope(-0.1)]] as const)
@@ -136,22 +137,21 @@ if (process.env['HILL_TABLE'])
 
 const about = (a: number, b: number, share: number) => Math.abs(a - b) <= share * b;
 
-// hill tryout: afterwards once, for the numbers of `JUMP_HILL`
-for (const strength of STRENGTHS.keys()) describe(`the jump from the little hill, strength ${strength + 1}`, () => {
-  before(() => useStrength(strength + 1));
+for (const [i, strength] of HILL_STRENGTHS.entries()) describe(`the jump from the little hill, strength ${i + 1}`, () => {
+  before(() => void (used = strength));
   /** How high and far the jump of `j` goes at most over flat ground: it begins about 0.6 m up on the hill, and the motorbike falls more slowly. */
-  const most = (j: Jump) => Math.max(j.from + JUMP_HILL.boost, j.to) / 3.6;
-  const highest = (j: Jump) => jumpSpeed(most(j), BIKE.airGravity) ** 2 / (2 * BIKE.airGravity) + 1;
-  const farthest = (j: Jump) => (2 * most(j) * jumpSpeed(most(j), BIKE.airGravity)) / BIKE.airGravity + 10;
+  const most = (j: Jump) => Math.max(j.from + strength.boost, j.to) / 3.6;
+  const highest = (j: Jump) => jumpSpeed(most(j), BIKE.airGravity, strength) ** 2 / (2 * BIKE.airGravity) + 1;
+  const farthest = (j: Jump) => (2 * most(j) * jumpSpeed(most(j), BIKE.airGravity, strength)) / BIKE.airGravity + 10;
 
   for (const kind of KINDS) {
     it(`throws the ${kind} high enough from a crawl, and farther the faster it comes`, () => {
       const jumps = SPEEDS.map((kmh) => over(kind, kmh));
       for (const j of jumps) {
         assert.ok(j.jumps === 1 && !j.crash && j.roll < 0.1, show(j));
-        assert.ok(j.height > JUMP_HILL.jumpHeight && j.height < highest(j), show(j));
+        assert.ok(j.height > strength.jumpHeight && j.height < highest(j), show(j));
         // steeper from a crawl, as steep as it says at speed
-        assert.ok(j.angle > (j.from <= JUMP_HILL.fast ? JUMP_HILL.angle : JUMP_HILL.angleFast) - 1, show(j));
+        assert.ok(j.angle > (j.from <= JUMP_HILL.fast ? strength.angle : strength.angleFast) - 1, show(j));
         // it lands on the wheels, straight ahead, and about as fast as it left (the air takes some in a long flight: up to a sixth after 11 s)
         assert.ok(Math.abs(j.nose) < 0.15 && j.off < 0.1 && j.after > j.to * 0.82, show(j));
         assert.ok(j.length > 24 && j.length < farthest(j), show(j));
@@ -159,7 +159,7 @@ for (const strength of STRENGTHS.keys()) describe(`the jump from the little hill
         assert.ok(j.wheels > (j.from <= 80 ? -0.18 : -0.35) && j.body > (j.from <= 80 ? -0.13 : -0.3), show(j));
       }
       for (let i = 1; i < jumps.length; i++) assert.ok(jumps[i]!.to > jumps[i - 1]!.to && jumps[i]!.length > jumps[i - 1]!.length, 'faster is farther');
-      assert.ok(about(jumps[6]!.to, 200 + JUMP_HILL.boostAtSpeed, 0.02), 'the boost is felt at speed too');
+      assert.ok(about(jumps[6]!.to, 200 + strength.boostAtSpeed, 0.02), 'the boost is felt at speed too');
     });
 
     it(`is the same for the ${kind} from eight directions`, () => {
@@ -256,10 +256,10 @@ for (const strength of STRENGTHS.keys()) describe(`the jump from the little hill
   it('gives less to who comes faster, and a slow vehicle never leaves faster than a quick one', () => {
     let last = 0;
     for (let kmh = 0; kmh <= 200; kmh += 5) {
-      const out = boostedSpeed(kmh / 3.6) * 3.6;
+      const out = boostedSpeed(kmh / 3.6, strength) * 3.6;
       assert.ok(out > last && out >= kmh);
       last = out;
     }
-    assert.ok(about(boostedSpeed(0) * 3.6, JUMP_HILL.boost, 1e-9) && about(boostedSpeed(100) - 100, JUMP_HILL.boostAtSpeed / 3.6, 1e-9));
+    assert.ok(about(boostedSpeed(0, strength) * 3.6, strength.boost, 1e-9) && about(boostedSpeed(100, strength) - 100, strength.boostAtSpeed / 3.6, 1e-9));
   });
 });

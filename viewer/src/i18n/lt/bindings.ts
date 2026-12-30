@@ -74,6 +74,8 @@ export const bindings: Messages<typeof en> = {
   'bindings.action.driveReset.short': 'atgal į kelią',
   'bindings.action.jumpHill.label': 'Pastatyti priešais save kalvelę šuoliui arba ją pašalinti',
   'bindings.action.jumpHill.short': 'kalvelė šuoliui',
+  'bindings.action.hillStrength.label': 'Keisti šuolio kalvelės stiprumą',
+  'bindings.action.hillStrength.short': 'kalvelės stiprumas',
   'bindings.action.driveRun.label': 'Pradėti lenktynes iš naujo',
   'bindings.action.driveRun.short': 'lenktynės iš naujo',
   'bindings.action.raceStart.label': 'Lenktynių starte: pradėti jas (pėsčiomis ar skrendant: įlipti ir pradėti; pultas: ten Y)',

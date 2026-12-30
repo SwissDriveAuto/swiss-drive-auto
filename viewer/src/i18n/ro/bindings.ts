@@ -74,6 +74,8 @@ export const bindings: Messages<typeof en> = {
   'bindings.action.driveReset.short': 'înapoi pe drum',
   'bindings.action.jumpHill.label': 'Pune în fața ta o movilă pentru sărituri sau ia-o de acolo',
   'bindings.action.jumpHill.short': 'movilă pentru sărituri',
+  'bindings.action.hillStrength.label': 'Schimbă puterea movilei pentru sărituri',
+  'bindings.action.hillStrength.short': 'puterea movilei',
   'bindings.action.driveRun.label': 'Repornește cursa',
   'bindings.action.driveRun.short': 'repornește cursa',
   'bindings.action.raceStart.label': 'La startul unei curse: pornește-o (pe jos sau în zbor: urci și pornești; gamepad: Y acolo)',

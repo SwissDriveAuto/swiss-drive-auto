@@ -72,6 +72,8 @@ export const bindings = {
   'bindings.action.driveReset.short': 'back on the road',
   'bindings.action.jumpHill.label': 'Put a hill to jump from in front of you, or take it away',
   'bindings.action.jumpHill.short': 'hill to jump from',
+  'bindings.action.hillStrength.label': 'Change the strength of the hill to jump from',
+  'bindings.action.hillStrength.short': 'strength of the hill',
   'bindings.action.driveRun.label': 'Restart the race',
   'bindings.action.driveRun.short': 'restart the race',
   'bindings.action.raceStart.label': 'At a race start: start it (on foot or flying: get in and start; pad: Y there)',

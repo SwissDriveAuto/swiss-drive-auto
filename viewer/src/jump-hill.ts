@@ -11,29 +11,21 @@
  */
 import type { DriveVehicle } from './vehicle.ts';
 
-/** ALL numbers of the hill. Lengths in m, speeds in km/h, times in s. After a change: `node --test viewer/src/jump-hill.test.ts` prints the table of the jumps. */
+/** The numbers that all hills share; those that a player chooses are in `HILL_STRENGTHS`. Lengths in m, speeds in km/h, times in s. After a change: `node --test viewer/src/jump-hill.test.ts` prints the table of the jumps. */
 export const JUMP_HILL = {
   /** Half of its width: 3.2 is a hill of 6.4 × 6.4 m. Under 2.5 a car hardly fits on it. */
   radius: 3.2,
   /** How high the middle is. With the radius it gives the steepest place (`steepest`): 1 m on 3.2 m are 26°. */
   height: 1,
 
-  /** The speed that a vehicle gets which arrives almost at a standstill. */
-  boost: 62,
-  /** What it gets from the speed `boostUntil` on; from the standstill to there it goes steadily from `boost` to this. (`boost` − `boostAtSpeed` stays under `boostUntil`, or a slow vehicle would leave faster than a quick one.) */
-  boostAtSpeed: 35,
+  /** From a standstill to this speed the boost goes steadily from `boost` to `boostAtSpeed` of the strength. */
   boostUntil: 80,
   /** The boost goes over the top speed of the vehicle by at most this much, ×. A vehicle that lands faster than `AIR.landing` (vehicle.ts) crashes: keep it under that. */
   overTop: 1.15,
 
-  /** How steeply a vehicle leaves the hill, degrees, over the ground around it, when it arrives with up to `fast`. */
-  angle: 23,
-  /** From `fast` on it leaves less and less steeply, down to `angleFast` at `fastest`. Over that it goes up no quicker, but still farther: who comes faster always flies farther. (Too small an `angleFast` takes that away.) */
-  angleFast: 18,
+  /** Up to `fast` a vehicle leaves with the `angle` of the strength, from there on less and less steeply, down to `angleFast` at `fastest`. */
   fast: 120,
   fastest: 200,
-  /** No jump is lower than this, over the place on the hill where it began (over the ground it is about 0.6 m more): who comes slowly leaves more steeply than `angle`. */
-  jumpHeight: 5,
 
   /** The jump begins this far before the middle: the front wheels of a car are then on the top, and its underbody never touches the hill. */
   liftOff: 1.3,
@@ -52,15 +44,43 @@ export const JUMP_HILL = {
   removeAngleOther: 4,
 } as const;
 
+/** How strong a hill is. */
+export interface HillStrength {
+  /** The speed that a vehicle gets which arrives almost at a standstill, km/h. */
+  readonly boost: number;
+  /** What it gets from the speed `boostUntil` on. (`boost` − `boostAtSpeed` stays under `boostUntil`, or a slow vehicle would leave faster than a quick one.) */
+  readonly boostAtSpeed: number;
+  /** How steeply a vehicle leaves the hill, degrees, over the ground around it, when it arrives with up to `fast`. */
+  readonly angle: number;
+  /** The same at `fastest`. Over that it goes up no quicker, but still farther: who comes faster always flies farther. (Too small a number takes that away.) */
+  readonly angleFast: number;
+  /** No jump is lower than this, m, over the place on the hill where it began (over the ground it is about 0.6 m more): who comes slowly leaves more steeply than `angle`. */
+  readonly jumpHeight: number;
+}
+
+/** The strengths that a player can choose, the weakest first (option `hillStrength`: the index; their names are its choices). */
+export const HILL_STRENGTHS: readonly HillStrength[] = [
+  { boost: 50, boostAtSpeed: 30, angle: 20, angleFast: 15, jumpHeight: 3.4 },
+  { boost: 62, boostAtSpeed: 35, angle: 23, angleFast: 18, jumpHeight: 5 },
+  { boost: 75, boostAtSpeed: 40, angle: 27, angleFast: 22, jumpHeight: 8 },
+  { boost: 90, boostAtSpeed: 50, angle: 32, angleFast: 28, jumpHeight: 14 },
+  { boost: 110, boostAtSpeed: 60, angle: 38, angleFast: 33, jumpHeight: 30 },
+];
+
 /** The steepest place of the hill, degrees. */
 export const steepest = (): number => (Math.atan((Math.PI * JUMP_HILL.height) / (2 * JUMP_HILL.radius)) * 180) / Math.PI;
 
-/** A hill in the world: its middle, and the height of the ground there. */
-export interface JumpHill {
+/** Where a hill stands: its middle, and the height of the ground there. */
+export interface HillPlace {
   readonly x: number;
   readonly z: number;
   /** (It follows the ground, which gets finer as the map loads.) */
   y: number;
+}
+
+/** A hill in the world. */
+export interface JumpHill extends HillPlace {
+  strength: HillStrength;
 }
 
 /** Another ground so far over or under that of the hill has no hill (the road on a bridge, the one below it), m. */
@@ -79,17 +99,17 @@ export function domeRise(r: number): number {
 }
 
 /** How much `hill` lifts the ground `ground` at (x, z), m. */
-export const hillRise = (hill: JumpHill, x: number, z: number, ground: number): number => (Math.abs(ground - hill.y) > LEVEL ? 0 : domeRise(Math.hypot(x - hill.x, z - hill.z)));
+export const hillRise = (hill: HillPlace, x: number, z: number, ground: number): number => (Math.abs(ground - hill.y) > LEVEL ? 0 : domeRise(Math.hypot(x - hill.x, z - hill.z)));
 
 /** What the hill makes of an arriving speed, m/s; `share`: 0…1, less beside its middle. */
-export function boostedSpeed(speed: number, share = 1): number {
-  const { boost, boostAtSpeed, boostUntil } = JUMP_HILL;
+export function boostedSpeed(speed: number, { boost, boostAtSpeed }: HillStrength, share = 1): number {
+  const { boostUntil } = JUMP_HILL;
   return speed + ((boostAtSpeed + Math.max(0, 1 - (speed * 3.6) / boostUntil) * (boost - boostAtSpeed)) / 3.6) * share;
 }
 
 /** How fast a vehicle goes up that leaves the hill with `speed` (the boost is in it), m/s; it falls with `gravity`. */
-export function jumpSpeed(speed: number, gravity: number, share = 1): number {
-  const { angle, angleFast, fast, fastest, boostAtSpeed, jumpHeight } = JUMP_HILL;
+export function jumpSpeed(speed: number, gravity: number, { angle, angleFast, boostAtSpeed, jumpHeight }: HillStrength, share = 1): number {
+  const { fast, fastest } = JUMP_HILL;
   const most = (fastest + boostAtSpeed) / 3.6;
   const quick = Math.max(0, Math.min(1, 1 - ((most - speed) * 3.6) / (fastest - fast)));
   const steep = ((angle + quick * (angleFast - angle)) * Math.PI) / 180;
@@ -138,7 +158,7 @@ export class HillRide {
     const over = Math.hypot(v.vx, v.vz);
     if (over < 0.05) return;
     const [dx, dz] = [v.vx / over, v.vz / over];
-    const up = (gravity: number, at: number, share: number) => jumpSpeed(at, gravity, share) + slope(p.x, p.z, dx, dz) * at;
+    const up = (gravity: number, at: number, share: number) => jumpSpeed(at, gravity, hill.strength, share) + slope(p.x, p.z, dx, dz) * at;
     // backwards or sideways it is a bump: no boost, and never higher than a jump
     if (speed < over * 0.8) {
       this.on = hill;
@@ -152,7 +172,7 @@ export class HillRide {
       this.on = hill;
       const beside = Math.abs((hill.x - p.x) * dz - (hill.z - p.z) * dx);
       this.share = Math.max(0, Math.min(1, (radius - beside) / (radius - fullWidth)));
-      this.target = before > 0 ? Math.min(boostedSpeed(speed, this.share), Math.max(speed, v.topSpeed * JUMP_HILL.overTop)) : speed;
+      this.target = before > 0 ? Math.min(boostedSpeed(speed, hill.strength, this.share), Math.max(speed, v.topSpeed * JUMP_HILL.overTop)) : speed;
       if (this.target > speed + 0.5) {
         v.startBoost(this.target, (2 * Math.max(0.5, before - liftOff)) / (speed + this.target));
         boosted?.(speed, this.target);

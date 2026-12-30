@@ -74,6 +74,8 @@ export const bindings: Messages<typeof en> = {
   'bindings.action.driveReset.short': 'voltar à estrada',
   'bindings.action.jumpHill.label': 'Pôr à tua frente um montículo para saltar, ou tirá-lo',
   'bindings.action.jumpHill.short': 'montículo para saltar',
+  'bindings.action.hillStrength.label': 'Mudar a força do montículo para saltar',
+  'bindings.action.hillStrength.short': 'força do montículo',
   'bindings.action.driveRun.label': 'Recomeçar a corrida',
   'bindings.action.driveRun.short': 'recomeçar a corrida',
   'bindings.action.raceStart.label': 'Na partida de uma corrida: começá-la (a pé ou a voar: entrar e começar; comando: Y aí)',

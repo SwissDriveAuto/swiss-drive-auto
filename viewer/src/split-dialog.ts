@@ -30,7 +30,7 @@ export interface SplitDialogHost {
 export const PERSON_COLOURS = ['#ff6b6b', '#5aa9ff'] as const;
 
 /** The keys of a half in this order (`vehicle-look` stands beside the player, `chooseText`). */
-const SHOWN: readonly ActionId[] = ['throttle', 'steer', 'handbrake', 'lean', 'drive-view', 'drive-reset', 'jump-hill', 'vehicle', 'drive-map', 'drive'];
+const SHOWN: readonly ActionId[] = ['throttle', 'steer', 'handbrake', 'lean', 'drive-view', 'drive-reset', 'jump-hill', 'hill-strength', 'vehicle', 'drive-map', 'drive'];
 /** And what they do in the air, where it is something else: shown on a click, or the dialog would be too long. */
 const SHOWN_FLYING: readonly ActionId[] = ['strafe', 'climb', 'look', 'run'];
 
@@ -319,7 +319,8 @@ export class SplitDialog {
     const choose = key && t('game.split.choose', { key });
     // (the keys stand in a table below, the buttons nowhere)
     const hill = source.kind === 'pad' && padText(this.host.bindings(), 'jump-hill');
-    return [choose, hill && t('game.drive.hint.hill', { keys: hill })].filter(Boolean).join(' · ');
+    const strength = source.kind === 'pad' && padText(this.host.bindings(), 'hill-strength');
+    return [choose, hill && t('game.drive.hint.hill', { keys: hill }), strength && t('game.drive.hint.hillStrength', { keys: strength })].filter(Boolean).join(' · ');
   }
 
   /** What somebody in place `i` can change. */

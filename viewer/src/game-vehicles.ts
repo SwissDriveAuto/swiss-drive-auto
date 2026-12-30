@@ -200,6 +200,7 @@ export function makeGameVehicles(host: GameVehiclesHost) {
       hint('vehicle', bike ? 'game.drive.hint.toKart' : d.kind === 'kart' ? 'game.drive.hint.toCar' : 'game.drive.hint.toBike'),
       hint('drive-reset', 'game.drive.hint.reset'),
       hint('jump-hill', 'game.drive.hint.hill'),
+      hint('hill-strength', 'game.drive.hint.hillStrength'),
       hint('drive', 'game.drive.hint.exit'),
     ]
       .filter(Boolean)

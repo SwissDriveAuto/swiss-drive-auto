@@ -183,6 +183,9 @@ export function makeGameControls(host: GameControlsHost) {
       case 'jump-hill':
         hills.press(seat);
         break;
+      case 'hill-strength':
+        hills.nextStrength(seat);
+        break;
       case 'drive-run':
         // restarts a race; driving around, the key does nothing
         if (driving?.active && game.races?.racing) game.races.restart();

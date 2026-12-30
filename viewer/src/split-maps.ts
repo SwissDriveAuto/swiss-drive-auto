@@ -331,7 +331,7 @@ export function makeSplitMaps(host: SplitMapsHost) {
       return true;
     }
     // (the question has its place and some of its buttons)
-    if (!half.map.isOpen) return (a === 'vehicle-look' || a === 'jump-hill') && asks(half);
+    if (!half.map.isOpen) return (a === 'vehicle-look' || a === 'jump-hill' || a === 'hill-strength') && asks(half);
     if (a === 'map-teleport' || (a === 'vehicle' && seat.desktop.half)) press(half, 'teleport');
     else if (a === 'drive-reset') press(half, 'clear');
     else if (a === 'drive-view') press(half, 'centre');

@@ -106,6 +106,7 @@ A test starts with the default settings if it says nothing else. After a test, s
 | D31 | Save a picture in the pause. Drive somewhere else and drop the file on the game. Try each choice under "Graphics" and "Change the view", then close it. | You see the same view as in the picture at once, and it does not jump when you change something. The best quality looks better. You understand each sentence in the box. After closing you are back where you were, as if nothing had happened. |
 | D32 | Make a race over a dirt road, a narrow path, a square and a car park. Drive it with the car, the motorbike and the go-kart. Leave the path onto the grass once. | All of it is as fast as a road and fun to drive, also with the go-kart. You can stay on the path at speed. Only the grass slows you down. |
 | D33 | Stand on a free, flat place and press G. Drive over the hill slowly, then fast, from several sides, also with the motorbike and the go-kart. | You see the hill at once, by day and at night. You feel the boost, each jump is high and fun, and it feels the same from every side. The landing is soft. |
+| D34 | Put a hill in front of you and press I (left on the D-pad) before each jump, five times. | Each strength feels clearly different, and the text on the screen says which one it is. The strongest is wild, but the vehicle lands without a crash. |
 
 ## B: Motorbike
 

@@ -74,6 +74,8 @@ export const bindings: Messages<typeof en> = {
   'bindings.action.driveReset.short': 'nazad na put',
   'bindings.action.jumpHill.label': 'Postavi ispred sebe brežuljak za skok ili ga ukloni',
   'bindings.action.jumpHill.short': 'brežuljak za skok',
+  'bindings.action.hillStrength.label': 'Promeni jačinu brežuljka za skok',
+  'bindings.action.hillStrength.short': 'jačina brežuljka',
   'bindings.action.driveRun.label': 'Ponovo pokreni trku',
   'bindings.action.driveRun.short': 'ponovo pokreni trku',
   'bindings.action.raceStart.label': 'Na startu trke: pokreni je (peške ili u letu: uđi i kreni; gejmped: tamo Y)',

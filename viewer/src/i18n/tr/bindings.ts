@@ -74,6 +74,8 @@ export const bindings: Messages<typeof en> = {
   'bindings.action.driveReset.short': 'yola dön',
   'bindings.action.jumpHill.label': 'Önüne zıplamak için bir tümsek koy ya da onu kaldır',
   'bindings.action.jumpHill.short': 'zıplama tümseği',
+  'bindings.action.hillStrength.label': 'Zıplama tümseğinin gücünü değiştir',
+  'bindings.action.hillStrength.short': 'tümseğin gücü',
   'bindings.action.driveRun.label': 'Yarışı yeniden başlat',
   'bindings.action.driveRun.short': 'yarışı yeniden başlat',
   'bindings.action.raceStart.label': 'Yarış başlangıcında: yarışı başlat (yaya veya uçarken: arabaya bin ve başlat; kumanda: orada Y)',

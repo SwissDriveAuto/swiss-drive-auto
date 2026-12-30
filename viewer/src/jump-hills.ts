@@ -3,7 +3,7 @@
  * rendering. Each player has one at most: a new one takes the place of the old one. Everybody can drive over all of them and
  * take them away. They are not saved.
  */
-import { JUMP_HILL, type JumpHill } from './jump-hill.ts';
+import { JUMP_HILL, type HillPlace, type HillStrength, type JumpHill } from './jump-hill.ts';
 
 /** Why no hill can stand somewhere: the text is `game.hill.<reason>`. */
 export type NoRoom = 'loading' | 'tunnel' | 'water' | 'uneven' | 'blocked';
@@ -62,7 +62,7 @@ const SLOW = 2;
 export const hillDistance = (speed: number): number => Math.min(JUMP_HILL.farthest, Math.max(JUMP_HILL.nearest, speed * JUMP_HILL.ahead));
 
 /** Where the hill of `rider` goes, or why nowhere. `others`: hills and vehicles that keep their place. */
-export function placeFor(rider: Rider, map: HillMap, others: readonly { x: number; z: number; r: number }[]): JumpHill | NoRoom {
+export function placeFor(rider: Rider, map: HillMap, others: readonly { x: number; z: number; r: number }[]): HillPlace | NoRoom {
   if (rider.underground) return 'tunnel';
   // where one goes: in a slide that is not where the vehicle looks; backwards it is
   const over = Math.hypot(rider.vx, rider.vz);
@@ -100,7 +100,7 @@ function distances(best: number): number[] {
 }
 
 /** Why no hill can stand at `at`; undefined when it can. */
-function roomAt({ x, y, z }: JumpHill, map: HillMap, others: readonly { x: number; z: number; r: number }[]): NoRoom | undefined {
+function roomAt({ x, y, z }: HillPlace, map: HillMap, others: readonly { x: number; z: number; r: number }[]): NoRoom | undefined {
   const r = JUMP_HILL.radius;
   if (map.underground(x, y, z)) return 'tunnel';
   if (map.waterAt(x, y, z)) return 'water';
@@ -150,19 +150,25 @@ export class JumpHills {
   }
 
   /** The key: takes away the hill that `owner` has in view, else puts theirs in front of them. Returns what it did, or why it could not. */
-  press(owner: object, view: View, rider: Rider, vehicles: readonly { x: number; z: number }[]): 'removed' | 'placed' | NoRoom {
+  press(owner: object, view: View, rider: Rider, vehicles: readonly { x: number; z: number }[], strength: HillStrength): 'removed' | 'placed' | NoRoom {
     const seen = this.seen(owner, view);
     if (seen) {
       this.remove(seen);
       return 'removed';
     }
     const old = this.list.find((h) => this.owners.get(h) === owner);
-    const hill = placeFor(rider, this.map, [...this.list.filter((h) => h !== old).map(({ x, z }) => ({ x, z, r: JUMP_HILL.radius })), ...vehicles.map(({ x, z }) => ({ x, z, r: ROOM }))]);
-    if (typeof hill === 'string') return hill;
+    const place = placeFor(rider, this.map, [...this.list.filter((h) => h !== old).map(({ x, z }) => ({ x, z, r: JUMP_HILL.radius })), ...vehicles.map(({ x, z }) => ({ x, z, r: ROOM }))]);
+    if (typeof place === 'string') return place;
+    const hill = { ...place, strength };
     if (old) this.remove(old);
     this.list.push(hill);
     this.owners.set(hill, owner);
     return 'placed';
+  }
+
+  /** The hill of `owner`, if one stands, has another strength from now on. */
+  strengthen(owner: object, strength: HillStrength): void {
+    for (const h of this.list) if (this.owners.get(h) === owner) h.strength = strength;
   }
 
   remove(hill: JumpHill): void {
