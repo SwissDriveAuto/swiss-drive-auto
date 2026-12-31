@@ -136,6 +136,8 @@ export const STREET = 0.5;
 export const RAIL = { height: 1, thick: 0.2 } as const;
 /** Edges of openings that the terrain's shader tests, for one garage. */
 export const MAX_EDGES = 96;
+/** Edges of the outlines of the halls that the shaders test, for one garage with a level way in; halls with the same outline count once. */
+export const MAX_WALLS = 48;
 /** Rows of lamps that the shader of a garage has, for all its floors together. */
 export const MAX_LAMPS = 4;
 const rad = Math.PI / 180;
@@ -272,6 +274,14 @@ export function flightsOf(s: Stair, floors: readonly GarageFloor[]): Flight[] {
 
 /** Whether the ground of the map can be lower than the ceilings: it comes down to a hall, at least to one. */
 export const hasLevelWay = (g: Garage): boolean => g.ramps.some((r) => r.kind === 'level');
+
+/** The outlines of the halls, each only once, and for each floor which one it has. */
+export function outlinesOf(g: Garage): { rings: Vec2[][]; of: number[] } {
+  const rings = g.floors.map((f) => ringOf(f.outline));
+  const texts = rings.map((r) => JSON.stringify(r));
+  const once = [...new Set(texts)];
+  return { rings: once.map((t) => rings[texts.indexOf(t)]!), of: texts.map((t) => once.indexOf(t)) };
+}
 
 /** What is open to the sky, in the garage's frame: rings that do not overlap. */
 export function openingsOf(g: Garage): Vec2[][] {

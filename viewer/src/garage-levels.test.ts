@@ -1,7 +1,7 @@
 /** The shapes of a garage beside a ramp from the ground, on garages as people write them: a ramp between two halls, a level way in, and halls that differ at a round ramp. */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { Vector3 } from 'three';
+import { MeshBasicMaterial, Vector3 } from 'three';
 import type { ObjectGarage } from '../../tools/object/garage-format.ts';
 import { checkGarage } from '../../tools/object/garage.ts';
 import type { ObjectPlace } from '../../tools/object/standard.ts';
@@ -303,9 +303,50 @@ test('a garage with a level way in does not open around somebody, and does not c
   y = s.g.height - 10;
   garages.want([]);
   assert.equal(garages.list.length, 1);
+  // and on its roof
+  y = s.g.height - 10 + 2.15 + 0.28;
+  garages.want([]);
+  assert.equal(garages.list.length, 1);
   at = [50, 12];
   garages.want([]);
   assert.equal(garages.list.length, 0);
+});
+
+/** What the shader says about a point: its own text, run here. */
+function inHalls(garages: Garages): (x: number, z: number, height: number) => boolean {
+  const shader = { uniforms: {}, vertexShader: '', fragmentShader: 'void main() {' };
+  const material = new MeshBasicMaterial();
+  garages.keepOut(material);
+  material.onBeforeCompile(shader as never, undefined as never);
+  const body = shader.fragmentShader.match(/bool vtInHalls\(vec3 at\) \{([\s\S]*?)\n\}/)![1]!;
+  const run = new Function('at', 'vtHall', 'vtHallN', 'vtHallWall', body.replace(/\bint\(/g, '(').replace(/\b(int|bool|vec4) (?=\w+ =)/g, 'let '));
+  const { vtHall, vtHallN, vtHallWall } = garages.rooms;
+  return (x, z, height) => run({ x, y: height, z }, vtHall.value, vtHallN.value, vtHallWall.value) as boolean;
+}
+
+test('finer ground in the middle of a level way in builds its floor again', () => {
+  let bump = 0.8;
+  const s = scene(MARKET, (x, y) => (x > 30 ? -10 + (Math.abs(y - 12) < 2 && x > 36 ? bump : 0) : 0));
+  const [x, z] = s.toWorld(37.99, 12);
+  const floor = (): number => s.garages.groundAt(x, z, s.g.height - 9, undefined)! - s.g.height + 10;
+  s.garages.update([{ x, z }]);
+  assert.ok(floor() > 0.7, `${floor()}`);
+  bump = 0;
+  for (let i = 0; i < 70; i++) s.garages.update([{ x, z }]);
+  assert.ok(Math.abs(floor()) < 0.02, `${floor()}`);
+});
+
+test('a hall at a round ramp has its wall also where the ground beside it is as low as its floor', () => {
+  const { garage, place } = TWO_SIDES;
+  const [way] = garage.ways;
+  assert.ok(way!.shape === 'round');
+  const { landings: _, ...round } = way!;
+  const s = scene({ place, garage: { ...garage, floors: [{ ...garage.floors[0]!, rows: [] }], ways: [{ ...round, landing: [140, 215] }, { shape: 'level', from: [-68, 0], to: [-60, 0], width: 6, floor: 0 }] } }, (_x, y) => (y < -4 ? -3.2 : 0));
+  s.garages.hidesTerrain(...s.toWorld(-64, 0));
+  for (let a = 217; a < 229; a += 1.3) for (const up of [0.3, 1.2, 2.4]) {
+    const [from, to] = [16, 0].map((r) => new Vector3(s.toWorld(...onCircle([0, 0], r, a))[0], s.g.height - 3.2 + up, s.toWorld(...onCircle([0, 0], r, a))[1]));
+    assert.ok(16 * s.garages.sight(from!, to!) < 2.5, `${a.toFixed(1)} degrees, ${up} m over the floor: ${(16 * s.garages.sight(from!, to!)).toFixed(1)} m`);
+  }
 });
 
 test('the ground beside a hall with a corner cut out stays there, also when it is as low as its floor', () => {
@@ -314,16 +355,20 @@ test('the ground beside a hall with a corner cut out stays there, also when it i
   assert.equal(s.garages.hidesTerrain(x, z), false);
   s.garages.update([{ x, z }]);
   s.garages.aim(0);
-  // what the shader does with a point
-  const { vtHall, vtHallN, vtHallWall } = s.garages.rooms;
-  const discards = (px: number, py: number, height: number): boolean => {
-    const [wx, wz] = s.toWorld(px, py);
-    return vtHall.value.slice(0, vtHallN.value).some((h) => height > h.x && height < h.y && insideRings([vtHallWall.value.slice(h.z, h.w).map((e): Vec2 => [e.x, e.y])], wx, wz));
-  };
+  const discards = inHalls(s.garages);
+  const at = (px: number, py: number, height: number): boolean => discards(...s.toWorld(px, py), height);
   const low = s.g.height - 9;
-  assert.equal(vtHallN.value, 1);
-  assert.ok(discards(20, 10, low) && discards(0, -10, low));
-  assert.ok(!discards(20, -10, low) && !discards(0, -10, low + 3));
+  assert.equal(s.garages.rooms.vtHallN.value, 1);
+  assert.ok(at(20, 10, low) && at(0, -10, low));
+  assert.ok(!at(20, -10, low) && !at(0, -10, low + 3));
+  // also when that ground is a little lower than the lowest floor
+  assert.equal(at(20, -10, s.g.height - 10.6), false);
+  // two halls with the same outline need its corners once
+  const two = scene(HILL_HALLS);
+  two.garages.update([{ x: 0, z: 0 }]);
+  two.garages.aim(0);
+  assert.deepEqual(two.garages.rooms.vtHall.value.slice(0, 2).map((h) => [h.z, h.w]), [[0, 4], [0, 4]]);
+  for (const depth of [9, 12]) assert.ok(inHalls(two.garages)(...two.toWorld(0, 0), two.g.height - depth));
   // a garage without a level way in keeps its box
   const other = scene(TWO_HALLS);
   other.garages.update([{ x: 0, z: 0 }]);

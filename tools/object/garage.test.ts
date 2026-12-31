@@ -253,6 +253,25 @@ test('a ramp between two halls passes, and each mistake in it has its sentence',
   }), 'garage.stairs[0]', /door to floors\[0\] has no room/);
 });
 
+test('a floor counts as reached only when a car gets to the beginning of its ramp', () => {
+  // two narrow halls: the edge of the hole stands across the way
+  const narrow = (from: number, to: number, side = 2.05): Json => twoHalls((g) => {
+    for (const f of g.floors) Object.assign(f, { clear: 2.5, outline: [[0, -2.05], [33, -2.05], [33, side], [0, side]], rows: [], lamps: [0] });
+    Object.assign(g.ways[0], { from: [57, 0], to: [33, 0], width: 4 });
+    Object.assign(g.ramps[0], { from: [from, 0], to: [to, 0] });
+    delete g.stairs;
+  });
+  fails(narrow(7, 25), 'garage.floors[1]', /no vehicle can reach this floor: the ramp to it stands in the way/, /a lane of 2\.5 m/);
+  // turned around it begins in front of the way in; or there is a lane beside it
+  passes(narrow(25, 7));
+  passes(narrow(7, 25, 4.55));
+  // from below: the way in leads to the second floor, and the ramp begins there
+  passes(twoHalls((g) => {
+    Object.assign(g.ways[0], { from: [75, 0], floor: 1 });
+    Object.assign(g.floors[0], { outline: [[-30, -12], [20, -12], [20, 12], [-30, 12]], rows: [] });
+  }));
+});
+
 test('without ramps a garage keeps its key, and each number of a ramp changes it', () => {
   const key = keyOf(object(CASTELLO));
   assert.equal(keyOf(changed((_, g) => (g.ramps = []), CASTELLO)), key);
@@ -276,6 +295,16 @@ test('a level way in passes, and each mistake in it has its sentence', () => {
   fails(market((g) => g.floors[0].rows.push({ from: [29, -9], to: [29, -12], count: 1, length: 3 })), 'garage.ways[0]', /no room at the end of the way in/);
   // the ground over the hall is missing
   fails(market((g) => delete g.ground), 'garage.floors[0].depth', /less than 0\.5 m below the ground/);
+  // the shaders of the game have room for 48 corners; the same outline counts once
+  const curved = (radius: number) => ({ depth: 3, clear: 2.4, outline: [[-30, -20], [20, -20], { around: [20, 0], radius, from: 90, to: -90 }, [20, 20], [-30, 20]] });
+  const arcs = (...radii: number[]) => market((g) => {
+    g.floors = radii.map((r, i) => ({ ...curved(r), depth: 3 * i }));
+    Object.assign(g.ways[0], { from: [-38, 0], to: [-30, 0] });
+    g.ramps = radii.slice(1).map((_, i) => ({ from: [-16, -8], to: [8, -8], width: 4, floor: i + 1 }));
+  });
+  passes(arcs(19));
+  passes(arcs(19, 19));
+  fails(arcs(19, 18), 'garage.floors', /at most 48 corners together, and these have 82/, /same outline/);
   // it is open to the sky: no hall lies over it
   fails(market((g) => {
     g.floors.unshift({ depth: -4, clear: 3, outline: [[-30, -20], [40, -20], [40, 20], [-30, 20]] });

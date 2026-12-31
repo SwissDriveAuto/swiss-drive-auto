@@ -519,7 +519,11 @@ function roundRamp(b: Builder, g: Garage, r: RoundRamp, at: (depth: number) => n
       const beside = radius === r.outside ? g.floors.filter((f) => joins(f, middle, r)) : [];
       const deepest = Math.min(...beside.map((f) => at(f.depth)));
       const bottom: Vec2 = [Math.min(deepest, h(s + turn, p) - 0.05), Math.min(deepest, h(t + turn, q) - 0.05)];
-      const top: Vec2 = covered ? [cover, cover] : radius === r.core ? [at(0), at(0)] : [edgeAt(...p), edgeAt(...q)];
+      // (where the ground is lower than a hall beside it, the wall goes up to the roof of that)
+      const roof = hasLevelWay(g) ? Math.max(...beside.map((f) => at(f.depth - f.clear) + ROOF)) : -Infinity;
+      const [gp, gq] = [edgeAt(...p), edgeAt(...q)];
+      const exposed = roof > Math.min(gp, gq);
+      const top: Vec2 = covered ? [cover, cover] : radius === r.core ? [at(0), at(0)] : [Math.max(gp, roof), Math.max(gq, roof)];
       // the drum is seen from outside, the outer wall from inside
       const draw = (low: Vec2, high: Vec2, light: Lighting) => (radius === r.core ? b.wall(q, p, [low[1], low[0]], [high[1], high[0]], COLOURS.concrete, light) : b.wall(p, q, low, high, COLOURS.concrete, light));
       // holes where a floor joins
@@ -548,7 +552,7 @@ function roundRamp(b: Builder, g: Garage, r: RoundRamp, at: (depth: number) => n
       draw(low, top, day);
       if (radius === r.outside && !covered) {
         // (the flat part is open to the square)
-        if (!(middle > r.top[0] && middle < r.top[1] - 6)) parapet(b, p, q, g.parapet, edgeAt, [onSide(r.outside + 0.25, s), onSide(r.outside + 0.25, t)]);
+        if (!exposed && !(middle > r.top[0] && middle < r.top[1] - 6)) parapet(b, p, q, g.parapet, edgeAt, [onSide(r.outside + 0.25, s), onSide(r.outside + 0.25, t)]);
       }
     }
   }

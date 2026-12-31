@@ -17,7 +17,7 @@ import type { OpeningBox } from '../../tools/map/tunnels.ts';
 import type { Vec2 } from '../../tools/house/types.ts';
 import { Collider, type CollisionWorld } from './collider.ts';
 import { nearestEye, type Eye } from './eyes.ts';
-import { frameOf, hasLevelWay, insideRings, MAX_EDGES, openingsOf, ringOf, ROOF, type Garage } from './garage.ts';
+import { frameOf, hasLevelWay, insideRings, MAX_EDGES, MAX_WALLS, openingsOf, outlinesOf, ringOf, ROOF, type Garage } from './garage.ts';
 import { garageGeometry, garageMaterial, garageMesh, type GarageGeometry } from './garage-mesh.ts';
 import { goneWalls, type GoneWalls } from './gone-walls.ts';
 import type { NightUniforms } from './headlights.ts';
@@ -39,8 +39,7 @@ const IN_HOLE = 0.3;
 /** An opening comes or goes only when nobody is on it, up to this far beside it (a car is long) and over it, m. */
 const NEAR_HOLE = 3;
 const OVER_HOLE = 3;
-/** The outlines of the halls that a shader tests, for one garage with a level way in, and how far below a floor they count, m. */
-const MAX_WALLS = 48;
+/** Halls that a shader tests, for one garage with a level way in, and how far below a floor they count, m. */
 const MAX_HALLS = 4;
 const UNDER_FLOOR = 0.3;
 /** Nothing grows this near to an opening, m. */
@@ -74,9 +73,11 @@ interface Slot {
   box: { minX: number; maxX: number; minZ: number; maxZ: number; minY: number };
   /** The openings in world x/z, and the box around them. */
   openings: Vec2[][];
+  /** Where the ground is looked at again: when it changes there, the rooms are built again. */
+  edge: Vec2[];
   hole: { minX: number; maxX: number; minZ: number; maxZ: number };
   /** Of a garage with a level way in: its halls in world x/z, with the heights of the floor and of the roof. The ground of the map can be lower than that roof. */
-  halls: { ring: Vec2[]; box: Area; low: number; roof: number }[];
+  halls: { ring: Vec2[]; outline: number; box: Area; low: number; roof: number }[];
   material: MeshBasicMaterial;
   built?: Built;
   age: number;
@@ -148,13 +149,18 @@ export class Garages implements Underground {
       const edges = openings.flat().length;
       if (edges > MAX_EDGES) throw new Error(`garage ${garage.id}: its openings have ${edges} edges, at most ${MAX_EDGES} are possible`);
       const box = boundsOf([...openings.flat(), ...garage.floors.flatMap((f) => world(ringOf(f.outline)))]);
+      const level = hasLevelWay(garage);
+      const outlines = outlinesOf(garage);
+      // (a level way in follows the ground also between its corners)
+      const middles = level ? openings.flatMap((ring) => ring.map(([x, z], i): Vec2 => [(x + ring[(i + 1) % ring.length]![0]) / 2, (z + ring[(i + 1) % ring.length]![1]) / 2])) : [];
       const lamps = garage.floors.flatMap((f) => (f.lamps ?? []).map((y) => [y, garage.height - f.depth + f.clear] as const));
       return {
-        halls: hasLevelWay(garage) ? garage.floors.map((f) => {
-          const ring = world(ringOf(f.outline));
-          return { ring, box: boundsOf(ring), low: garage.height - f.depth, roof: garage.height - f.depth + f.clear + ROOF };
+        halls: level ? garage.floors.map((f, i) => {
+          const outline = outlines.of[i]!;
+          const ring = world(outlines.rings[outline]!);
+          return { ring, outline, box: boundsOf(ring), low: garage.height - f.depth, roof: garage.height - f.depth + f.clear + ROOF };
         }) : [],
-        garage, openings, material: garageMaterial(lamps, this.night), age: 0, hole: boundsOf(openings.flat()),
+        garage, openings, edge: [...openings.flat(), ...middles], material: garageMaterial(lamps, this.night), age: 0, hole: boundsOf(openings.flat()),
         x: (box.minX + box.maxX) / 2, z: (box.minZ + box.maxZ) / 2,
         box: { ...box, minY: garage.height - Math.max(...garage.floors.map((f) => f.depth)) - 1 },
       };
@@ -244,8 +250,8 @@ export class Garages implements Underground {
       if (!within(s.box, x, z, NEAR_HOLE) || y < s.box.minY - 1) return false;
       const near = [[0, 0], [NEAR_HOLE, 0], [-NEAR_HOLE, 0], [0, NEAR_HOLE], [0, -NEAR_HOLE]] as const;
       const open = within(s.hole, x, z, NEAR_HOLE) && near.some(([dx, dz]) => insideRings(s.openings, x + dx, z + dz));
-      // (a level way in and its hall come where people stand on the ground, not under it)
-      if (!inside && s.halls.length && y < s.garage.height + OVER_HOLE && (open || near.some(([dx, dz]) => this.roofOver(s, x + dx, z + dz) !== undefined))) return true;
+      // (a level way in and its hall come where people stand on the ground, not under it, and they stand on its roof)
+      if (s.halls.length && y < s.garage.height + OVER_HOLE && (open || near.some(([dx, dz]) => this.roofOver(s, x + dx, z + dz) !== undefined))) return true;
       if (this.under(s, x, y, z)) return inside;
       return open && y < s.garage.height + OVER_HOLE;
     });
@@ -262,7 +268,7 @@ export class Garages implements Underground {
 
   private groundOf(s: Slot): number[] | undefined {
     const out: number[] = [];
-    for (const [x, z] of s.openings.flat()) {
+    for (const [x, z] of s.edge) {
       const h = this.terrainAt(x, z);
       if (h === undefined) return undefined;
       out.push(h);
@@ -327,15 +333,18 @@ export class Garages implements Underground {
   /** At the side of a hill, the ground beside a hall is as low as its floor: there the outline of each hall counts, not one box. Gives the highest roof. */
   private aimHalls({ halls }: Slot): number | undefined {
     const { vtHall, vtHallN, vtHallWall } = this.rooms;
-    // (too many corners, with a round ramp: the box)
-    const fits = halls.length && halls.reduce((n, h) => n + h.ring.length, 0) <= MAX_WALLS;
+    const rings = halls.filter((h, i) => halls.findIndex((o) => o.outline === h.outline) === i).map((h) => h.ring);
+    // (too many corners: the box. The check of the standard refuses them)
+    const fits = halls.length && rings.flat().length <= MAX_WALLS;
     vtHallN.value = fits ? halls.length : 0;
     if (!fits) return undefined;
     let n = 0;
-    halls.forEach(({ ring, low, roof }, i) => {
-      vtHall.value[i]!.set(low - UNDER_FLOOR, roof, n, n + ring.length);
+    const starts = rings.map((ring) => {
+      const first = n;
       ring.forEach(([x, z], k) => vtHallWall.value[n++]!.set(x, z, ...ring[(k + 1) % ring.length]!));
+      return first;
     });
+    halls.forEach(({ ring, outline, low, roof }, i) => vtHall.value[i]!.set(low - UNDER_FLOOR, roof, starts[outline]!, starts[outline]! + ring.length));
     return Math.max(...halls.map((h) => h.roof));
   }
 
@@ -547,7 +556,7 @@ bool vtInHalls(vec3 at) {
     }
     if (inside) return true;
   }
-  return at.y < vtHall[vtHallN - 1].x;
+  return false;
 }
 bool vtInRoom(vec3 at) {
   if (at.y > vtHoleSize.z) return false;
