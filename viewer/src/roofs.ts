@@ -18,6 +18,8 @@ export const ROOF = {
   up: 0.6,
   /** … or falls by at most this much; further down is another roof, onto which the vehicle falls. */
   down: 0.9,
+  /** So much higher than the ground it must be, m: the floor of a building at the height of the street is no roof. */
+  over: 0.5,
   /** In the air: how far below the wheels a roof is seen, m, so that the body is over it before the wheels touch it. */
   sight: 3,
   /** A surface this far beside the plane of the last step is a step (a seam between two roofs), m. */
@@ -99,8 +101,7 @@ export class RoofRide {
   /** The vehicle is put somewhere, at about height `y`: on the roof there, if it is over the `ground`. */
   place(v: Body, y: number, ground: number | undefined): RoofGround | undefined {
     this.under = Number.isFinite(y) && this.roofs ? this.planeAt(v.position.x, v.position.z, y + ROOF.up, ROOF.up + ROOF.down) ?? this.across(v, y + ROOF.up, ROOF.up + ROOF.down) : undefined;
-    // (the floor of a building at the height of the street is none)
-    if (this.under && ground !== undefined && this.under.height < ground + 0.5) this.under = undefined;
+    if (this.under && ground !== undefined && this.under.height < ground + ROOF.over) this.under = undefined;
     this.carried = !!this.under;
     this.run = 0;
     return this.under && this.groundOn(this.under, v, false);
@@ -121,7 +122,8 @@ export class RoofRide {
     let now = this.planeAt(x, z, y + up, up + down);
     // (over a gap that is too narrow to fall into)
     if (!now) now = this.across(v, y + up, up + down);
-    if (now && now.height < ground) now = undefined;
+    // (nor on the floor of a building at the height of the street)
+    if (now && now.height < ground + (this.carried ? 0 : ROOF.over)) now = undefined;
     this.under = now;
     this.ended = !now;
     if (!now) {
