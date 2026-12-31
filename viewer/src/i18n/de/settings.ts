@@ -271,6 +271,8 @@ export const settings: Messages<typeof en> = {
   'settings.option.grassDetail.note': 'die Grashalme um dich herum in der Spielansicht; eine niedrigere Stufe reicht weniger weit und ist dünner; wie die Grafikqualität haben nur mittel und hoch Gras; auch die Reben der Weinberge in deiner Nähe richten sich danach',
   'settings.option.surfaces.label': 'Echte Oberflächen',
   'settings.option.surfaces.note': 'Fotos von echtem Asphalt, Pflaster, Gras, Verputz und Dachziegeln in deiner Nähe; nur mittel und hoch; ausgeschaltet ist es schneller',
+  'settings.option.photoLeaves.label': 'Echte Blätter',
+  'settings.option.photoLeaves.note': 'fotografierte Blätter, Tannenäste und Rinde an den Bäumen in deiner Nähe; nur mittel und hoch, kostet in Parks und Wäldern etwas Zeit',
   'settings.option.pavements.label': 'Erhöhte Trottoirs',
   'settings.option.pavements.note': 'Randsteine und Trottoirs eine Stufe über der Strasse, in deiner Nähe; nur mittel und hoch',
   'settings.option.softShade.label': 'Weicher Schatten an Mauern',

@@ -275,6 +275,8 @@ export const settings: Messages<typeof en> = {
   'settings.option.grassDetail.note': 'vlati trave oko tebe u izgledu igre; niži nivo doseže manje daleko i ređi je; kao kvalitet grafike, travu imaju samo srednji i visok; i čokoti vinograda blizu tebe prate ovo podešavanje',
   'settings.option.surfaces.label': 'Prave površine',
   'settings.option.surfaces.note': 'fotografije pravog asfalta, kaldrme, trave, maltera i crepa blizu tebe; samo srednji i visok; brže kada je isključeno',
+  'settings.option.photoLeaves.label': 'Pravo lišće',
+  'settings.option.photoLeaves.note': 'fotografisano lišće, grane jele i kora na drveću u blizini; samo srednji i visok, troši malo vremena u parkovima i šumama',
   'settings.option.pavements.label': 'Izdignuti trotoari',
   'settings.option.pavements.note': 'ivičnjaci i trotoari za stepenik iznad ulice, blizu tebe; samo srednji i visok',
   'settings.option.softShade.label': 'Meka senka uz zidove',

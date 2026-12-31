@@ -45,7 +45,7 @@ If personal information is found in the history, stop and tell the owner; do not
 | `tools/workshop/` | yes | Downloads the objects of a list file from a release of the workshop, checks them and keeps them in a folder. See `tools/workshop/README.md`. |
 | `tools/setup/` | yes | Set up a fresh clone by downloading swisstopo data and building a world package for a canton or area. |
 | `tools/play/` | yes | `npm run play`: starts the viewer in a map built on this computer, by its name. |
-| `tools/textures/` | yes | Scripts that make the pictures of `viewer/public/textures/` (streets, walls and roofs close up) from free photographs. |
+| `tools/textures/` | yes | Scripts that make the pictures of `viewer/public/textures/` (streets, walls, roofs and leaves close up, the sky) from free photographs. |
 | `tools/benchmark/` | yes | `npm run benchmark`: runs the game's benchmark headless on the graphics card and prints or compares frame reports. See `viewer/README.md`, "Measuring the frame rate". |
 | `tools/storage/` | yes | Object storage adapter (S3-compatible and local folder) and its live check. See `tools/storage/README.md`. |
 | `viewer/` | yes | Web viewer (three.js, WebXR, Vite) for the house and map packages. See `viewer/README.md`. |

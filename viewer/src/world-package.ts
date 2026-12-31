@@ -63,6 +63,7 @@ import {
   Vector2,
   Vector3,
   type Camera,
+  type DataTexture,
   type Material,
   type Object3D,
   type PerspectiveCamera,
@@ -111,6 +112,7 @@ import { type FoundGround, LandmarkLayer, type Landmark, type LandmarkSource } f
 import { highest } from './teleport.ts';
 import { groundReach, shareUnder, type BuildingUnder, type ObjectGround } from './buildings-under.ts';
 import { matchReplaced, type BuildingBox } from './landmarks.ts';
+import { leafPhotos } from './leafy-trees.ts';
 import type { Graphics } from './lighting.ts';
 import { detailLevel, LOWEST_VIEW, type Quality } from './graphics.ts';
 import { BusyGate, failureOf, failureOfResponse, LoadError, type LoadFailureReason } from './load-failure.ts';
@@ -925,6 +927,10 @@ export class WorldStreamer implements Scenery {
   treeCollisions = true;
   /** Whether the trees (3D trees and cards) are drawn at all; off saves their planting, drawing and land-cover loads. */
   private treesOn = true;
+  /** Real leaves (leafy-trees.ts): wanted, asked for, and their photographs once they are there. */
+  private leavesWanted = true;
+  private leavesAsked = false;
+  private leaves: DataTexture | undefined;
   /** Whether the distant buildings (far boxes) are loaded. */
   farBuildings = true;
   /** The detail levels of the trees and the grass: the settings' choices (graphics.ts `DETAIL_CHOICES`, 0 as the quality level). */
@@ -1868,6 +1874,26 @@ export class WorldStreamer implements Scenery {
     return this.treesOn;
   }
 
+  /** Real leaves on the trees around the players (leafy-trees.ts) at the levels with textures, or the painted ones. */
+  set photoLeaves(on: boolean) {
+    if (on === this.leavesWanted) return;
+    this.leavesWanted = on;
+    this.trees?.setLeaves(on ? this.leaves : undefined);
+  }
+
+  get photoLeaves(): boolean {
+    return this.leavesWanted;
+  }
+
+  /** Fetches the photographs of the leaves, when trees with them are first to be seen. */
+  private askLeaves(): void {
+    this.leavesAsked = true;
+    void leafPhotos().then((t) => {
+      this.leaves = t;
+      if (t && this.leavesWanted && !this.closed) this.trees?.setLeaves(t);
+    });
+  }
+
   /** The season the trees show, at once: near trees, far cards and the forest beyond. Their places, sizes and trunks stay. */
   set treeSeason(season: TreeSeason) {
     if (season === this.season) return;
@@ -2483,6 +2509,7 @@ export class WorldStreamer implements Scenery {
     this.facadeMats.setLow(low);
     this.depthFirst.on = !low;
     this.trees?.setPlain(low);
+    if (!low && this.leavesWanted && !this.leavesAsked && this.plantsTrees) this.askLeaves();
     followViews(this.views, views, this.viewHeight ?? this.opts.renderer.getDrawingBufferSize(this.size).y, now);
     const { focuses } = this;
     focuses.length = 0;

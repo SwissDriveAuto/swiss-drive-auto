@@ -271,6 +271,8 @@ export const settings: Messages<typeof en> = {
   'settings.option.grassDetail.note': 'i fili d’erba intorno a te nell’aspetto di gioco; un livello più basso arriva meno lontano ed è più rado; come la qualità grafica, solo media e alta hanno l’erba; anche le viti dei vigneti vicino a te seguono questa impostazione',
   'settings.option.surfaces.label': 'Superfici reali',
   'settings.option.surfaces.note': 'fotografie di asfalto, selciato, erba, intonaco e tegole reali vicino a te; solo media e alta; più veloce se spento',
+  'settings.option.photoLeaves.label': 'Foglie vere',
+  'settings.option.photoLeaves.note': 'foglie, rami d’abete e corteccia fotografati sugli alberi vicini; solo media e alta, costa un po’ di tempo in parchi e boschi',
   'settings.option.pavements.label': 'Marciapiedi rialzati',
   'settings.option.pavements.note': 'cordoli e marciapiedi un gradino sopra la strada, vicino a te; solo media e alta',
   'settings.option.softShade.label': 'Ombra morbida ai muri',

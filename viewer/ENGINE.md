@@ -28,7 +28,7 @@ A host that keeps the player's settings itself (for example on a server, for eac
 Only what `src/engine.ts`, `src/user-data.ts`, `src/settings-data.ts` and `src/credits-entry.ts` export is the API; other modules may change at any time. The page also needs:
 
 - the engine's sounds at `./sounds/` relative to the page (`viewer/public/sounds/`, for Vite as the `publicDir`: see the example's `vite.config.ts`); without them the game is silent;
-- the surfaces of streets, lawns, walls and roofs close up, and the photographed sky, at `./textures/` relative to the page (`viewer/public/textures/`); without them the game keeps the simpler patterns and clouds made in code;
+- the surfaces of streets, lawns, walls and roofs close up, the leaves of the trees, and the photographed sky, at `./textures/` relative to the page (`viewer/public/textures/`); without them the game keeps the simpler patterns, trees and clouds made in code;
 - the parked aircraft of the airports at `./models/aircraft.glb` relative to the page (`viewer/public/models/`), when a map has some; without the file the stands are empty;
 - one game per page: the engine's markup uses fixed ids, and its HUD is fixed to the window.
 

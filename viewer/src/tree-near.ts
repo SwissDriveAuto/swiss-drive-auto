@@ -13,7 +13,7 @@ import { LastEyes, type Eye } from './eyes.ts';
 import { still } from './still.ts';
 
 /** Trees nearer than this have twigs and leaves (medium and high), m. */
-export const TWIG_DISTANCE = 110;
+export const TWIG_DISTANCE = 80;
 /** Trees farther than this are drawn by their cells, in the simplest shape, m. */
 export const LOD_DISTANCE = 300;
 /** Over so many metres before these distances one shape takes over from the other. */
