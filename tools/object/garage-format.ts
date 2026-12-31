@@ -73,7 +73,9 @@ export interface RoundWay {
   /** The flat part at the ground, where one drives in. */
   top: Angles;
   /** The flat part at every floor, where one drives into the hall. */
-  landing: Angles;
+  landing?: Angles;
+  /** Instead of `landing`, when the halls lie on different sides of the ramp: one for each floor. */
+  landings?: readonly Angles[];
   /** The ground stays closed over the part of the disc to the left of this line, seen from above. */
   street?: { from: Point; to: Point };
   /** Width of a flat rim around the hole, m. */

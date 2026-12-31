@@ -6,7 +6,7 @@
 import { BufferAttribute, BufferGeometry, DoubleSide, Mesh, MeshBasicMaterial, ShapeUtils, Vector2, Vector4 } from 'three';
 import type { Vec2 } from '../../tools/house/types.ts';
 import {
-  ARC_STEP, arc, areaOf, clip, dropOf, flightsOf, frameOf, hasLevelWay, LANDING, MAX_LAMPS, onCircle, openLength, RAIL, ringOf, ROOF, roundOpening, SLAB, spiralOf, stairFrame, STREET,
+  ARC_STEP, arc, areaOf, clip, dropOf, flightsOf, frameOf, hasLevelWay, LANDING, landingOf, MAX_LAMPS, onCircle, openLength, RAIL, ringOf, ROOF, roundOpening, SLAB, spiralOf, stairFrame, STREET,
   type Garage, type GarageFloor, type InnerRamp, type LevelWay, type PlaceRow, type RoundRamp, type Stair, type StraightRamp,
 } from './garage.ts';
 import { HEADLIGHTS_GLSL, nightUniforms, type NightUniforms } from './headlights.ts';
@@ -495,7 +495,7 @@ function roundRamp(b: Builder, g: Garage, r: RoundRamp, at: (depth: number) => n
     const low = Math.floor(degrees / ARC_STEP) * ARC_STEP;
     return mix(point(radius, low), point(radius, low + ARC_STEP), (degrees - low) / ARC_STEP);
   };
-  const wallSteps = [...new Set([...arcSteps(0, 360), 360, ...r.landing.map(turned), ...corners])].sort((p, q) => p - q);
+  const wallSteps = [...new Set([...arcSteps(0, 360), 360, ...g.floors.flatMap((_, n) => landingOf(r, n)).map(turned), ...corners])].sort((p, q) => p - q);
   for (let i = 0; i + 1 < wallSteps.length; i++) {
     const [s, t] = [wallSteps[i]!, wallSteps[i + 1]!];
     const middle = (s + t) / 2;
@@ -512,7 +512,11 @@ function roundRamp(b: Builder, g: Garage, r: RoundRamp, at: (depth: number) => n
       // the drum is seen from outside, the outer wall from inside
       const draw = (low: Vec2, high: Vec2, light: Lighting) => (radius === r.core ? b.wall(q, p, [low[1], low[0]], [high[1], high[0]], COLOURS.concrete, light) : b.wall(p, q, low, high, COLOURS.concrete, light));
       // holes where a floor joins
-      const holes = [middle, middle - 360].some((d) => d > r.landing[0] && d < r.landing[1]) ? [...beside].reverse().map((f): Vec2 => [at(f.depth), at(f.depth - f.clear)]) : [];
+      const opens = (f: GarageFloor): boolean => {
+        const [l0, l1] = landingOf(r, g.floors.indexOf(f));
+        return [middle, middle - 360].some((d) => d > l0 && d < l1);
+      };
+      const holes = beside.filter(opens).reverse().map((f): Vec2 => [at(f.depth), at(f.depth - f.clear)]);
       let low = bottom;
       for (const [h0, h1] of holes) {
         if (h0 > low[0]) draw(low, [h0, h0], { sky: 0, lamp: 0.45 });

@@ -4,7 +4,7 @@
  * Browser-safe.
  */
 import type { Vec2 } from '../house/types.ts';
-import { areaOf, clip, dropOf, flightsOf, insideRings, LANDING, MAX_EDGES, MAX_LAMPS, onCircle, openingsOf, openLength, RAIL, ringOf, ROUND_STRAIGHT, SLAB, spiralOf, stairFrame, STREET, type Garage, type GarageFloor, type InnerRamp, type LevelWay, type RoundRamp, type Stair, type StraightRamp } from '../../viewer/src/garage.ts';
+import { areaOf, clip, dropOf, flightsOf, insideRings, LANDING, landingOf, MAX_EDGES, MAX_LAMPS, onCircle, openingsOf, openLength, RAIL, ringOf, ROUND_STRAIGHT, SLAB, spiralOf, stairFrame, STREET, type Garage, type GarageFloor, type InnerRamp, type LevelWay, type RoundRamp, type Stair, type StraightRamp } from '../../viewer/src/garage.ts';
 import { garageOf } from '../../viewer/src/object-garage.ts';
 import { checkFields, type Bad } from './garage-fields.ts';
 import { GARAGE_LIMITS as MAX, WAY_SHAPES, type ObjectGarage } from './garage-format.ts';
@@ -239,18 +239,20 @@ function checkRound(g: Garage, r: RoundRamp, where: string, rings: readonly Vec2
     good = false;
     bad(...finding);
   };
-  const { around, core, divider, outside, top, landing, street } = r;
+  const { around, core, divider, outside, top, street } = r;
+  // (with one for all floors, each mistake in it is told once)
+  const named = r.landings ? r.landings.map((l, i) => [`landings[${i}]`, l, 0] as const) : [['landing', r.landing, 0] as const];
   if (divider - core < MAX.roundLane || outside - divider < MAX.roundLane) no(where, `a lane is narrower than ${MAX.roundLane} m`, '"core", "divider" and "outside" are radii from the middle of the ramp, each larger than the one before by the width of a lane.');
   const inner = (core + divider) / 2;
   if (inner < MAX.innerRadius) no(where, `the inner lane is too narrow a turn: ${m(inner)} from the middle of the ramp`, `Make "core" and "divider" larger: the middle of the lane is at least ${MAX.innerRadius} m from the middle of the ramp.`);
-  for (const [name, [from, to], walled] of [['top', top, WALLED], ['landing', landing, 0]] as const) {
+  for (const [name, [from, to], walled] of [['top', top, WALLED] as const, ...named]) {
     const open = Math.max(0, ((to - from - walled) * Math.PI * outside) / 180);
     if (open < 2 * MAX.lane) no(`${where}.${name}`, `it is too short: a car does not get through ${m(open)}`, `Make it at least ${Math.ceil((360 * MAX.lane) / (Math.PI * outside)) + walled} degrees wide.`);
   }
   g.floors.reduce((above, f, i) => {
-    const turn = i ? 360 - (landing[1] - landing[0]) : landing[0] + 360 - top[1];
+    const turn = landingOf(r, i)[0] + 360 - (i ? landingOf(r, i - 1)[1] : top[1]);
     const slope = turn > 0 ? (f.depth - above) / ((turn * Math.PI * inner) / 180) : Infinity;
-    if (slope > MAX.slope) no(where, `the way down to floors[${i}] is too steep: ${m(f.depth - above)} on ${Math.max(0, Math.round(turn))} degrees${turn > 0 ? `, ${percent(slope)}` : ''}. At most ${percent(MAX.slope)} are possible in the inner lane`, i ? 'Make "landing" shorter or the ramp larger.' : 'The first turn goes from the end of "top" to the beginning of "landing", against the clock. Make it longer, or the ramp larger.');
+    if (slope > MAX.slope) no(where, `the way down to floors[${i}] is too steep: ${m(f.depth - above)} on ${Math.max(0, Math.round(turn))} degrees${turn > 0 ? `, ${percent(slope)}` : ''}. At most ${percent(MAX.slope)} are possible in the inner lane`, i ? (r.landings ? `Let the landing of floors[${i}] begin later (a larger angle), or make the ramp larger.` : 'Make "landing" shorter or the ramp larger.') : 'The first turn goes from the end of "top" to the beginning of "landing", against the clock. Make it longer, or the ramp larger.');
     return f.depth;
   }, 0);
   if (street) {
@@ -285,11 +287,12 @@ function checkRound(g: Garage, r: RoundRamp, where: string, rings: readonly Vec2
   }
   const disc = circle(around, outside - 3 * TINY);
   rings.forEach((ring, i) => {
+    const landing = landingOf(r, i);
     const angles = Array.from({ length: Math.floor((landing[1] - landing[0]) / ARC) + 1 }, (_, k) => landing[0] + k * ARC);
     if (overlap(disc, ring)) no(where, `the ramp lies in the hall of floors[${i}]`, `The outline of each floor goes around the ramp with an arc: { "around": [${around[0]}, ${+(0 - around[1]).toFixed(3)}], "radius": ${outside}, "from": …, "to": … }.`);
     // (a hall can end before the landing does: there is a wall then)
-    else if (!angles.some((a) => insideRings([ring], ...onCircle(around, outside + 0.3, a)))) no(where, `floors[${i}] does not touch the ramp at its "landing"`, `Its outline needs an arc around the same point with the radius ${outside}, where the ramp is flat: between ${landing[0]} and ${landing[1]} degrees.`);
-    else if (!angles.some((a) => insideRings([ring], ...onCircle(around, outside + TINY, a))) || ring.some((p) => isBeside(p, r))) no(where, `floors[${i}] ends before the ramp: a wall stays between the two`, `The arc of its outline around the ramp needs the same "radius" as "outside": ${outside}.`);
+    else if (!angles.some((a) => insideRings([ring], ...onCircle(around, outside + 0.3, a)))) no(where, `floors[${i}] does not touch the ramp at its "landing"`, `Its outline needs an arc around the same point with the radius ${outside}, where the ramp is flat: between ${landing[0]} and ${landing[1]} degrees.${r.landings ? '' : ' When the halls lie on different sides of the ramp, write "landings" with one for each floor.'}`);
+    else if (!angles.some((a) => insideRings([ring], ...onCircle(around, outside + TINY, a))) || ring.some((p) => isBeside(p, r, landing))) no(where, `floors[${i}] ends before the ramp: a wall stays between the two`, `The arc of its outline around the ramp needs the same "radius" as "outside": ${outside}.`);
     else {
       let [run, best] = [0, 0];
       for (const a of angles) {
@@ -415,7 +418,7 @@ const boundsOf = (ring: readonly Vec2[]): { x: Range; y: Range } => {
 };
 
 /** A corner of a hall at the landing that lies a little too far away from the ramp. */
-function isBeside([x, y]: Vec2, { around, outside, landing }: RoundRamp): boolean {
+function isBeside([x, y]: Vec2, { around, outside }: RoundRamp, landing: Vec2): boolean {
   const away = Math.hypot(x - around[0], y - around[1]) - outside;
   const angle = (Math.atan2(y - around[1], x - around[0]) * 180) / Math.PI;
   return away > TINY + 1e-6 && away < 0.3 && [angle - 360, angle, angle + 360].some((a) => a > landing[0] && a < landing[1]);

@@ -38,7 +38,8 @@ export function garageOf(id: string, g: ObjectGarage, place: Pick<ObjectPlace, '
       w.shape !== 'round'
         ? { kind: w.shape, from: flip(w.from), to: flip(w.to), width: w.width, floor: w.floor }
         : {
-            kind: 'round', around: flip(w.around), core: w.core, divider: w.divider, outside: w.outside, top: [...w.top], landing: [...w.landing],
+            kind: 'round', around: flip(w.around), core: w.core, divider: w.divider, outside: w.outside, top: [...w.top],
+            ...(w.landings ? { landing: [...w.landings[0]!], landings: w.landings.map((l): Vec2 => [...l]) } : { landing: [...w.landing!] }),
             ...(w.street ? { street: { from: flip(w.street.from), to: flip(w.street.to) } } : {}),
             ...(w.rim ? { rim: w.rim } : {}),
           },

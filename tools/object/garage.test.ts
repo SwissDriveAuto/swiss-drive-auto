@@ -7,7 +7,7 @@ import { zipSync } from 'fflate';
 import type { Garage } from '../../viewer/src/garage.ts';
 import { garageOf } from '../../viewer/src/object-garage.ts';
 import { checkFiles, checkZip, GARAGE_LIMITS, garageKey, type Finding, type ObjectReport } from './check.ts';
-import { CASTELLO, EXAMPLE, LEVELS, LEVEL_WAY, MARKET, TWO_HALLS } from './test-garages.ts';
+import { CASTELLO, EXAMPLE, LEVELS, LEVEL_WAY, MARKET, TWO_HALLS, TWO_SIDES } from './test-garages.ts';
 
 type Json = Record<string, any>;
 const FOLDER = path.resolve(import.meta.dirname, '../../examples/objects/wooden-fountain');
@@ -287,6 +287,22 @@ test('a level way in passes, and each mistake in it has its sentence', () => {
   assert.match(solid([34, -12]).join(), /stands in ways\[0\]$/);
   assert.match(solid([41, -12]).join(), /stands in the 5 m in front of ways\[0\]$/);
   assert.deepEqual(solid([34, -16]), []);
+});
+
+// ---- halls on different sides of a round ramp ----
+
+test('a round ramp opens to each hall on its own side, and each mistake in that has its sentence', () => {
+  passes(object(TWO_SIDES));
+  const way = (more: Json): Json => changed((_, g) => Object.assign(g.ways[0], more), TWO_SIDES);
+  fails(way({ landing: [140, 215] }), 'garage.ways[0].landings', /there is a "landing" too/);
+  for (const landings of [[[140, 215]], [[140, 215], [60, -10]], [[140, 215], 5], 'both']) fails(way({ landings }), 'garage.ways[0].landings', /not a list of 2 times/, /one for each floor/);
+  fails(way({ landings: [[140, 215], [-60, 20]] }), 'garage.ways[0]', /way down to floors\[1\] is too steep/, /landing of floors\[1\] begin later/);
+  fails(way({ landings: [[140, 215], [45, 60]] }), 'garage.ways[0].landings[1]', /too short/);
+  fails(way({ landings: [[140, 215], [120, 200]] }), 'garage.ways[0]', /floors\[1\] does not touch the ramp/);
+  // one landing for both: the sentence says what to write
+  fails(way({ landings: undefined, landing: [140, 215] }), 'garage.ways[0]', /floors\[1\] does not touch the ramp/, /write "landings"/);
+  // the same garage with one landing has the same shape, but it is another text: only the old one keeps its key
+  assert.notEqual(keyOf(TWO_SIDES), keyOf(way({ landings: [[140, 215], [-10, 61]] })));
 });
 
 test('a shape that this version does not know is refused with one clear sentence', () => {

@@ -78,6 +78,8 @@ export interface RoundRamp {
   /** Degrees, against the clock from the x axis: the flat part at the ground, and the part where the lanes go flat into every floor. */
   top: Vec2;
   landing: Vec2;
+  /** One for each floor, when their halls lie on different sides of the ramp (then `landing` does not count). */
+  landings?: readonly Vec2[];
   /** The ground stays closed over the part of the disc to the left of this line. */
   street?: { from: Vec2; to: Vec2 };
   /**
@@ -219,10 +221,14 @@ export interface Spiral {
 export const ROUND = 6;
 export const ROUND_STRAIGHT = 1.5;
 
+/** Where the lanes are flat at this floor, and open to it. */
+export const landingOf = (r: RoundRamp, floor: number): Vec2 => r.landings?.[floor] ?? r.landing;
+
 export function spiralOf(r: RoundRamp, floors: readonly GarageFloor[]): Spiral {
   const knots: Vec2[] = [[r.top[1], 0]];
   const landings = floors.map((f, i): Vec2 => {
-    const l: Vec2 = [r.landing[0] + 360 * (i + 1), r.landing[1] + 360 * (i + 1)];
+    const [from, to] = landingOf(r, i);
+    const l: Vec2 = [from + 360 * (i + 1), to + 360 * (i + 1)];
     knots.push([l[0], f.depth], [l[1], f.depth]);
     return l;
   });

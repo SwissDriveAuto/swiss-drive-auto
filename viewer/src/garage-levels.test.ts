@@ -5,10 +5,10 @@ import { Vector3 } from 'three';
 import type { ObjectGarage } from '../../tools/object/garage-format.ts';
 import { checkGarage } from '../../tools/object/garage.ts';
 import type { ObjectPlace } from '../../tools/object/standard.ts';
-import { LEVELS, MARKET, TWO_HALLS } from '../../tools/object/test-garages.ts';
+import { LEVELS, MARKET, TWO_HALLS, TWO_SIDES } from '../../tools/object/test-garages.ts';
 import type { Vec2 } from '../../tools/house/types.ts';
 import { Driving } from './drive.ts';
-import { frameOf, insideRings, openingsOf, ringOf, type Garage } from './garage.ts';
+import { frameOf, insideRings, onCircle, openingsOf, ringOf, spiralOf, type Garage, type RoundRamp } from './garage.ts';
 import { Garages } from './garages.ts';
 import { garageOf } from './object-garage.ts';
 import { RoadNetwork } from './roadnet.ts';
@@ -116,6 +116,7 @@ function closed(s: Scene, from: readonly Spot[], leaves: (x: number, y: number, 
   for (const [x, y, depth] of from) for (const eye of [0.4, 1.7]) {
     const [wx, wz] = s.toWorld(x, y);
     const h = s.g.height - depth + eye;
+    if (h > s.g.height - 0.3 && insideRings(openings, x, y)) continue; // the head is out
     for (let turn = 0; turn < 360; turn += 7) for (const tilt of [-0.4, -0.12, 0, 0.12, 0.5]) {
       const [dx, dy] = [Math.cos((turn * Math.PI) / 180), Math.sin((turn * Math.PI) / 180)];
       const [tx, tz] = s.toWorld(x + dx * 300, y + dy * 300);
@@ -191,7 +192,7 @@ test('from two halls with a ramp between them one sees out only through an openi
 // ---------------------------------------------------------------- a level way in
 
 test('the garages of these tests pass the check', () => {
-  for (const { garage, place } of [TWO_HALLS, HILL_HALLS]) {
+  for (const { garage, place } of [TWO_HALLS, HILL_HALLS, TWO_SIDES]) {
     const found: string[] = [];
     checkGarage({ kind: 'landmark', real: true, collision: 'none', place, garage }, (_rule, field, problem) => found.push(`${field}: ${problem}`));
     assert.deepEqual(found, []);
@@ -288,4 +289,40 @@ test('the ground beside a hall with a corner cut out stays there, also when it i
   other.garages.update([{ x: 0, z: 0 }]);
   other.garages.aim(0);
   assert.equal(other.garages.rooms.vtHallN.value, 0);
+});
+
+// ---------------------------------------------------------------- halls on different sides of a round ramp
+
+/** Points on a lane of the ramp around [0, 0]. */
+const lane = (r: number, from: number, to: number): Vec2[] => Array.from({ length: Math.floor(Math.abs(to - from) / 12) + 1 }, (_, i) => onCircle([0, 0], r, from + Math.sign(to - from) * 12 * i));
+
+test('a round ramp with a hall on each side: a car drives to each of them, and out again', () => {
+  const s = scene(TWO_SIDES);
+  const into: Vec2[] = [[9, 21], [0, 17], [-5, 13], [-9, 7.5]];
+  assert.ok(Math.abs(drive(s, [...into, ...lane(11.4, 160, 532), [-13, -6], [-19, -9], [-30, -8]]) - 3.2) < 0.03);
+  assert.ok(Math.abs(drive(s, [...into, ...lane(11.4, 160, 748), [12.5, 9], [18, 12], [30, 10]]) - 6.2) < 0.03);
+  drive(s, [[-11.5, -21], [-12.3, -13], [-12.9, -7.1], onCircle([0, 0], 10, 197), ...lane(6.6, 536, 160), [-8.5, 6], [-9, 14], [-8, 22]], 3.2);
+  assert.ok(Math.abs(depthOf(s)) < 0.4);
+  drive(s, [[10, 21], [9.5, 16], [9, 11.6], onCircle([0, 0], 10, 42), ...lane(6.6, 741, 160), [-8.5, 6], [-9, 14], [-8, 22]], 6.2);
+  assert.ok(Math.abs(depthOf(s)) < 0.4);
+});
+
+test('a round ramp with a hall on each side: one sees out only through its hole, and nothing falls at the doors', () => {
+  const s = scene(TWO_SIDES);
+  const r = s.g.ramps[0] as RoundRamp;
+  const spiral = spiralOf(r, s.g.floors);
+  const onIt: Spot[] = [];
+  for (let a = r.top[1] + 90; a < spiral.end; a += 17) for (const radius of [6.7, 11.4]) onIt.push([...onCircle(r.around, radius, a), spiral.depthAt(a)]);
+  closed(s, [...spots(s.g), ...onIt]);
+  s.g.floors.forEach((f, i) => {
+    const [from, to] = r.landings![i]!;
+    const y = s.g.height - f.depth;
+    for (let a = from + 1; a < to - 1; a += 0.31) for (let d = -0.05; d < 0.05; d += 0.004) {
+      const [x, z] = s.toWorld(...onCircle(r.around, r.outside + d, a));
+      assert.ok(Math.abs(s.garages.groundAt(x, z, y, s.terrain(x, z))! - y) < 0.05, `floor ${i}, ${a.toFixed(1)} degrees`);
+    }
+    // where the other floor has its door, this one has a wall
+    const [x, z] = s.toWorld(...onCircle(r.around, r.outside - 0.4, (r.landings![1 - i]![0] + r.landings![1 - i]![1]) / 2));
+    assert.ok(s.garages.push(x, s.g.height - s.g.floors[1 - i]!.depth, z, 0.8) === undefined, `the door of floor ${1 - i}`);
+  });
 });

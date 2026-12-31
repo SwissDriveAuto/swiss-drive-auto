@@ -82,11 +82,15 @@ export function checkFields(garage: unknown, bad: Bad): boolean {
       num(w.width, `${where}.width`, [MAX.lane, 30], `the width of the ${w.shape === 'level' ? 'way in' : 'ramp'} in metres`);
       if (!isWhole(w.floor, 0, floors - 1)) no(`${where}.floor`, 'there is no such floor', `Write the number of its floor in "floors": 0 for the first${floors > 1 ? `, up to ${floors - 1}` : ''}.`);
     } else if (w.shape === 'round') {
-      known(w, `${where}.`, ['shape', 'around', 'core', 'divider', 'outside', 'top', 'landing', 'street', 'rim']);
+      known(w, `${where}.`, ['shape', 'around', 'core', 'divider', 'outside', 'top', 'landing', 'landings', 'street', 'rim']);
       if (!isPoint(w.around)) no(`${where}.around`, 'it is not a point', LINE);
       if (![w.core, w.divider, w.outside].every((r) => isNum(r, 1, 40))) no(where, '"core", "divider" and "outside" are not three radii from 1 to 40', 'Write the radius of the wall in the middle, of the line between the two lanes, and of the outer wall, in metres.');
       if (!isAngles(w.top, [0, 360])) no(`${where}.top`, 'it is not [from, to] in degrees from 0 to 360, first the smaller one', 'Write where the ramp is flat at the ground, for example [100, 185]. The ramp goes down against the clock from there.');
-      if (!isAngles(w.landing, [-180, 360]) || w.landing[1] - w.landing[0] > 180) no(`${where}.landing`, 'it is not [from, to] in degrees from -180 to 360, first the smaller one, at most 180 apart', 'Write where the ramp is flat at every floor and open to it, for example [80, 158].');
+      const isLanding = (v: unknown): boolean => isAngles(v, [-180, 360]) && v[1] - v[0] <= 180;
+      if (w.landings !== undefined) {
+        if (w.landing !== undefined) no(`${where}.landings`, 'there is a "landing" too', 'Write "landing" when the ramp is open to every floor on the same side, or "landings" with one for each floor, not both.');
+        else if (!Array.isArray(w.landings) || w.landings.length !== floors || !w.landings.every(isLanding)) no(`${where}.landings`, `it is not a list of ${floors} times [from, to] in degrees from -180 to 360, first the smaller one, at most 180 apart`, 'Write one for each floor, in the order of "floors": where the ramp is flat and open to it, for example [[80, 158], [200, 280]].');
+      } else if (!isLanding(w.landing)) no(`${where}.landing`, 'it is not [from, to] in degrees from -180 to 360, first the smaller one, at most 180 apart', 'Write where the ramp is flat at every floor and open to it, for example [80, 158].');
       num(w.rim, `${where}.rim`, MAX.rim, 'the width of the rim in metres', true);
       if (w.street !== undefined) {
         if (!isObj(w.street)) no(`${where}.street`, 'it is not a line', 'Write { "from": [x, z], "to": [x, z] }: the ground stays closed to the left of it, seen from above.');
