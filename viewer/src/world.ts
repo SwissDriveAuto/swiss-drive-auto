@@ -5,7 +5,7 @@
  * walking builds only the parts one walks on. Parts come and go as tiles are
  * loaded and unloaded (`remove`); a `subset` always sees the current parts.
  */
-import type { Vector3 } from 'three';
+import { Vector3 } from 'three';
 import type { CollisionWorld } from './collider.ts';
 
 export interface Box {
@@ -27,6 +27,7 @@ interface Slot extends WorldPart {
 export class CompositeWorld implements CollisionWorld {
   private readonly parts: Slot[];
   private readonly keep: ((name: string) => boolean) | undefined;
+  private readonly partNormal = new Vector3();
 
   constructor(parts?: Slot[], keep?: (name: string) => boolean) {
     this.parts = parts ?? [];
@@ -73,14 +74,16 @@ export class CompositeWorld implements CollisionWorld {
     return p.world;
   }
 
-  groundAt(x: number, z: number, fromY: number, depth: number): number | undefined {
+  groundAt(x: number, z: number, fromY: number, depth: number, normal?: Vector3): number | undefined {
     let best: number | undefined;
     for (const p of this.parts) {
       const b = p.box;
       if (x < b.min.x || x > b.max.x || z < b.min.z || z > b.max.z || fromY < b.min.y || fromY - depth > b.max.y) continue;
       if (this.keep && !this.keep(p.name)) continue;
-      const g = this.worldOf(p).groundAt(x, z, fromY, depth);
-      if (g !== undefined && (best === undefined || g > best)) best = g;
+      const g = this.worldOf(p).groundAt(x, z, fromY, depth, normal && this.partNormal.set(0, 1, 0));
+      if (g === undefined || (best !== undefined && g <= best)) continue;
+      best = g;
+      normal?.copy(this.partNormal);
     }
     return best;
   }

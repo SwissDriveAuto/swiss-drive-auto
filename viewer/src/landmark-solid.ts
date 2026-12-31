@@ -54,9 +54,9 @@ export class LandmarkSolid implements CollisionWorld {
     this.base = base;
   }
 
-  groundAt(x: number, z: number, fromY: number, depth: number): number | undefined {
+  groundAt(x: number, z: number, fromY: number, depth: number, normal?: Vector3): number | undefined {
     const y = this.base();
-    const g = y === undefined ? undefined : this.collider.groundAt(x, z, fromY - y, depth);
+    const g = y === undefined ? undefined : this.collider.groundAt(x, z, fromY - y, depth, normal);
     return g === undefined ? undefined : g + y!;
   }
 

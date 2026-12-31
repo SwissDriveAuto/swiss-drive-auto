@@ -411,7 +411,7 @@ export class Garages implements Underground {
       name: 'garages',
       box: { min: { x: -1e9, y: -1e9, z: -1e9 }, max: { x: 1e9, y: 1e9, z: 1e9 } },
       make: (): CollisionWorld => ({
-        groundAt: (x, z, fromY, depth) => this.at(x, z)?.built!.floors.groundAt(x, z, fromY, depth),
+        groundAt: (x, z, fromY, depth, normal) => this.at(x, z)?.built!.floors.groundAt(x, z, fromY, depth, normal),
         pushOut: (bottom, top, radius, includeVertical) => {
           const b = this.at(bottom.x, bottom.z)?.built;
           const push = b?.walls.pushOut(bottom, top, radius);
@@ -425,7 +425,7 @@ export class Garages implements Underground {
   /** The same solid things, but they stop nobody who is in a garage: what stands above it reaches down into the rooms. */
   above(world: CollisionWorld): CollisionWorld {
     return {
-      groundAt: (x, z, fromY, depth) => world.groundAt(x, z, fromY, depth),
+      groundAt: (x, z, fromY, depth, normal) => world.groundAt(x, z, fromY, depth, normal),
       pushOut: (bottom, top, radius, includeVertical) => (this.holds(bottom.x, bottom.y, bottom.z) ? undefined : world.pushOut(bottom, top, radius, includeVertical)),
       ...(world.blocks ? { blocks: (from, to) => world.blocks!(from, to) } : {}),
     };

@@ -29,7 +29,9 @@ function scene(name: string, change?: (g: Garage) => Garage) {
   const big = { min: { x: -1e9, y: -1e9, z: -1e9 }, max: { x: 1e9, y: 1e9, z: 1e9 } };
   world.add({ name: 'terrain', box: big, make: () => ({ pushOut: () => undefined, groundAt: (x, z, from, depth) => (garages.hidesTerrain(x, z) || terrain(x, z) > from || terrain(x, z) < from - depth ? undefined : terrain(x, z)) }) });
   world.add(garages.part());
-  const d = new Driving({ roads: new RoadNetwork([{ kind: '6m Strasse', surface: 'paved', width: 7, carried: false, points: [-200, 0, -60, 200, 0, -60] }]), terrainHeightAt: terrain, obstacles: { pushOut: () => undefined }, underground: garages });
+  // a building over all of it, its floor a little above the street, but not over the ramp: no roof for who is in the garage
+  const floorAbove = (x: number, z: number, from: number, depth: number): number | undefined => (garages.hidesTerrain(x, z) || terrain(x, z) + 0.3 > from || terrain(x, z) + 0.3 < from - depth ? undefined : terrain(x, z) + 0.3);
+  const d = new Driving({ roads: new RoadNetwork([{ kind: '6m Strasse', surface: 'paved', width: 7, carried: false, points: [-200, 0, -60, 200, 0, -60] }]), terrainHeightAt: terrain, obstacles: { pushOut: () => undefined }, underground: garages, roofs: { groundAt: floorAbove } });
   return { g, garages, terrain, world, d, ...frame };
 }
 type Scene = ReturnType<typeof scene>;
@@ -352,4 +354,29 @@ test('the camera of a car close to a wall never stands in it', () => {
           assert.equal(s.garages.sight(eye, near), 1, `in a wall: ${x} ${y}, ${a}°`);
         }
       }
+});
+
+test('in a garage the building above is no roof: neither for a vehicle in the air nor for who gets out of it', () => {
+  for (const below of [1.3, 2, 3]) {
+    const s = scene('lugano-piazza-castello');
+    const hall = s.g.height - s.g.floors[0]!.depth;
+    const [x, z] = s.toWorld(-60, 8);
+    s.d.placeAt(x, z, 0, hall);
+    const v = s.d.vehicle;
+    v.position.y = s.g.height - below;
+    v.grounded = false;
+    const w = new Walker({ groundAt: (...a) => s.world.groundAt(...a), pushOut: (...a) => s.world.pushOut(...a) });
+    s.d.exit(w);
+    assert.ok(w.position.y < s.g.height - 1, `out ${(w.position.y - s.g.height).toFixed(2)} m from the street`);
+    for (let i = 0; i < 90; i++) v.update(1 / 60, { throttle: 0, steer: 0, handbrake: true });
+    assert.ok(!v.roof.carried && Math.abs(v.position.y - hall) < 0.1, `from ${below} m below the street: ${(v.position.y - s.g.height).toFixed(2)}`);
+  }
+});
+
+test('solid things above a garage still say how steep they are, for the roofs', () => {
+  const { garages } = scene('lugano-piazza-castello');
+  const roof = garages.above({ pushOut: () => undefined, groundAt: (_x, _z, _from, _depth, normal) => (normal?.set(0.6, 0.8, 0), 5) });
+  const normal = new Vector3(0, 1, 0);
+  assert.equal(roof.groundAt(0, 0, 6, 2, normal), 5);
+  assert.deepEqual(normal.toArray(), [0.6, 0.8, 0]);
 });

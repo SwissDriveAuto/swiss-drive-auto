@@ -29,6 +29,11 @@ export class TakeOff {
     this.climb = undefined;
   }
 
+  /** The ground is gone from under the vehicle: it leaves it now, also right after a landing. */
+  release(): void {
+    this.climb ??= 0;
+  }
+
   /** The vehicle followed the ground for `dt` s at `speed` over the ground and `vy` up, m/s. */
   follow(vy: number, speed: number, dt: number): void {
     const now = vy / Math.max(1, speed);
