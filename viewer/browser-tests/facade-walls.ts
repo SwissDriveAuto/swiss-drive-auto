@@ -3,7 +3,7 @@
  * are a part of a door, its steps or a window. They are found by comparing it with the same wall without openings.
  */
 import { AmbientLight, BufferAttribute, BufferGeometry, Color, Mesh, OrthographicCamera, Scene, WebGLRenderer } from 'three';
-import { FACADE_UNIT, grandStoreyCode, packStyle } from '../../tools/map/facade-style.ts';
+import { FACADE_UNIT, facadeDetails, grandStoreyCode, packStyle, type Rgb } from '../../tools/map/facade-style.ts';
 import { GROUND_ATTRIBUTES, groundFacades, TOPS_ATTRIBUTE } from '../src/facade-ground.ts';
 import { createFacadeMaterials } from '../src/facade-material.ts';
 
@@ -14,10 +14,12 @@ export interface MadeWall {
   /** The ground at both ends of it, above the lowest point of the building; none: the terrain is not loaded. */
   ground?: [number, number];
   edge?: number;
+  height?: number;
   /** The right half of the wall ends at this height: the map data gives it for the whole wall. */
   low?: number;
   /** A representative building with this many storeys. */
   grand?: number;
+  wallColour?: Rgb;
 }
 export const WALL = { length: 12, height: 11, pixels: 40 } as const;
 
@@ -41,8 +43,8 @@ const mats = createFacadeMaterials(1, (m) => {
 });
 
 /** The pixels of the picture of a wall, `across` wide. */
-function draw({ seed, material, ground, edge = 0, low, grand }: MadeWall, across: number = W): Uint8Array {
-  const { length: l, height: h } = WALL;
+function draw({ seed, material, ground, edge = 0, low, grand, wallColour, height: h = WALL.height }: MadeWall, across: number = W): Uint8Array {
+  const l = WALL.length;
   const u = (m: number) => Math.round(m / FACADE_UNIT);
   const part = (from: number, to: number, top: number) => [[from, edge], [to, edge], [to, top], [from, edge], [to, top], [from, top]] as const;
   const corners = low === undefined ? part(0, l, h) : [...part(0, l / 2, h), ...part(l / 2, l, low)];
@@ -51,9 +53,11 @@ function draw({ seed, material, ground, edge = 0, low, grand }: MadeWall, across
   const put = (name: string, size: number, values: number[], short = true) => g.setAttribute(name, new BufferAttribute(short ? new Int16Array(values) : new Float32Array(values), size));
   put('position', 3, corners.flatMap(([x, y]) => [x, y, 0]), false);
   put('normal', 3, corners.flatMap(() => [0, 0, 1]), false);
-  put('color', 3, corners.flatMap(() => [0.8, 0.8, 0.75]), false);
+  const colour = wallColour ? new Color().setRGB(...wallColour.map((v) => v / 255) as [number, number, number], 'srgb').toArray() : [0.8, 0.8, 0.75];
+  put('color', 3, corners.flatMap(() => colour), false);
   put('vtFacade', 4, corners.flatMap(([x, y]) => [u(x), u(y), u(edge), u(grand ? -l : l)]));
   put('vtFacadeShape', 4, corners.flatMap(() => [u(eave), u(l / 2), u(eave), packStyle(material, grand ? grandStoreyCode(eave, grand) : 6, seed)]));
+  if (grand || wallColour) put('vtFacadeLook', 2, corners.flatMap(() => facadeDetails(eave, grand, !!wallColour)));
   const out = [0, 1].map(() => new Int16Array(corners.length * 4)) as [Int16Array, Int16Array];
   const tops = new Int16Array(corners.length * 4);
   const walls = { position: g.getAttribute('position').array, facade: g.getAttribute('vtFacade').array, shape: g.getAttribute('vtFacadeShape').array, index: corners.map((_, i) => i) };
@@ -62,6 +66,8 @@ function draw({ seed, material, ground, edge = 0, low, grand }: MadeWall, across
     g.setAttribute(TOPS_ATTRIBUTE, new BufferAttribute(tops, 4));
   }
   const scene = new Scene().add(new Mesh(g, mats.walls), new AmbientLight(0xffffff, 3));
+  camera.top = h;
+  camera.updateProjectionMatrix();
   renderer.setViewport(0, 0, across, H);
   renderer.render(scene, camera);
   const pixels = new Uint8Array(across * H * 4);
@@ -82,11 +88,13 @@ export interface Part {
 export function openings(w: MadeWall, standsOn: [number, number] = w.ground ?? [0, 0]): Part[] {
   const now = draw(w);
   // the ground up to the eaves: nothing fits
-  const bare = draw({ ...w, ground: [WALL.height - 0.1, WALL.height - 0.1] });
+  const height = w.height ?? WALL.height;
+  const bare = draw({ ...w, ground: [height - 0.1, height - 0.1] });
+  const pixelsUp = H / height;
   const line = (px: number) => standsOn[0] + ((standsOn[1] - standsOn[0]) * (px + 0.5)) / W;
   const open = new Uint8Array(W * H);
   for (let i = 0; i < W * H; i++) {
-    const over = (Math.floor(i / W) + 0.5) / WALL.pixels > line(i % W);
+    const over = (Math.floor(i / W) + 0.5) / pixelsUp > line(i % W);
     open[i] = over && Math.abs(now[i * 4]! - bare[i * 4]!) + Math.abs(now[i * 4 + 1]! - bare[i * 4 + 1]!) + Math.abs(now[i * 4 + 2]! - bare[i * 4 + 2]!) > 24 ? 1 : 0;
   }
   const parts: Part[] = [];
@@ -101,8 +109,8 @@ export function openings(w: MadeWall, standsOn: [number, number] = w.ground ?? [
       size++;
       x0 = Math.min(x0, x);
       x1 = Math.max(x1, x);
-      y0 = Math.min(y0, y / WALL.pixels - line(x));
-      y1 = Math.max(y1, (y + 1) / WALL.pixels);
+      y0 = Math.min(y0, y / pixelsUp - line(x));
+      y1 = Math.max(y1, (y + 1) / pixelsUp);
       for (const [n, ok] of [[i - 1, x > 0], [i + 1, x < W - 1], [i - W, y > 0], [i + W, y < H - 1]] as const)
         if (ok && open[n]) {
           open[n] = 0;

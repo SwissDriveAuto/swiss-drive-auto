@@ -118,7 +118,7 @@ export function townLightsOn(material: Material): void {
  * neither has a wall without room for windows or one that stands on a roof,
  * nor one where the ground's height (`terrain`) is not known yet.
  */
-export function windowSpill(position: ArrayLike<number>, facade: ArrayLike<number>, shape: ArrayLike<number>, index: ArrayLike<number>, terrain: (x: number, z: number) => number | undefined): Float32Array {
+export function windowSpill(position: ArrayLike<number>, facade: ArrayLike<number>, shape: ArrayLike<number>, index: ArrayLike<number>, terrain: (x: number, z: number) => number | undefined, look?: ArrayLike<number>): Float32Array {
   const out: number[] = [];
   for (let i = 0; i < index.length; i += 3) {
     const a = index[i]!;
@@ -156,7 +156,7 @@ export function windowSpill(position: ArrayLike<number>, facade: ArrayLike<numbe
     if (land === undefined || foot - land > ABOVE_GROUND) continue;
     const ground = Math.max(foot, land);
     const base = position[a * 3 + 1]! - facade[a * 4 + 1]! * FACADE_UNIT;
-    if (!roomForWindows(code, long * FACADE_UNIT, shape[a * 4]! * FACADE_UNIT, shape[a * 4 + 2]! * FACADE_UNIT, ground - base)) continue;
+    if (!roomForWindows(code, long * FACADE_UNIT, shape[a * 4]! * FACADE_UNIT, shape[a * 4 + 2]! * FACADE_UNIT, ground - base, look && [look[a * 2]!, look[a * 2 + 1]!])) continue;
     // out of the wall: the triangles face outwards
     const e = [position[b * 3]! - position[a * 3]!, position[b * 3 + 1]! - position[a * 3 + 1]!, position[b * 3 + 2]! - position[a * 3 + 2]!] as const;
     const g = [position[c * 3]! - position[a * 3]!, position[c * 3 + 1]! - position[a * 3 + 1]!, position[c * 3 + 2]! - position[a * 3 + 2]!] as const;

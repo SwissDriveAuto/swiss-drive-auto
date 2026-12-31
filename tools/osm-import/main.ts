@@ -26,7 +26,7 @@ import { cutAdditions, READ_MARGIN } from '../osm-additions/cut.ts';
 import { withMargin } from '../blocks/select.ts';
 import { blocksOfCells, lv95Area, parseCells, squareArea } from './area.ts';
 import { buildings, cityGml, extendWalls, isBuilding, openBuildings, outlineKind, swissModel, type BuildingModel } from './buildings.ts';
-import { applyLooks, parseLooks } from './looks.ts';
+import { applyLooks, parseLooks, usedLooks } from './looks.ts';
 import { cutBlocks, cutOf, EXTRACT_COLLECTION } from './cut.ts';
 import { addresses, type Address, inRing, landTables, LocalMap, maskPolygons, maskRings, municipalities, type Row, type Tables } from './features.ts';
 import { isMapped, passagesOf } from './passages.ts';
@@ -144,10 +144,7 @@ export async function run(argv: string[], log: (line: string) => void = console.
   const parts: OsmExtract[] = [];
   for (const { file, date } of extracts) parts.push({ ...(await readExtract(file, frameBbox(crs, area.rect, MARGIN), log)), ...(date ? { date } : {}) });
   const osm = mergeExtracts(parts);
-  if (looks) {
-    const { found, missing } = applyLooks(osm, looks);
-    log(`looks: ${found} buildings${missing.length ? `; not in the area: ${missing.join(', ')}` : ''}`);
-  }
+  if (looks) applyLooks(osm, looks);
   const map = new LocalMap(osm, crs);
   const date = osm.date ?? new Date().toISOString();
 
@@ -333,6 +330,10 @@ export async function run(argv: string[], log: (line: string) => void = console.
   // the buildings after the roads: the map build digs the ground beside a lowered road, and the walls go down to it
   const over = openBuildings(volumes.models, volumes.plans, ground, passagesOf([...graded, ...swiss], ground, all.tlm_strassen_strasse!.filter((r) => isMapped(r.pass))), look);
   log(`buildings over a road: ${over.roof} as roofs on posts, ${over.opening} with an opening, ${over.corner} without the corner in the lane${over.left ? `, ${over.left} left with it` : ''}`);
+  if (looks) {
+    const { found, missing } = usedLooks(looks, volumes.models);
+    log(`looks: used on ${found} OSM building IDs${missing.length ? `; no imported building: ${missing.join(', ')}` : ''}`);
+  }
   extendWalls(volumes.models, dugGround(graded, ground));
   const sheets = new Map<string, BuildingModel[]>();
   for (const m of volumes.models) {

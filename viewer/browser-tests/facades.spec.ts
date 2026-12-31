@@ -126,13 +126,39 @@ test('a representative building has rows of tall windows, no shops, and another 
   );
   for (const { parts, picture, plain } of fronts) {
     expect(picture).not.toBe(plain);
-    // (the hood over a window of the top floor crosses the shadow of the cornice: a strip that no opening is)
-    const hood = (p: Part) => p.low > 9.9 && p.high - p.low < 0.25;
-    const windows = parts.filter((p) => p.low > 0.06 && !hood(p));
-    expect(windows.length, 'two rows').toBeGreaterThanOrEqual(4);
+    // The pixel comparison also detects pieces of frames, hoods and sills.
+    const windows = parts.filter((p) => p.low > 0.06 && p.to - p.from > 0.15 && p.high - p.low > 1);
+    expect(windows.length, 'several windows').toBeGreaterThanOrEqual(4);
+    expect(new Set(windows.map((p) => p.low > 5)).size, 'both rows have windows').toBe(2);
     for (const p of windows) {
       expect(p.high - p.low, 'tall').toBeGreaterThan(2);
       expect(p.to - p.from, 'narrow, so no shop').toBeLessThan(2.2);
     }
+  }
+});
+
+test('a 22 m representative facade with three storeys draws three rows', async ({ page }) => {
+  await page.addScriptTag({ content: code });
+  const wall: MadeWall = { material: TOWN, seed: 43, ground: [0, 0], grand: 3, height: 22 };
+  const rows = await page.evaluate((wall) => {
+    const { openings } = window as unknown as { openings(w: MadeWall): Part[] };
+    const sills = openings(wall).filter(({ low, high }) => low > 0.3 && high - low > 2).map(({ low }) => Math.round(low));
+    return [...new Set(sills)].sort((a, b) => a - b);
+  }, wall);
+  expect(rows).toEqual([2, 9, 16]);
+});
+
+test('an explicit wall colour shows on halls, modern buildings and sheds', async ({ page }) => {
+  await page.addScriptTag({ content: code });
+  const colours = await page.evaluate((materials) => {
+    const { wallColour } = window as unknown as { wallColour(w: MadeWall): number[] };
+    return materials.map((material) => {
+      const wall = { material, seed: 43, ground: [0, 0] as [number, number] };
+      return [wallColour({ ...wall, wallColour: [195, 60, 60] }), wallColour({ ...wall, wallColour: [60, 60, 195] })];
+    });
+  }, [HALL, MODERN, 5]);
+  for (const [red, blue] of colours) {
+    expect(red![0]! - red![2]!).toBeGreaterThan(30);
+    expect(blue![2]! - blue![0]!).toBeGreaterThan(30);
   }
 });
