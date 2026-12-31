@@ -230,7 +230,7 @@ export class Garages implements Underground {
   /** Whether somebody is where the ground opens or closes, or (`inside`) in the garage. */
   private busy(s: Slot, inside: boolean): boolean {
     return (this.people?.() ?? []).some(({ x, y, z }) => {
-      if (!within(s.box, x, z, 1) || y < s.box.minY - 1) return false;
+      if (!within(s.box, x, z, NEAR_HOLE) || y < s.box.minY - 1) return false;
       const open = within(s.hole, x, z, NEAR_HOLE) && [[0, 0], [NEAR_HOLE, 0], [-NEAR_HOLE, 0], [0, NEAR_HOLE], [0, -NEAR_HOLE]].some(([dx, dz]) => insideRings(s.openings, x + dx!, z + dz!));
       if (this.under(s, x, y, z)) return inside;
       return open && y < s.garage.height + OVER_HOLE;

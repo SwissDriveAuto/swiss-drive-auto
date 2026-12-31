@@ -1488,6 +1488,10 @@ test('the garage of an own object comes and goes with it, never under or around 
   w.landmarks!.setOwn([]);
   await frames(3);
   assert.deepEqual(opened(w), [['house'], true], 'somebody is in it');
+  // (the middle of a car just outside, its rear wheels still on the ramp)
+  somebody = { x: 643.5, y: 20, z: ON_RAMP.z };
+  await frames(3);
+  assert.deepEqual(opened(w), [['house'], true], 'half out');
   somebody = { ...ON_RAMP, z: 600 };
   await frames(2);
   assert.deepEqual(opened(w), [[], false]);
@@ -1520,6 +1524,13 @@ test('a new version with only another garage shows; in a race and while it is mo
   w.landmarks!.moveOwn('house', { ...place, at: AT });
   await frames(2);
   assert.deepEqual(opened(w), [['house'], true], 'back where it was');
+  // one in the place of plain buildings keeps its height while it is moved: no garage goes along
+  const replaces = [{ id: 'B1', at: AT, size: [12, 8] as [number, number] }];
+  w.landmarks!.setOwn([garaged({ collision: 'replaced' }, { replaces })]);
+  await until(() => opened(w)[1]);
+  w.landmarks!.moveOwn('house', { ...place, at: [AT[0] + 3, AT[1]], replaces });
+  await frames(2);
+  assert.deepEqual(opened(w), [[], false], 'moved, in the place of a building');
 });
 
 test('the host says which garages are open', async (t) => {

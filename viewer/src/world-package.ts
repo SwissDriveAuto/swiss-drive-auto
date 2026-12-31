@@ -1744,8 +1744,8 @@ export class WorldStreamer implements Scenery {
     return cut ? { extras: { ...extras, sides: cut.sides }, mesh: wall.mesh, whole: { extras, geometry } } : { extras, mesh: wall.mesh };
   }
 
-  /** The garages of the extra objects that are there now. */
-  private takeGarages(): void {
+  /** The garages of the extra objects that are there now: each frame, and at once when a race begins. */
+  takeGarages(): void {
     if (this.garages && this.landmarks) this.garages.want(this.landmarks.garages());
   }
 
@@ -1754,7 +1754,10 @@ export class WorldStreamer implements Scenery {
     this.goneWalls = this.garages!.goneWalls();
     const wide = { minX: box.minX - 2, maxX: box.maxX + 2, minZ: box.minZ - 2, maxZ: box.maxZ + 2 };
     for (const it of this.items.values()) {
-      if (!it.barriers || it.box.minX > wide.maxX || it.box.maxX < wide.minX || it.box.minZ > wide.maxZ || it.box.maxZ < wide.minZ) continue;
+      if (!it.barriers) continue;
+      // (a wall can reach out of its tile: one that is cut is always looked at again)
+      const apart = it.box.minX > wide.maxX || it.box.maxX < wide.minX || it.box.minZ > wide.maxZ || it.box.maxZ < wide.minZ;
+      if (apart && !it.barriers.some((w) => w.whole)) continue;
       it.barriers = it.barriers.map((w) => this.cutWall(w));
       if (it.state === 'ready') this.barriers.addTile(it.id, it.barriers);
     }

@@ -310,13 +310,14 @@ export class LandmarkLayer {
 
   /**
    * The garages that are there now: of the extra objects of the host from the moment that they are in the list, as what is
-   * solid of them, and of the player's own ones while they are drawn. One that is being moved has no height, and no garage.
+   * solid of them, and of the player's own ones while they are drawn. One that is being moved has none.
    */
   garages(): readonly ObjectsGarage[] {
     if (!this.withGarage.length) return NONE;
     return this.withGarage.flatMap((item) => {
-      const { entry, area } = item.extra!;
-      if (!entry.garage || entry.place.height === undefined || this.hidden(item) || (area === OWN && !(isModel(item.state) && item.state.root.visible))) return [];
+      const { entry, area, given } = item.extra!;
+      const moves = area === OWN && !!given && !samePlace(given, entry.place);
+      if (!entry.garage || moves || entry.place.height === undefined || this.hidden(item) || (area === OWN && !(isModel(item.state) && item.state.root.visible))) return [];
       let made = this.made.get(entry);
       if (!made) this.made.set(entry, (made = { id: item.id, key: garageKey(entry)!, garage: garageOf(item.id, entry.garage, entry.place) }));
       return [made];
