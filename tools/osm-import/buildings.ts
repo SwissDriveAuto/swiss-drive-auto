@@ -350,22 +350,29 @@ export function pitchedRoof(r: readonly P2[], z: number, shape: string | undefin
   const even = slopesOver([r], z, pitch, maxRise);
   if (even) return { roofs: even.map((f) => f[0]!), gables: [] };
   // where that fails, to a flat top, as far in as the outline allows
-  let lo = 0;
-  let hi = 6;
-  let best: P2[] | undefined;
-  for (let i = 0; i < 14; i++) {
-    const mid = (lo + hi) / 2;
-    const ring = inset(r, mid);
-    if (ring) {
-      best = ring;
-      lo = mid;
-    } else hi = mid;
-  }
-  if (!best || lo < 0.6) return { roofs: [up(r, z)], gables: [] };
-  const top = z + Math.min(maxRise, lo * pitch);
-  const inner = best;
+  const far = farthest((d) => inset(r, d));
+  if (!far || far.d < 0.6) return { roofs: [up(r, z)], gables: [] };
+  const top = z + Math.min(maxRise, far.d * pitch);
+  const inner = far.to;
   const n = r.length;
   return { roofs: [...r.map((a, i): P3[] => [[...a, z], [...r[(i + 1) % n]!, z], [...inner[(i + 1) % n]!, top], [...inner[i]!, top]]), up(inner, top)], gables: [] };
+}
+
+/** A flat top is at least twice this wide, m: the edges of a narrower strip would cross each other in whole centimetres. */
+const HALF_TOP = 0.15;
+
+/** What `moved` gives as far in as it can, at most 6 m and with room for a flat top, and how far that is. */
+function farthest<T>(moved: (d: number) => T | undefined): { d: number; to: T } | undefined {
+  let lo = 0;
+  let hi = 6;
+  for (let i = 0; i < 14; i++) {
+    const mid = (lo + hi) / 2;
+    if (moved(mid)) lo = mid;
+    else hi = mid;
+  }
+  const d = lo - HALF_TOP;
+  const to = d > 0 ? moved(d) : undefined;
+  return to && { d, to };
 }
 
 const crosses = (a: P2, b: P2, c: P2, d: P2): boolean => {
@@ -389,20 +396,10 @@ function movedIn(outer: readonly P2[], yards: readonly P2[][], d: number): P2[][
   return rings;
 }
 
-/** The outline and its yards moved in as far as they allow, at most 6 m, and how far. */
+/** The outline and its yards moved in as far as they allow, and how far. */
 function farthestIn(outer: readonly P2[], yards: readonly P2[][]): { d: number; rings: P2[][] } | undefined {
-  let lo = 0;
-  let hi = 6;
-  let best: P2[][] | undefined;
-  for (let i = 0; i < 14; i++) {
-    const mid = (lo + hi) / 2;
-    const m = movedIn(outer, yards, mid);
-    if (m) {
-      best = m;
-      lo = mid;
-    } else hi = mid;
-  }
-  return best && { d: lo, rings: best };
+  const far = farthest((d) => movedIn(outer, yards, d));
+  return far && { d: far.d, rings: far.to };
 }
 
 /** A ring without the small steps of its walls: corners less than `off` m beside the line between their neighbours go, the smallest first. */
@@ -496,6 +493,9 @@ function roofBox([x, y]: P2, [dx, dy]: P2, w: number, d: number, z0: number, z1:
   return { plan, roof: up(plan, z1), walls: plan.map((a, i): P3[] => [[...a, z0], [...plan[(i + 1) % 4]!, z0], [...plan[(i + 1) % 4]!, z1], [...a, z1]]) };
 }
 
+/** A chimney stands on a ridge at most this much lower than the highest one, m: so its foot is still in the roof. */
+const RIDGE_DROP = 0.3;
+
 /** The distance between the stairwells of a block, m. */
 const STAIRWELLS = 19;
 
@@ -508,13 +508,17 @@ export function roofStructures(outer: readonly P2[], roofs: readonly P3[][], pit
   const out: { walls: P3[][]; roofs: P3[][] } = { walls: [], roofs: [] };
   if (pitched) {
     if (seed % 5 === 0) return out;
-    const points = roofs.flat();
-    const high = Math.max(...points.map((p) => p[2]));
-    const ridge = points.filter((p) => p[2] > high - 0.01);
-    const a = ridge[0];
-    const b = ridge.find((p) => a && Math.hypot(p[0] - a[0], p[1] - a[1]) > 1.5);
-    if (!a || !b) return out;
-    const l = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    const high = Math.max(...roofs.flat().map((p) => p[2]));
+    // the longest ridge: an edge of one slope, as the tops of two wings can have a yard between them
+    let ridge: { a: P3; b: P3; l: number } | undefined;
+    for (const face of roofs)
+      face.forEach((a, i) => {
+        const b = face[(i + 1) % face.length]!;
+        const l = Math.hypot(b[0] - a[0], b[1] - a[1]);
+        if (Math.min(a[2], b[2]) > high - RIDGE_DROP && l > (ridge?.l ?? 1.5)) ridge = { a, b, l };
+      });
+    if (!ridge) return out;
+    const { a, b, l } = ridge;
     const along: P2 = [(b[0] - a[0]) / l, (b[1] - a[1]) / l];
     const t = 0.2 + 0.6 * ((seed >>> 4) % 16) / 15;
     const box = roofBox([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t], along, 0.7, 0.5, high - 0.7, high + 0.9);

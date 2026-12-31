@@ -5,7 +5,7 @@ import { buildingNode } from '../map/buildings.ts';
 import { parseMember } from '../map/citygml.ts';
 import { FACADE_UNIT, GRAND_CODE, GRAND_STOREY, unpackStyle } from '../map/facade-style.ts';
 import { addFacades } from '../map/facades.ts';
-import { buildingModel, cityGml, courtyardRoof, facadeOf, isGrand, likelyStoreys, mansardRoof, outlineKind, pitchedRoof } from './buildings.ts';
+import { buildingModel, cityGml, courtyardRoof, facadeOf, isGrand, likelyStoreys, mansardRoof, outlineKind, pitchedRoof, type BuildingModel } from './buildings.ts';
 import { applyLooks, parseLooks } from './looks.ts';
 import type { OsmExtract } from './pbf.ts';
 
@@ -118,6 +118,36 @@ test('a mansard roof covers the outline without its yard, steep below and low ab
   assert.ok(heights.length === 3 && heights[2]! <= 14.5);
   // wings too narrow for it
   assert.equal(mansardRoof(box(50, 3), [], 10), undefined);
+});
+
+/** The area in the plan of all triangles that the map build draws of a roof, after its way through CityGML in whole centimetres. */
+function drawn(model: BuildingModel): number {
+  const xml = cityGml([model]);
+  const { positions: p, indices } = buildingNode(parseMember(xml.slice(xml.indexOf('<core:cityObjectMember')))!, { e0: 0, n0: 0 })!.node.children!.find((c) => c.extras?.kind === 'building-roof')!.mesh!;
+  let sum = 0;
+  for (let i = 0; i < indices.length; i += 3) {
+    const [a, b, c] = [indices[i]! * 3, indices[i + 1]! * 3, indices[i + 2]! * 3];
+    sum += Math.abs((p[b]! - p[a]!) * (p[c + 2]! - p[a + 2]!) - (p[c]! - p[a]!) * (p[b + 2]! - p[a + 2]!)) / 2;
+  }
+  return sum;
+}
+
+test('a roof in whole centimetres has no sheet over a yard or beside a wing, and no slit', () => {
+  const turned = (r: P2[]): P2[] => r.map(([x, y]): P2 => [x * Math.cos(0.4) - y * Math.sin(0.4), x * Math.sin(0.4) + y * Math.cos(0.4)]).map(([x, y]): P2 => [Math.round(x * 100) / 100, Math.round(y * 100) / 100]);
+  const houses: [string, string, P2[][]][] = [
+    ['an inner wall meets the one opposite, and its slope runs out along the ridge and back', 'hipped', [[[0, 0], [1.05, -37.58], [20.38, -37.04], [20.07, -25.67], [6.95, -26.04], [6.53, -10.93], [19.64, -10.57], [19.33, 0.54]]]],
+    ['an H whose walls all close at nearly the same moment', 'hipped', [[[0.01, -0.01], [-7.71, -2.73], [-3.82, -13.64], [-15.01, -17.57], [-18.88, -6.68], [-26.54, -9.41], [-17.48, -35], [-9.78, -32.26], [-12.29, -25.29], [-1.1, -21.31], [1.36, -28.28], [9.08, -25.55]]]],
+    ['wings round a yard that are cut off just below their ridge', 'hipped', [turned(box(70, 60)), turned(box(36.1, 26.1, 16.95, 16.95)).reverse()]],
+    ['a mansard roof round a yard, with a ridge', 'mansard', [[[0, 0], [-32.95, -28.98], [-7.89, -57.45], [25.04, -28.47]], [[15.74, -27.87], [-7.3, -48.15], [-23.63, -29.57], [-0.6, -9.31]]]],
+  ];
+  for (const [why, shape, rings] of houses) {
+    const m = buildingModel('osm-w5', { building: 'yes', 'building:levels': '3', 'roof:shape': shape }, rings, () => 0, 0)!;
+    const size = Math.abs(signedArea(rings[0]!)) - rings.slice(1).reduce((s, r) => s + Math.abs(signedArea(r)), 0);
+    // (a chimney has a top of 0.35 m²)
+    const more = drawn(m) - size;
+    assert.ok(more > -0.4 && more < 0.6, `${why}: ${more.toFixed(1)} m² too much`);
+    assert.ok(Math.max(...m.roofs.flat(2).map((p) => p[2])) > Math.min(...m.roofs.flat(2).map((p) => p[2])) + 2, `${why}: flat`);
+  }
 });
 
 test('a representative building with small steps in its walls still gets a roof with slopes', () => {

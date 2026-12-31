@@ -150,6 +150,7 @@ export function storeyCode(eave: number): number {
 /** The storey codes of representative buildings start here (those below, with a negative length, are CHURCH_WALL): 3.2 m + (code − GRAND_CODE) × 0.2 m, up to 5.6 m. */
 export const GRAND_CODE = 3;
 export const GRAND_STOREY = { least: 3.2, step: 0.2 } as const;
+export const grandStoreyHeight = (code: number): number => GRAND_STOREY.least + (code - GRAND_CODE) * GRAND_STOREY.step;
 /** The storey code of a representative building with `storeys` storeys below its eaves, m above its floor. */
 export function grandStoreyCode(eave: number, storeys: number): number {
   const h = (eave - FLOOR0 - STOREY_EXTRA) / Math.max(1, storeys);
@@ -178,6 +179,8 @@ export const WINDOW_SIZES = {
   hall: { width: 1.4, height: 1.3, eave: 4.5, below: 1.1 },
 } as const;
 export const TOWN_TALL = 5.5;
+/** Those of a representative building: the smallest width, m, and the height, at most `most` m, and the sill as shares of its storeys. */
+export const GRAND_WINDOW = { width: 1.15, height: 0.56, most: 2.7, sill: 0.2 } as const;
 /** Ground floor windows sit this much higher above their floor. */
 export const GROUND_SILL = 0.15;
 /** Around a window, m: wall left above it up to the eaves or the gable, and below it down to the ground. */
@@ -186,16 +189,20 @@ export const WINDOW_CLEAR = 0.3;
 export const WINDOW_MARGIN = { least: 0.5, beyond: 0.3 } as const;
 
 /**
- * Whether a facade has room for a window, as the shader lays them out: `length`, `eave` and `ridge` of the facade and the
- * lowest ground line, m above the building's base. (Which windows the seed then leaves out or lights only the shader knows.)
+ * Whether a facade has room for a window of a home, as the shader lays them out: `length`, `eave` and `ridge` of the
+ * facade and the lowest ground line, m above the building's base. A negative length, as in the data, is that of a church,
+ * which has none, or of a representative building. (Which windows the seed then leaves out or lights only the shader knows.)
  */
 export function roomForWindows(code: number, length: number, eave: number, ridge: number, ground: number): boolean {
   const { material, storey, seed } = unpackStyle(code);
   const name = FACADE_MATERIALS[material]!;
-  // sheds, and the barns among the wooden houses
-  if (name === 'shed' || (name === 'wood' && seed % 4 === 0)) return false;
-  const tall = name === 'town' && eave > TOWN_TALL;
-  const size = name === 'industrial' ? WINDOW_SIZES.hall : tall ? WINDOW_SIZES.townTall : WINDOW_SIZES[name];
+  const grand = length < 0 && storey >= GRAND_CODE;
+  // churches, sheds, and the barns among the wooden houses
+  if ((length < 0 && !grand) || name === 'shed' || (name === 'wood' && seed % 4 === 0)) return false;
+  length = Math.abs(length);
+  const high = grand ? grandStoreyHeight(storey) : storeyHeight(storey);
+  const tall = name === 'town' && eave > TOWN_TALL && !grand;
+  const size = grand ? { width: GRAND_WINDOW.width, height: Math.min(GRAND_WINDOW.height * high, GRAND_WINDOW.most), sill: GRAND_WINDOW.sill * high } : name === 'industrial' ? WINDOW_SIZES.hall : tall ? WINDOW_SIZES.townTall : WINDOW_SIZES[name];
   const margin = Math.max(WINDOW_MARGIN.least, size.width / 2 + WINDOW_MARGIN.beyond);
   if (length - 2 * margin < size.width) return false;
   const fits = (bottom: number, height: number): boolean => {
@@ -207,7 +214,7 @@ export function roomForWindows(code: number, length: number, eave: number, ridge
   if (tall && fits(FLOOR0 + WINDOW_SIZES.shop.sill, WINDOW_SIZES.shop.height)) return true;
   for (let floor = FLOOR0, k = 0; floor < Math.max(eave, ridge); k++) {
     if (fits(floor + size.sill + (k ? 0 : GROUND_SILL), size.height)) return true;
-    floor += storeyHeight(storey) + (k ? 0 : STOREY_EXTRA);
+    floor += high + (k ? 0 : STOREY_EXTRA);
   }
   return false;
 }

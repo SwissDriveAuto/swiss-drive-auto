@@ -46,7 +46,7 @@
  * - **Low quality:** no reflection and no roof pattern.
  */
 import { DoubleSide, MeshLambertMaterial, type BufferGeometry, type Material, type WebGLProgramParametersWithUniforms } from 'three';
-import { CHURCH_WALL, CHURCH_WINDOW_SHARE, CLOCK, FACADE_PALETTES, FACADE_UNIT, FLOOR0, GRAND_CODE, GRAND_STOREY, GROUND_SILL, HALL_ACCENTS, HALL_HIGH, MODERN_COLOURS, ROOF_PATTERN_AVERAGE, SHUTTER_COLOURS, STOREY_EXTRA, TOWN_TALL, WINDOW_AVERAGE, WINDOW_CLEAR, WINDOW_MARGIN, WINDOW_SHARE, WINDOW_SIZES, type Rgb } from '../../tools/map/facade-style.ts';
+import { CHURCH_WALL, CHURCH_WINDOW_SHARE, CLOCK, FACADE_PALETTES, FACADE_UNIT, FLOOR0, GRAND_CODE, GRAND_STOREY, GRAND_WINDOW, GROUND_SILL, HALL_ACCENTS, HALL_HIGH, MODERN_COLOURS, ROOF_PATTERN_AVERAGE, SHUTTER_COLOURS, STOREY_EXTRA, TOWN_TALL, WINDOW_AVERAGE, WINDOW_CLEAR, WINDOW_MARGIN, WINDOW_SHARE, WINDOW_SIZES, type Rgb } from '../../tools/map/facade-style.ts';
 import { GROUND_KNOTS, TOP_UNIT } from './facade-ground.ts';
 import { AIRPORT_GLSL } from './facade-airport.ts';
 import { ROOM_GLSL } from './facade-rooms.ts';
@@ -448,7 +448,7 @@ const WALL_FRAGMENT_BODY = `
       doorP = 0.7; dw = L > 3.5 && pick > 1 ? 2.4 : 0.9; dh = dw > 2.0 ? 2.2 : 1.95;
     }
     if (grand) {
-      ww = 1.15 + 0.2 * h1; wh = min(0.56 * storey, 2.7); bay = ww + 1.75 + 0.6 * rnd; sill = 0.2 * storey;
+      ww = ${f(GRAND_WINDOW.width)} + 0.2 * h1; wh = min(${f(GRAND_WINDOW.height)} * storey, ${f(GRAND_WINDOW.most)}); bay = ww + 1.75 + 0.6 * rnd; sill = ${f(GRAND_WINDOW.sill)} * storey;
       doorP = L > 14.0 ? 1.0 : 0.25; dw = 2.2; dh = min(3.3, storey - 0.4);
       frame = mix(vec3(0.16, 0.11, 0.08), vec3(0.62), step(0.75, h2));
     }
