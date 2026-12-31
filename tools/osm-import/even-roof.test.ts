@@ -120,6 +120,21 @@ test('a chimney stands on the ridge of one wing, not between two', () => {
   }
 });
 
+test('where the wings meet in a point, the chimney stands on the ridge of the long wing', () => {
+  // the short, wide wing has its top at 8 x 8.4 m: a ridge of 0.4 m; that of the long, narrow one is lower
+  const ring: P2[] = [[0, 0], [22, 0], [22, 6], [8, 6], [8, 8.4], [0, 8.4]];
+  const roof = pitchedRoof(ring, 10, 'hipped').roofs;
+  const crest = Math.max(...roof.flat().filter((p) => p[0] > 12).map((p) => p[2]));
+  assert.ok(Math.max(...roof.flat().map((p) => p[2])) > crest + 0.5);
+  let some = 0;
+  for (let seed = 1; seed <= 200; seed++) {
+    const { walls, roofs } = roofStructures(ring, roof, true, 6, 10, seed);
+    some += roofs.length;
+    for (const [x, y, z] of walls.flat()) assert.ok(x > 5 && x < 20 && Math.abs(y - 3) < 0.3 && [crest - 0.7, crest + 0.9].some((h) => Math.abs(z - h) < 0.01), `${seed}: ${x}, ${y}, ${z}`);
+  }
+  assert.equal(some, 160);
+});
+
 test('any outline with right angles gets a whole roof', () => {
   let seed = 7;
   const random = (n: number): number => {
