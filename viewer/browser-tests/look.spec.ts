@@ -87,13 +87,17 @@ test.describe('pictures', () => {
     expect(await curtain(-700), '1.7 km before the end').toBe(0);
   });
 
-  test('the number of draw calls and triangles stays below a limit', async ({ game }) => {
-    await settings(game, { quality: 3 });
-    await game.open({ x: 300, y: -40, up: 30, heading: 60 }, { quality: 'high' });
-    await game.until('the world is loaded', (vt) => vt.world.loading === 0 && vt.world.trees > 0);
-    // about twice the numbers of December 2026 (109 calls, 480,000 triangles)
-    const s = await game.vt((vt) => vt.stats());
-    expect(s.calls, 'draw calls').toBeLessThan(220);
-    expect(s.triangles, 'triangles').toBeLessThan(960_000);
-  });
+  // about twice the numbers of December 2026. Trees with real leaves stand in 3D only close by, and beyond as pictures of themselves; painted ones in 3D far around
+  for (const [trees, photoLeaves, calls, triangles] of [
+    ['with real leaves', true, 110, 40_000],
+    ['with painted leaves', false, 220, 960_000],
+  ] as const)
+    test(`the number of draw calls and triangles stays below a limit, trees ${trees}`, async ({ game }) => {
+      await settings(game, { quality: 3, photoLeaves });
+      await game.open({ x: 300, y: -40, up: 30, heading: 60 }, { quality: 'high' });
+      await game.until('the world is loaded', (vt, photo) => vt.world.loading === 0 && vt.world.trees + vt.world.cards > 0 && vt.worldStreamer.cards.likeNear === photo, photoLeaves);
+      // (the trees change in the frames after that)
+      await expect.poll(() => game.vt((vt) => vt.stats().triangles), 'triangles').toBeLessThan(triangles);
+      expect(await game.vt((vt) => vt.stats().calls), 'draw calls').toBeLessThan(calls);
+    });
 });
