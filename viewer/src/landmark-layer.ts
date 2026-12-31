@@ -20,6 +20,7 @@
 import { Box3, Group, Mesh, MeshLambertMaterial, Vector3 } from 'three';
 import { isSlug } from '../../tools/lib/slug.ts';
 import { HEIGHTS, isCollisionShape, KINDS, LV95, MAX_SHAPES, type ClearedPlace, type CollisionShape, type ObjectFile, type ObjectPlace } from '../../tools/object/standard.ts';
+import type { SeenObject } from './arrive-beside.ts';
 import { insideModel } from './building-plans.ts';
 import type { ObjectGround } from './buildings-under.ts';
 import { LastEyes, nearestEye, type Eye } from './eyes.ts';
@@ -92,7 +93,7 @@ export interface Landmark {
   root: Group;
   /** The plain buildings that it stands for, in the frame of the world; none: it stands on free ground. */
   replaces: readonly BuildingBox[];
-  /** When two want the same building, the lower one has it: an object of the player's own (-1), a preview (0), a landmark, an extra object. */
+  /** When two want the same building, the lower one has it: an object of the player's own (-1), a preview (0), a landmark, an extra object, and one that is made up or gone. */
   rank: number;
   /** It is not shown, as the height of the ground under it is not known: `waits` for it, or `lost`: it cannot be read. */
   ground?: 'waits' | 'lost';
@@ -390,6 +391,13 @@ export class LandmarkLayer {
     return item && { x: item.x, z: item.z };
   }
 
+  /** The size of an extra object of the host, to arrive beside it; undefined: no such object, or a landmark. */
+  seenObject(id: string): SeenObject | undefined {
+    const item = this.items.find((i) => i.id === id && i.extra && i.extra.area !== OWN);
+    const entry = item?.extra?.entry;
+    return entry && { ...entry.size, heading: entry.place.heading, ...(entry.place.height === undefined ? {} : { foot: entry.place.height }) };
+  }
+
   /** Whether everything that can be solid at (x, z) is known, or will not come. */
   knownAt(x: number, z: number): boolean {
     return this.known && (this.areas?.knownAt(x, z) ?? true);
@@ -509,7 +517,7 @@ export class LandmarkLayer {
       .filter((i) => i.extra && i.state !== 'failed')
       .map((item) => ({ item, d: nearestEye(eyes, item.x, item.z) * (item.state ? STAY : 1) }))
       .filter(({ d }) => d <= near)
-      .sort((a, b) => a.d - b.d);
+      .sort((a, b) => a.d - b.d || rankOf(a.item) - rankOf(b.item));
     for (const { item } of byDistance) {
       const { cost, most } = item.extra!;
       if (keys.some((k) => sum[k] + (cost ?? most)[k] > BUDGET[k])) continue;
@@ -665,8 +673,7 @@ export class LandmarkLayer {
       root.position.y = last.height ?? 0;
       this.turnTo(root, last);
       this.root.add(root);
-      const state = item.extra?.entry.state;
-      const landmark: Landmark = { id: item.id, root, rank: item.extra?.area === OWN ? -1 : state === 'preview' ? 0 : state ? 2 : 1, replaces: item.extra?.replaces ?? (place.replaces ?? []).map((r) => inWorld(r, this.o.origin)) };
+      const landmark: Landmark = { id: item.id, root, rank: rankOf(item), replaces: item.extra?.replaces ?? (place.replaces ?? []).map((r) => inWorld(r, this.o.origin)) };
       item.state = landmark;
       this.ready = [...this.ready, landmark].sort((a, b) => a.rank - b.rank || (a.id < b.id ? -1 : 1));
       // (the ground is read only now: who waits for it holds back no other model)
@@ -733,6 +740,13 @@ export class LandmarkLayer {
   }
 }
 
+/** See `Landmark.rank`. */
+function rankOf({ extra }: Item): number {
+  if (!extra) return 1;
+  if (extra.area === OWN) return -1;
+  if (extra.entry.state === 'preview') return 0;
+  return (extra.entry.reality?.outside ?? 'real') === 'real' ? 2 : 3;
+}
 const isModel = (state: Item['state']): state is Landmark => !!state && state !== 'failed' && !(state instanceof AbortController);
 const waitsForGround = ({ state }: Item): boolean => isModel(state) && state.ground === 'waits';
 

@@ -48,6 +48,16 @@ test('the zip of an object: its name and its author, but not its place', async (
   assert.deepEqual([f.object.name, f.object.author, 'place' in f.object], [fields.name, fields.author, false]);
 });
 
+test('the zip of a made-up building: what is made up stays with it, also where the player puts it', async () => {
+  const reality = { outside: 'made-up', inside: 'made-up' };
+  const at = [2_600_000, 1_200_000];
+  const f = good(await readOwnFile('x.zip', zip({ ...fields, kind: 'landmark', real: false, reality, collision: 'replaced', place: { map: 'lv95', at, heading: 0, replaces: [{ id: 'B1', at, size: [12, 8] }] } })));
+  assert.deepEqual(f.object.reality, reality);
+  const checked = checkExtraObject(entryOf({ ...f.object, id: 'own-1', place: { map: 'lv95', at: [2_600_000, 1_200_000], heading: 90 }, sha256: 'a'.repeat(64), glb: f.glb.buffer, added: '' }, 'blob:http://localhost/1'));
+  assert.ok(typeof checked === 'object', String(checked));
+  assert.deepEqual(checked.entry.reality, reality);
+});
+
 test('a file that cannot be shown says why, with the limit of its kind', async () => {
   const cases: [string, Uint8Array, OwnProblem[]][] = [
     ['a picture', enc.encode('<svg/>'), [{ why: 'type' }]],

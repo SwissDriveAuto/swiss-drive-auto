@@ -6,6 +6,7 @@ import type { WebGLRenderer } from 'three';
 import { actionOwner, padText, type ActionId } from './bindings.ts';
 import type { Benchmark } from './benchmark-run.ts';
 import type { ConfirmDialog } from './confirm-dialog.ts';
+import type { GameHills } from './game-hills.ts';
 import type { makeGameHouse } from './game-house.ts';
 import type { makeGameMap } from './game-map.ts';
 import type { GameMenu } from './game-menu.ts';
@@ -74,6 +75,7 @@ export interface GameControlsHost {
   splitFly: Pick<SplitFly, 'action'>;
   splitVehicles: Pick<SplitVehicles, 'action' | 'busy'>;
   splitRace: Pick<ReturnType<typeof makeSplitRace>, 'action' | 'result'>;
+  hills: Pick<GameHills, 'press' | 'nextStrength'>;
   /** The key of an action for a note: the sign on a touch screen, else the key. */
   keys(id: ActionId): string;
   askConfirm(question: string, onYes: () => void): void;
@@ -87,7 +89,7 @@ export interface GameControlsHost {
 
 export function makeGameControls(host: GameControlsHost) {
   const { $, container, game, features, signal, storage, startsWithRoads, coarsePointer, renderer, touch, hud, locationHud, menu, settingsPage } = host;
-  const { confirmDialog, boardDialog, players, playersDialog, prefs, applied, walkArea, houseArea, mapArea, objectArea, bench, pause, split, splitMaps, splitFly, splitVehicles, splitRace, keys, askConfirm, trainAction, toggleDriving, toggleRecording, startMeasuring } = host;
+  const { confirmDialog, boardDialog, players, playersDialog, prefs, applied, walkArea, houseArea, mapArea, objectArea, bench, pause, split, splitMaps, splitFly, splitVehicles, splitRace, hills, keys, askConfirm, trainAction, toggleDriving, toggleRecording, startMeasuring } = host;
   const { toggleOption } = applied;
   const { currentLevelIndex, setLevel, walkStairs } = walkArea;
   const { placing, placingHouse } = houseArea;
@@ -178,6 +180,12 @@ export function makeGameControls(host: GameControlsHost) {
         if (!splitMaps.say(seat, note)) hud.setNote(note);
         break;
       }
+      case 'jump-hill':
+        hills.press(seat);
+        break;
+      case 'hill-strength':
+        hills.nextStrength(seat);
+        break;
       case 'drive-run':
         // restarts a race; driving around, the key does nothing
         if (driving?.active && game.races?.racing) game.races.restart();

@@ -218,7 +218,9 @@ export function makeGameTeleport({ options, game, renderer, rig, desktop, hud, w
         teleportHold = undefined;
         const w = game.walker!;
         if (p.mode === 'drive' && game.driving?.active) {
-          game.driving.placeClear(p.x, p.z, p.yaw);
+          // (on the level that was chosen, else on the road or the ground that is there)
+          if (p.y !== undefined) game.driving.placeBack(p.x, p.y, p.z, p.yaw);
+          else game.driving.placeClear(p.x, p.z, p.yaw);
           w.position.copy(game.driving.vehicle.position);
           desktop.yaw = desktop.pitch = 0;
         } else if (p.mode === 'fly') {
@@ -233,7 +235,7 @@ export function makeGameTeleport({ options, game, renderer, rig, desktop, hud, w
           w.fly = false;
           w.teleport(p.x, (v.terrainHeightAt(p.x, p.z) ?? w.position.y) + 0.05, p.z);
           desktop.yaw = p.yaw;
-          desktop.pitch = 0;
+          desktop.pitch = p.pitch ?? 0;
         }
         host.placed();
         rig.position.copy(w.position);

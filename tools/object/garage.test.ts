@@ -169,13 +169,16 @@ test('nothing of the object is solid in its garage, on the ramps and in front of
   assert.deepEqual(high(box(0, 0)), []);
   stands(high(box(10, 19)), /the hall of floors\[0\]/);
   // a round ramp, its way in from the street and its hall, in a frame of its own
-  const round = (x: number, z: number): string[] => {
-    const { at, turn } = CASTELLO.garage;
+  const round = (x: number, z: number, garage = CASTELLO.garage): string[] => {
+    const { at, turn } = garage;
     const a = (turn! * Math.PI) / 180;
-    return said(object({ ...CASTELLO, collision: [box(at![0] + x * Math.cos(a) + z * Math.sin(a), at![1] - x * Math.sin(a) + z * Math.cos(a))] }));
+    return said(object({ ...CASTELLO, garage, collision: [box(at![0] + x * Math.cos(a) + z * Math.sin(a), at![1] - x * Math.sin(a) + z * Math.cos(a))] }));
   };
   stands(round(-6, 9), /stands in ways\[0\]/);
-  stands(round(-8, -9), /5 m in front of ways\[0\]/);
+  // in front of the way in, the lane to the first floor goes below: a part that begins 2.1 m under the street reaches into it, one that begins at the street does not
+  stands(round(-8, -9), /stands in ways\[0\]/);
+  const { ground = 0, floors } = CASTELLO.garage;
+  stands(round(-8, -9, { ...CASTELLO.garage, ground: 0, floors: floors.map((f) => ({ ...f, depth: f.depth + ground })) }), /5 m in front of ways\[0\]/);
   stands(round(-50, 9), /the hall of floors\[0\]/);
   assert.deepEqual(round(20, -20), []);
 });

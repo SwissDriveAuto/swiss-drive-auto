@@ -46,4 +46,8 @@ export const credits: Messages<typeof en> = {
   'credits.works.more': 'Altre opere',
   'credits.works.software': 'Software',
   'credits.work.changes': 'Modifiche: {changes}',
+  'credits.work.madeUp': 'Edificio inventato',
+  'credits.work.former': 'Edificio di un tempo',
+  'credits.work.insideMadeUp': 'L’interno è inventato',
+  'credits.work.insideFormer': 'L’interno è quello di un tempo',
 };

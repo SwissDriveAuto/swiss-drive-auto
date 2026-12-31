@@ -3,6 +3,7 @@
  * one source of the engine's entries is the tables of CREDITS.md (engine-credits.ts reads them); here they are parsed
  * and drawn. Titles, authors, licences and changes are data: they are not translated.
  */
+import type { ObjectReality } from '../../tools/object/standard.ts';
 import { webLink } from './credits.ts';
 import { t } from './locale.ts';
 import { iconButton } from './ui-buttons.ts';
@@ -27,6 +28,8 @@ export interface WorkCredit {
   kind?: WorkKind;
   /** The id of the landmark or the extra object that it is in the map: the game offers a teleport to it. */
   object?: string;
+  /** A building that is made up or gone, outside or inside: a line says so. */
+  reality?: ObjectReality;
 }
 
 /** The way to where a work stands, with the words of its button; without `go` its area is not in the map yet, and the button is grey. Undefined: no button. */
@@ -75,6 +78,14 @@ export function parseCredits(markdown: string): CreditRow[] {
   return rows;
 }
 
+/** What is made up or gone, in the language of the player. */
+export function realityTexts({ outside, inside }: ObjectReality): string[] {
+  return [
+    ...(outside === 'made-up' ? [t('credits.work.madeUp')] : outside === 'former' ? [t('credits.work.former')] : []),
+    ...(inside === outside ? [] : inside === 'made-up' ? [t('credits.work.insideMadeUp')] : inside === 'former' ? [t('credits.work.insideFormer')] : []),
+  ];
+}
+
 /** The list of works: the title with the licence as a small label, the author, the changes, and at the right the way to it. */
 export function creditsList(works: readonly WorkCredit[], goTo?: GoToWork): HTMLElement {
   const list = document.createElement('ul');
@@ -91,6 +102,7 @@ export function creditsList(works: readonly WorkCredit[], goTo?: GoToWork): HTML
     const title = add(item, 'div', 'credits-work', webLink(w.title, w.url), ' ');
     add(title, 'span', 'credits-licence', webLink(w.licence, w.licenceUrl));
     if (w.note) add(item, 'div', 'small', w.note);
+    if (w.reality) for (const text of [...realityTexts(w.reality), ...(w.reality.note ? [w.reality.note] : [])]) add(item, 'div', 'small', text);
     add(item, 'div', 'small', w.author);
     const way = goTo?.(w);
     if (way) {

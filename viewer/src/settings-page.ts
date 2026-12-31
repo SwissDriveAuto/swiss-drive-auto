@@ -28,6 +28,7 @@ import {
   MODES,
   padModesOf,
   padName,
+  padText,
   parsePad,
   refuseKey,
   resetBindings,
@@ -137,6 +138,7 @@ const OPTION_META: Record<keyof Options, { percent?: boolean; unit?: 'km/h' | 'm
   showStats: { note: true },
   helpLevel: { note: true, choices: ['none', 'driving', 'full'] },
   notes: { note: true, choices: ['all', 'noKeyHints', 'none'] },
+  shortNotes: { note: true },
   showCoords: {},
   showAddress: { note: true },
   minimap: { note: true },
@@ -156,6 +158,7 @@ const OPTION_META: Record<keyof Options, { percent?: boolean; unit?: 'km/h' | 'm
   carTopSpeed: { unit: 'km/h', note: () => ({ race: RACE_TOP_SPEED_KMH }) },
   bikeTopSpeed: { unit: 'km/h', note: () => ({ race: RACE_TOP_SPEED_KMH }) },
   vehicle: { note: true, choices: ['car', 'motorbike', 'kart'] },
+  hillStrength: { choices: ['weak', 'medium', 'strong', 'veryStrong', 'extreme'] },
   carModel: { note: true, choices: CAR_LOOKS },
   bikeModel: { note: true, choices: BIKE_LOOKS },
   carPaint: {},
@@ -201,13 +204,13 @@ export function formatOption(key: keyof Options, v: number): string {
   const text = decimal(v, digits);
   return unit ? `${text} ${unit}` : text;
 }
-const VEHICLE_OPTIONS: (keyof Options)[] = ['vehicle', 'carModel', 'carPaint', 'bikeModel', 'bikePaint', 'kartPaint', 'carTopSpeed', 'bikeTopSpeed'];
+const VEHICLE_OPTIONS: (keyof Options)[] = ['vehicle', 'carModel', 'carPaint', 'bikeModel', 'bikePaint', 'kartPaint', 'carTopSpeed', 'bikeTopSpeed', 'hillStrength'];
 /** Where race starts show: at rest while they are off. */
 const RACE_START_OPTIONS: (keyof Options)[] = ['raceStarts', 'raceStartsRange'];
 const RACE_OPTIONS: (keyof Options)[] = ['realisticRaces', 'ghostCar', 'showRaceStarts', ...RACE_START_OPTIONS];
 const SOUND_OPTIONS: (keyof Options)[] = ['sound', 'soundVolume', 'carSound', 'bikeSound', 'kartSound'];
 const GRAPHICS_OPTIONS: (keyof Options)[] = ['quality', 'resolution', 'trees', 'treeDetail', 'grassDetail', 'sky', 'farBuildings', 'shadows', 'antialias', 'parkedCars'];
-const VIEW_OPTIONS: (keyof Options)[] = ['groundLook', 'buildingLook', 'xmasEdition', 'snowing', 'night', 'treeSeason', 'helpLevel', 'notes', 'showStats', 'showCoords', 'showAddress', 'minimap', 'compass', 'trainSpeed'];
+const VIEW_OPTIONS: (keyof Options)[] = ['groundLook', 'buildingLook', 'xmasEdition', 'snowing', 'night', 'treeSeason', 'helpLevel', 'notes', 'shortNotes', 'showStats', 'showCoords', 'showAddress', 'minimap', 'compass', 'trainSpeed'];
 const MOVING_OPTIONS: (keyof Options)[] = ['flySpeed', 'treeCollisions', 'guardrails', 'roadHumps', 'trains'];
 /** On the "Removed objects" page, above the list. */
 const REMOVED_OPTIONS: (keyof Options)[] = ['showRemoved'];
@@ -824,12 +827,19 @@ export class SettingsPage {
     return this.host.defaults ?? DEFAULT_OPTIONS;
   }
 
+  /** The hint of the hill's strength names the key and the button in use now. */
+  private hillNote({ bindings }: Settings): string {
+    const key = bindings['hill-strength'].keys[0];
+    const keys = [key && keyName(key, this.host.layout()), padText(bindings, 'hill-strength')].filter(Boolean).join(' / ');
+    return keys ? t('settings.option.hillStrength.note', { keys }) : t('settings.option.hillStrength.noKey');
+  }
+
   private optionsTable(s: Settings, keys: (keyof Options)[]): HTMLTableElement {
     const table = el('table', { className: 'settings-table options' });
     for (const key of keys) {
       if (this.host.hidden?.has(key)) continue;
       const label = optionLabel(key);
-      const note = optionNote(key);
+      const note = key === 'hillStrength' ? this.hillNote(s) : optionNote(key);
       const choices = this.host.choices?.(key) ?? optionChoices(key);
       const range = OPTION_RANGES[key];
       // the sound's own settings rest while the sound is off, those of the race starts while no start shows

@@ -8,6 +8,7 @@
  * and the plugin is dropped (whatever it registered before the error is removed); a listener, slot callback,
  * `beforeStart` or `dispose` that throws is logged and the game goes on (a failing `beforeStart` counts as done).
  */
+import type { ObjectSize } from '../../tools/object/standard.ts';
 import type { BenchmarkReport } from './benchmark-format.ts';
 import type { BuildingUnder } from './buildings-under.ts';
 import type { ExtraObject, PluginObject } from './extra-objects.ts';
@@ -499,6 +500,11 @@ export interface TeleportTarget {
   heading?: number;
   /** The name of the place, for the notes, the screen of the jump and the event `teleported`. */
   label?: string;
+  /**
+   * The way goes to one object: `e`, `n` and `heading` are those of its `place`. Who walks or flies arrives on the
+   * ground beside it, looking at it, or in the air when there is no room. `height`: that of its `place`, if it has one.
+   */
+  object?: { size: ObjectSize; height?: number };
 }
 
 /** What `setup` gets. */

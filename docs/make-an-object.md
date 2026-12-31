@@ -78,8 +78,9 @@ These are the largest values. Use less when you can: a good bench needs 100 to 7
 | `author` | The name for the credits. It is public. It can be an invented name |
 | `licence` | Your own work: `CC0-1.0` (everybody may do everything) or `CC-BY-4.0` (they must name you). A changed model: its own licence |
 | `sources` | What you used; `[]` for nothing. See below |
-| `real` | `true` when it looks like one that really stands somewhere, `false` when you invented it |
-| `place` | Optional, only for a real object that exists once: `{ "map": "lv95", "at": [east, north], "heading": 90 }`. Swiss coordinates (LV95) in metres, and the direction of the front in degrees from north, clockwise. For a place in another country see [below](#a-place-anywhere-in-the-world). A landmark that stands for buildings of the map also has `replaces`, and `height` when it is known: see [below](#a-landmark-in-the-place-of-plain-buildings). One [on free ground](#a-landmark-on-free-ground) can have `height`. Both can have [`clears`](#what-is-gone) |
+| `real` | `true` when it looks like one that really stands somewhere, `false` when you invented it or when it is gone |
+| `reality` | Optional, only for a building at a place: which side of it is real, made up or gone. See [below](#a-made-up-or-a-former-building) |
+| `place` | Optional, only for a real object that exists once, or with `reality`: `{ "map": "lv95", "at": [east, north], "heading": 90 }`. Swiss coordinates (LV95) in metres, and the direction of the front in degrees from north, clockwise. For a place in another country see [below](#a-place-anywhere-in-the-world). A landmark that stands for buildings of the map also has `replaces`, and `height` when it is known: see [below](#a-landmark-in-the-place-of-plain-buildings). One [on free ground](#a-landmark-on-free-ground) can have `height`. Both can have [`clears`](#what-is-gone) |
 | `collision` | What stops a car: `"none"`, `"box"` (a box of the whole size), or a list of at most 24 shapes on the ground, with x and z of the model. `"replaced"` only for a landmark with `replaces`; a landmark with a `place` and without `replaces` cannot use `"box"` |
 | `garage` | Optional: an [underground garage](#an-underground-garage) that players drive into. Only for a real `landmark` or `structure` with a `place` in Swiss coordinates and a `height` |
 
@@ -154,6 +155,79 @@ A monument that the map does not have as a building replaces nothing. Leave `rep
 - Write `heading`, `height` (when there is one) and `collision` with the same values in the line of `index.json` too: `{ "id", "at", "heading", "collision" }`. The game takes what is solid from this list only, so it is the same for everybody in a race, whether the model is there, still loads or is missing. `npm test` compares the two files.
 - As long as the model is not there, and when it cannot be loaded, the game draws the shapes in plain grey. So nothing solid is ever invisible.
 - The game does not clear the place: trees, parked cars and roads of the map stay (buildings and pitches can go, see [below](#what-is-gone)). Do not put a landmark on a road; routes do not go around it.
+
+## A made-up or a former building
+
+A building that you invented can stand in the place of one of the map, and a building that is gone can stand where it once stood. Everybody must see which it is, so the object says it in `reality`:
+
+| Field | Write |
+|---|---|
+| `outside` | `"real"`: it looks like the building that stands there. `"made-up"`: you invented it. `"former"`: it stood there and is gone |
+| `inside` | The same three words for the rooms. Leave it out when your model has no inside. The inside of a made-up building is made up; that of a former one is `"former"` or `"made-up"` |
+| `note` | One line of at most 300 characters. Necessary when a side is `"former"`: when it stood there, and what is a guess |
+
+Without `reality`, nothing changes: `real` says it all. With it, these rules count:
+
+- The kind is `landmark`, and there is a `place`.
+- `real` is about the outside: `false` for `"made-up"` and `"former"`, `true` for `"real"`.
+- **A made-up building** stands in the place of a building of the map: name it in `replaces`, as [above](#a-landmark-in-the-place-of-plain-buildings). It needs no source. Do not say that you measured it. When the outline and the height come from the map, name that map with `"use": "measure"` and its licence, `LicenseRef-swisstopo` or `ODbL-1.0`: the credits then say "Outline and height from". It cannot have `clears`, which would take other buildings away. Give it an invented name.
+- **A former building** needs a `note` and at least one source. It stands in the place of what is there today (`replaces`), or on free ground where it once stood.
+- **Only the inside is made up:** `"real": true` and `"reality": { "outside": "real", "inside": "made-up" }`.
+
+A program from before this field leaves out an object that is made up or gone outside, because it refuses `"real": false` with a place. One with a real outside it shows as before; it knows nothing of the inside and says nothing about it.
+
+A made-up building (all of it is invented, also the place):
+
+```json
+{
+  "format": "yourmap-object",
+  "version": 1,
+  "id": "green-shutter-tower",
+  "kind": "landmark",
+  "name": "Green Shutter Tower",
+  "size": { "width": 12, "length": 8, "height": 11 },
+  "author": "Your Map, Your Rules",
+  "licence": "CC-BY-4.0",
+  "sources": [
+    { "use": "measure", "title": "swissBUILDINGS3D 3.0, 2024 (outline and height)", "licence": "LicenseRef-swisstopo" }
+  ],
+  "real": false,
+  "reality": { "outside": "made-up", "inside": "made-up" },
+  "place": {
+    "map": "lv95",
+    "at": [2600000, 1200000],
+    "heading": 180,
+    "replaces": [{ "id": "ID_EXAMPLE-1", "at": [2600000, 1200000], "size": [12, 8] }]
+  },
+  "collision": "replaced"
+}
+```
+
+A former building on free ground:
+
+```json
+{
+  "format": "yourmap-object",
+  "version": 1,
+  "id": "old-market-hall",
+  "kind": "landmark",
+  "name": "Old Market Hall",
+  "size": { "width": 20, "length": 12, "height": 9 },
+  "author": "Your Map, Your Rules",
+  "licence": "CC-BY-4.0",
+  "sources": [{ "use": "measure", "title": "Postcard of the market square, about 1910" }],
+  "real": false,
+  "reality": {
+    "outside": "former",
+    "inside": "made-up",
+    "note": "It stood here from 1890 to 1962. The colours and the back are a guess."
+  },
+  "place": { "map": "lv95", "at": [2600100, 1200000], "heading": 90 },
+  "collision": [{ "shape": "box", "at": [0, 0], "width": 19.8, "length": 11.8, "height": 9 }]
+}
+```
+
+**What the check cannot see,** so a person must look: whether a made-up building is clearly different from the real one; whether the building in `replaces` is really in the map; whether a building stood on the free ground, and is gone; whether the note and the sources are true (also that a made-up building does not say it was measured), and the note says when it stood there and what is a guess; whether something marked as real is real.
 
 ## What is gone
 
@@ -265,5 +339,6 @@ A material of a landmark with an emissive colour (`shines` in `building.mjs`, wi
 ## For programmers
 
 - The rules are in [`tools/object/standard.ts`](../tools/object/standard.ts), the check in [`tools/object/check.ts`](../tools/object/check.ts). `checkZip(bytes)` and `checkFiles(files)` run in a browser and on a server: package export `./tools/object-check` ([viewer/ENGINE.md](../viewer/ENGINE.md), "Objects made by others").
+- `realityToShow(object)` of the same export gives what a game or a page has to say next to the name: `{ outside, inside?, note? }`, or `undefined` for nothing. Kinds that can have `reality` are in `REALITY_KINDS`.
 - The kinds that the map has too (`bench`, `fountain`, `street-lamp`, `traffic-light`, `bus-stop`) have the same ids as in the layer `objects` of a map. `id` becomes the id of the type in the object catalogue. `place` has the fields of a placed object. `placeAt(latitude, longitude)` of the same export writes a point as the standard wants it (`map` and `at`), `mapFor(latitude, longitude)` says only the system; both give `undefined` for numbers that are no degrees. The limits are `LV95` and `WGS84`.
 - The game loads [vehicles](make-a-vehicle.md), landmarks ([viewer/ENGINE.md](../viewer/ENGINE.md#landmarks)) and the objects that a host gives ([Extra objects](../viewer/ENGINE.md#extra-objects)). The object catalogue loads the other objects later ([#24](https://github.com/SwissDriveAuto/swiss-drive-auto/issues/24)). The vehicles of the game look to −z: whoever loads a model of this standard turns it by 180°.

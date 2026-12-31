@@ -46,4 +46,8 @@ export const credits: Messages<typeof en> = {
   'credits.works.more': 'Diğer eserler',
   'credits.works.software': 'Yazılım',
   'credits.work.changes': 'Değişiklikler: {changes}',
+  'credits.work.madeUp': 'Hayali bina',
+  'credits.work.former': 'Artık var olmayan bina',
+  'credits.work.insideMadeUp': 'İç mekân hayali',
+  'credits.work.insideFormer': 'İç mekân eskiden olduğu gibi',
 };

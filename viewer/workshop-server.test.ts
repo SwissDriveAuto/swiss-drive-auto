@@ -159,6 +159,21 @@ test('objects that the game cannot show are counted with the reason', async () =
   assert.equal((await page.inArea(SQUARE, never)).length, 500);
 });
 
+test('a made-up building keeps its mark on the way to the engine and to the credits', async () => {
+  const place = { ...PLACE, replaces: [{ id: 'B1', at: PLACE.at, size: [12, 8] }] };
+  const reality = { outside: 'made-up', inside: 'made-up' };
+  const sources = [{ use: 'measure', title: 'Outlines of the map', licence: 'LicenseRef-swisstopo' }];
+  const { page, done } = await setup({ 'a-fountain': standing(), tower: { fields: { kind: 'landmark', real: false, collision: 'replaced', sources, reality }, place } });
+  await page.choose(list(ALL));
+  await done();
+  const [fountain, tower] = await page.inArea(SQUARE, never);
+  assert.deepEqual([fountain!.reality, 'reality' in fountain!, tower!.reality], [undefined, false, reality]);
+  const checked = checkExtraObject(tower);
+  assert.ok(typeof checked === 'object', String(checked));
+  assert.deepEqual(checked.entry.reality, reality);
+  assert.deepEqual((await page.credits()).map((c) => c.reality), [undefined, reality]);
+});
+
 test('a list that is broken, too large or has an address is refused, and the old one stays', async () => {
   const { page, done, ask, userDir } = await setup();
   await page.choose(list({ ...ALL, objects: ['a-fountain'] }));

@@ -1,6 +1,7 @@
 /** The console and test handle of the game (`GameHandle.debug`, `window.vt` in the local app); its members are not a stable API. */
 import { Vector3, type PerspectiveCamera, type Scene, type WebGLRenderer } from 'three';
 import type { makeGameBenchmark } from './game-benchmark.ts';
+import type { GameHills } from './game-hills.ts';
 import type { makeGameHouse } from './game-house.ts';
 import type { makeGameObjects } from './game-objects.ts';
 import type { GameHandle } from './game-options.ts';
@@ -45,6 +46,7 @@ export interface GameDebugHost {
   houseArea: ReturnType<typeof makeGameHouse>;
   objectArea: ReturnType<typeof makeGameObjects>;
   raceArea: ReturnType<typeof makeGameRaces>;
+  hills: Pick<GameHills, 'list'>;
   walkArea: ReturnType<typeof makeGameWalk>;
   benchArea: ReturnType<typeof makeGameBenchmark>;
   pause: GamePause;
@@ -61,7 +63,7 @@ export interface GameDebugHost {
 }
 
 export function gameDebug(host: GameDebugHost): Record<string, unknown> {
-  const { game, ready, dispose, plugins, renderer, scene, camera, world, graphics, desktop, gamepad, touch, settingsPage, prefs, players, jumps, houseArea, objectArea, raceArea, walkArea, benchArea, pause, openPicture, split, splitMaps, splitRace, toggleDriving, measure, onAction, stats } = host;
+  const { game, ready, dispose, plugins, renderer, scene, camera, world, graphics, desktop, gamepad, touch, settingsPage, prefs, players, jumps, houseArea, objectArea, raceArea, hills, walkArea, benchArea, pause, openPicture, split, splitMaps, splitRace, toggleDriving, measure, onAction, stats } = host;
   const { setLevel, walk, walkStairs } = walkArea;
   const { bench, startBenchmark, toggleRecording } = benchArea;
   return {
@@ -198,6 +200,10 @@ export function gameDebug(host: GameDebugHost): Record<string, unknown> {
     /** What the teleport asks of the world: roads, blocked spots, the highest thing at a point (tests). */
     get teleportQueries() {
       return jumps.queries;
+    },
+    /** The little hills to jump from (tests). */
+    get hills() {
+      return hills.list;
     },
     /** Races, the 3D designer and the map's race panel (tests). */
     get players() {

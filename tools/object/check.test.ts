@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import { zipSync, type Zippable } from 'fflate';
 import { testFolder } from '../lib/test-folder.ts';
 import { isCalming, OBJECT_KINDS } from '../map/world/objects-format.ts';
-import { checkFiles, checkZip, KINDS, LICENCES, mapFor, metresBetween, OBJECT_JSON, PACKAGE_LIMITS, placeAt, type ObjectReport, type Rule } from './check.ts';
+import { checkFiles, checkZip, KINDS, LICENCES, mapFor, metresBetween, OBJECT_JSON, PACKAGE_LIMITS, placeAt, realityToShow, type ObjectReport, type Rule } from './check.ts';
 import { checkPath } from './files.ts';
 import { imageHeader } from './image-size.ts';
 import { run } from './main.ts';
@@ -337,6 +337,77 @@ test('object.json: a landmark in the place of buildings', () => {
     const r = checkFiles(folder(o));
     assert.ok(r.problems.some((p) => p.rule === rule && problem.test(p.problem)), `${name}: ${JSON.stringify(r.problems)}`);
     assert.equal(r.object, undefined, name);
+  }
+});
+
+/** The two examples of the guide, with the size of the model that the tests have. */
+const [MADE_UP, FORMER] = [...readFileSync(path.resolve(import.meta.dirname, '../../docs/make-an-object.md'), 'utf8').matchAll(/```json\n(\{\n {2}"format"[^`]*"reality"[^`]*)```/g)].map(([, json]) => ({ ...(JSON.parse(json!) as Json), size: fields.size })) as Json[] as [Json, Json];
+MADE_UP.collision = 'replaced';
+FORMER.collision = 'none';
+
+test('object.json: a made-up and a former building, the examples of the guide', () => {
+  for (const [o, shown] of [
+    [MADE_UP, { outside: 'made-up', inside: 'made-up' }],
+    [FORMER, { outside: 'former', inside: 'made-up', note: FORMER.reality.note }],
+  ] as const) {
+    const report = checkFiles(folder(o));
+    passes(report);
+    assert.deepEqual([report.notes, realityToShow(report.object!)], [[], shown]);
+    // a program that does not know the field: it refuses the object, so it never shows it as real
+    breaks(checkFiles(folder({ ...o, reality: undefined })), 'place', /invented/);
+  }
+  // nothing measured, no source, no inside; and one that is gone in the place of what stands there today
+  passes(checkFiles(folder({ ...MADE_UP, sources: [], reality: { outside: 'made-up' } })));
+  passes(checkFiles(folder({ ...FORMER, place: MADE_UP.place, collision: 'replaced', reality: { ...FORMER.reality, inside: 'former' } })));
+  // any source is possible, also a measured one
+  passes(checkFiles(folder({ ...MADE_UP, sources: [{ use: 'measure', title: 'My tape' }] })));
+  // today's building is gone from the picture, and the one from before has other walls
+  passes(checkFiles(folder({ ...FORMER, place: { ...PLACE, clears: { buildings: MADE_UP.place.replaces } } })));
+  // only the inside: the outside stays real
+  const inside = { ...LANDMARK, reality: { outside: 'real', inside: 'made-up' } };
+  assert.deepEqual(realityToShow(checkFiles(folder(inside)).object!), inside.reality);
+  passes(checkFiles(folder({ ...inside, sources: [{ use: 'measure', title: 'My photos' }] })));
+  for (const o of [LANDMARK, fields, { ...LANDMARK, reality: { outside: 'real', inside: 'real' } }]) {
+    const { object } = checkFiles(folder(o));
+    assert.ok(object);
+    assert.equal(realityToShow(object), undefined);
+  }
+  // a field of a later version, or a typing mistake
+  assert.equal(checkFiles(folder({ ...MADE_UP, reality: { ...MADE_UP.reality, more: 1 } })).notes.length, 1);
+});
+
+test('object.json: what does not fit together in "reality" is said in one clear sentence', () => {
+  const made = (reality: unknown, more: Json = {}): Json => ({ ...MADE_UP, reality, ...more });
+  const gone = (reality: Json, more: Json = {}): Json => ({ ...FORMER, reality: { ...FORMER.reality, ...reality }, ...more });
+  for (const [name, o, where, problem] of [
+    ['no fields', made('made-up'), 'reality', /not a list of fields/],
+    ['an unknown word', made({ outside: 'invented' }), 'reality.outside', /"invented" is not a word/],
+    ['a word of every object', made({ outside: 'constructor' }), 'reality.outside', /not a word/],
+    ['an unknown word inside', made({ outside: 'made-up', inside: 7 }), 'reality.inside', /"?7"? is not a word/],
+    ['made up and real', { ...MADE_UP, real: true }, 'real', /a made-up building is not real/],
+    ['gone and real', { ...FORMER, real: true }, 'real', /a former building is not real/],
+    ['real outside and not real', { ...LANDMARK, real: false, reality: { outside: 'real', inside: 'made-up' } }, 'real', /real outside is real/],
+    ['real outside, and nothing more', { ...LANDMARK, reality: { outside: 'real' } }, 'reality.inside', /does not say/],
+    ['a real inside in made-up walls', made({ outside: 'made-up', inside: 'real' }), 'reality.inside', /made-up building cannot be real/],
+    ['a real inside in walls that are gone', gone({ inside: 'real' }), 'reality.inside', /former building cannot be real/],
+    ['gone without a note', gone({ note: undefined }), 'reality.note', /needs a note/],
+    ['the inside gone without a note', { ...LANDMARK, sources: [{ use: 'measure', title: 'A book' }], reality: { outside: 'real', inside: 'former' } }, 'reality.note', /needs a note/],
+    ['an empty note', gone({ note: ' ' }), 'reality.note', /not a note/],
+    ['a note of two lines', gone({ note: 'a\nb' }), 'reality.note', /not a note/],
+    ['a long note', gone({ note: 'x'.repeat(301) }), 'reality.note', /not a note/],
+    ['gone without a source', { ...FORMER, sources: [] }, 'sources', /needs a source/],
+    ['null', made(null), 'reality', /not a list of fields/],
+    ['a note that nobody can see', gone({ note: '\u200b\u2060 \u3164\u202e' }), 'reality.note', /not a note/],
+    ['made up, and another building is gone', { ...MADE_UP, place: { ...MADE_UP.place, clears: { buildings: MADE_UP.place.replaces } } }, 'place.clears', /takes no other thing/],
+    ['made up without a place', { ...MADE_UP, place: undefined, collision: 'none' }, 'place', /needs its place/],
+    ['made up on free ground', { ...MADE_UP, place: PLACE, collision: 'none' }, 'place.replaces', /in the place of a building/],
+    ['a bench', { ...MADE_UP, kind: 'bench', place: PLACE, collision: 'none' }, 'reality', /only a building/],
+    ['a vehicle', { ...fields, kind: 'vehicle', vehicle: 'car', collision: 'none', reality: { outside: 'made-up' } }, 'reality', /only a building/],
+  ] as const) {
+    const { problems, object } = checkFiles(folder(o));
+    const found = problems.filter((p) => p.rule !== 'part' && p.rule !== 'vehicle-size' && p.rule !== 'paint' && p.rule !== 'wheel');
+    assert.equal(object, undefined, name);
+    assert.ok(found.length === 1 && found[0]!.rule === 'reality' && found[0]!.where === `object.json: ${where}` && problem.test(found[0]!.problem) && found[0]!.fix, `${name}: ${JSON.stringify(problems)}`);
   }
 });
 

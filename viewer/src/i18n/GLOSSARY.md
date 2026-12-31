@@ -10,6 +10,7 @@ The game's terms in every language. Use these words in every namespace so the sa
 | start (of a race) | partenza | départ | Start | salida | partida | start | partenza | старт | nisje | start | startas | başlangıç |
 | finish | arrivo | arrivée | Ziel | meta | meta | sosire | finala | финиш | mbërritje | cilj | finišas | bitiş |
 | ramp | rampa | tremplin | Rampe | rampa | rampa | rampă | rampa | трамплин | rampë | rampa | tramplinas | rampa |
+| hill (to jump from) | collinetta | butte | Sprunghügel | montículo | montículo | movilă | muttet | горка | kodrinë | brežuljak | kalvelė | tümsek |
 | lap | giro | tour | Runde | vuelta | volta | tur | rundella | круг | xhiro | krug | ratas | tur |
 | circuit (laps) | circuito | circuit | Rundkurs | circuito | circuito | circuit | circuit | кольцевая трасса | qark | kružna staza | žiedinė trasa | pist (turlu) |
 | point to point | da punto a punto | point à point | von A nach B | de punto a punto | de ponto a ponto | de la punct la punct | da punct a punct | из точки в точку | nga pika në pikë | od tačke do tačke | iš taško į tašką | noktadan noktaya |
@@ -60,6 +61,8 @@ The game's terms in every language. Use these words in every namespace so the sa
 | object (placed on the map) | oggetto | objet | Objekt | objeto | objeto | obiect | object | объект | objekt | objekat | objektas | nesne |
 | workshop (objects by others) | officina | atelier | Werkstatt | taller | oficina | atelier | uffizina | мастерская | punishte | radionica | dirbtuvės | atölye |
 | landmark (a famous building) | monumento | monument | Wahrzeichen | monumento | monumento | monument | monument | достопримечательность | monument | znamenitost | įžymybė | simge yapı |
+| made-up building | edificio inventato | bâtiment inventé | Erfundenes Gebäude | edificio inventado | edifício inventado | clădire inventată | edifizi inventà | вымышленное здание | ndërtesë e trilluar | izmišljena zgrada | išgalvotas pastatas | hayali bina |
+| former building (it is gone) | edificio di un tempo | ancien bâtiment, disparu | Ehemaliges Gebäude | edificio desaparecido | edifício desaparecido | clădire dispărută | edifizi d’antruras | здание, которого больше нет | ndërtesë që nuk ekziston më | nekadašnja zgrada | buvęs pastatas | artık var olmayan bina |
 | football pitch | campo da calcio | terrain de football | Fussballfeld | campo de fútbol | campo de futebol | teren de fotbal | plazza da ballape | футбольное поле | fushë futbolli | fudbalski teren | futbolo aikštė | futbol sahası |
 | multi-sport court | campo polisportivo | terrain multisport | Mehrzweckplatz | pista polideportiva | campo polidesportivo | teren multisport | plazza da plirs sports | универсальная спортплощадка | fushë për disa sporte | višenamenski sportski teren | universali sporto aikštelė | çok amaçlı spor sahası |
 | basketball court | campo da basket | terrain de basket | Basketballfeld | cancha de baloncesto | campo de basquetebol | teren de baschet | plazza da basketball | баскетбольная площадка | fushë basketbolli | košarkaški teren | krepšinio aikštelė | basketbol sahası |

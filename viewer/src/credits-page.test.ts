@@ -129,6 +129,23 @@ test('several maps are one list; the works stand in groups; the host’s section
   assert.deepEqual(headings(page({}), 'h3'), []);
 });
 
+test('a made-up and a former building are named as that, in every language; the note is text', async () => {
+  const note = '<img src=x onerror=alert(1)> until 1962';
+  const work = { title: 'A tower', author: 'Ada', licence: 'CC0', kind: 'object' } as const;
+  const seen = async (reality: NonNullable<CreditsPageOptions['works']>[number]['reality']) => texts(of(page({ works: [{ ...work, ...(reality ? { reality } : {}) }] }), 'small'));
+  assert.deepEqual(await seen(undefined), ['Ada']);
+  assert.deepEqual(await seen({ outside: 'made-up', inside: 'made-up' }), ['Made-up building', 'Ada']);
+  assert.deepEqual(await seen({ outside: 'former', inside: 'made-up', note }), ['Former building', 'The inside is made up', note, 'Ada']);
+  assert.deepEqual(await seen({ outside: 'real', inside: 'former', note }), ['The inside is as it once was', note, 'Ada']);
+  const words = new Set<string>();
+  for (const locale of LOCALES) {
+    await useLocale(locale);
+    words.add((await seen({ outside: 'made-up' }))[0]!);
+  }
+  await useLocale('en');
+  assert.ok(words.size > 8);
+});
+
 test('the short line names the sources that the map has, and both before a map is open', () => {
   const line = (sources?: MapCredits) => creditLine({ ...(sources ? { sources } : {}), credits: () => undefined }).textContent;
   assert.equal(line(), '© swisstopo · © OpenStreetMap contributors · Credits');

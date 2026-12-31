@@ -160,7 +160,143 @@ describe('a point on a building or a landmark', () => {
   });
 });
 
+/**
+ * Two levels of a road along z = 0 over the building with the tower (160) and past it: the lower one at `low`, the upper
+ * one at `high`, both 8 m wide. The nearest road of all is still the one along x = 0.
+ */
+const withDecks = (low: number, high = low): PlaceQueries => ({
+  ...withTower,
+  deck: (x, z, above, yaw) => {
+    const y = highest(...[low, high].filter((h) => h > above));
+    return Math.abs(z) <= 4 && y !== undefined ? { x, z: 0, y, yaw: Math.sin(yaw) >= 0 ? Math.PI / 2 : -Math.PI / 2 } : undefined;
+  },
+});
+describe('a road over or through a building', () => {
+  const on = { x: 35, z: 3 };
+  const me = { y: 100, yaw: 1 };
+  it('driving: on the bridge over it, on the higher one of two levels', () => {
+    assert.deepEqual(placeFor('drive', on, me, withDecks(165)), { mode: 'drive', x: 35, z: 0, y: 165, yaw: Math.PI / 2, how: 'road' });
+    assert.equal(placeFor('drive', on, me, withDecks(165, 172)).y, 172);
+    assert.equal(placeFor('drive', on, me, withDecks(105, 165)).y, 165, 'the lower one goes through the building');
+  });
+
+  it('driving: above the building when the road goes through it, or beside it', () => {
+    for (const q of [withDecks(105), withDecks(160)]) assert.deepEqual(placeFor('drive', on, me, q), placeFor('drive', on, me, withTower));
+    const beside = placeFor('drive', { x: 35, z: 8 }, me, withDecks(165));
+    assert.deepEqual([beside.mode, beside.how, beside.y], ['fly', 'over', 190]);
+  });
+
+  it('flying, walking, a landmark chosen by its name and a name from the search: as without the bridge', () => {
+    for (const mode of ['fly', 'walk'] as const) for (const y of [100, 400]) assert.deepEqual(placeFor(mode, on, { y, yaw: 1 }, withDecks(165)), placeFor(mode, on, { y, yaw: 1 }, withTower), mode);
+    for (const mode of ['drive', 'fly', 'walk'] as const) for (const aim of ['object', 'ground'] as const) assert.deepEqual(placeFor(mode, on, me, withDecks(165), aim), placeFor(mode, on, me, withTower, aim), `${mode} ${aim}`);
+  });
+});
+
 describe('teleporter', () => {
+  for (const first of ['road', 'building'] as const)
+    it(`driving to a bridge over a building whose ${first} is loaded first: waits for both, then on the bridge`, async () => {
+      const there = { road: false, building: false };
+      const { h, log } = host('drive', { loaded: () => there.road && there.building });
+      const q = withDecks(165);
+      h.queries.object = (x, z) => (there.building ? q.object!(x, z) : undefined);
+      h.queries.deck = (...a) => (there.road ? q.deck!(...a) : undefined);
+      h.queries.road = (...a) => (there.road ? world.road(...a) : undefined);
+      const asked: boolean[] = [];
+      const ready = h.ready;
+      h.ready = (x, z, roads) => (asked.push(roads), ready(x, z, roads));
+      const t = new Teleporter(h);
+      const done = t.go(35, 3);
+      assert.equal(t.update(0), true);
+      there[first] = true;
+      assert.equal(t.update(100), true, 'held with only one of them');
+      assert.equal(log.placed.length, 0);
+      there.road = there.building = true;
+      assert.equal(t.update(200), false);
+      assert.equal(await done, true);
+      assert.deepEqual([log.placed.length, log.placed[0]!.mode, log.placed[0]!.y], [1, 'drive', 165]);
+      assert.ok(asked.length && asked.every(Boolean), 'it waits for the roads too');
+      assert.equal(t.watching, false, 'no altitude to correct');
+    });
+
+  it('to one object: who flies or walks waits, then stands beside it and looks at it; a vehicle goes to its road', async () => {
+    const object = { width: 2, length: 1, height: 1, heading: 180 };
+    for (const mode of ['fly', 'walk', 'drive'] as const) {
+      let loaded = false;
+      const { h, log } = host(mode, { loaded: () => loaded, y: 400 });
+      h.beside = { ground: () => 100, known: () => true, stand: () => true, top: () => 100, sees: () => true };
+      const t = new Teleporter(h);
+      const done = t.go(-300, 25, { object });
+      assert.equal(t.update(0), true, mode);
+      loaded = true;
+      t.update(100);
+      assert.equal(await done, true);
+      const p = log.placed[0]!;
+      assert.equal(p.mode, mode === 'drive' ? 'drive' : 'walk');
+      assert.equal(t.watching, false);
+      assert.equal(log.placed.length, 1);
+      if (mode === 'drive') continue;
+      assert.ok(Math.abs(p.x + 300) < 1e-9 && p.z > 27 && p.z < 31, 'in front of it, to the south');
+      assert.ok(Math.abs(p.yaw) < 1e-9, 'looking north at it');
+    }
+  });
+
+  const near = { ground: () => 100, known: () => true, stand: () => true, top: () => 100, sees: () => true };
+  const post = { width: 2, length: 1, height: 1, heading: 180 };
+
+  it('to one object: nobody lands where the ground, the roads or the water are not loaded; in time or from the air', async () => {
+    for (const late of ['ready', 'known'] as const)
+      for (const comes of [true, false]) {
+        let there = false;
+        const { h, log } = host('walk');
+        // only farther away one can stand, and that is another tile
+        const far = (x: number, z: number) => Math.hypot(x + 300, z - 25) > 5;
+        h.bound = () => 180;
+        h.beside = { ...near, stand: far, ...(late === 'known' ? { known: (x: number, z: number) => there || !far(x, z) } : {}) };
+        if (late === 'ready') h.ready = (x, z) => there || !far(x, z);
+        const t = new Teleporter(h);
+        const done = t.go(-300, 25, { object: post });
+        assert.equal(t.update(0), true, 'held');
+        assert.equal(t.update(5000), true, 'still held');
+        assert.equal(log.placed.length, 0);
+        there = comes;
+        t.update(comes ? 6000 : TELEPORT.holdMs + 1);
+        assert.equal(await done, true);
+        const p = log.placed[0]!;
+        assert.equal(p.mode, comes ? 'walk' : 'fly', `${late} ${comes}`);
+        if (comes) assert.ok(far(p.x, p.z));
+        else assert.ok(p.pitch! < 0 && (!far(p.x, p.z) || p.y! >= 180), 'in the air, clear of what may stand there');
+      }
+  });
+
+  it('to one object at the edge of the map: looks at the object, and lands inside', async () => {
+    const { h, log } = host('walk');
+    h.beside = near;
+    const t = new Teleporter(h);
+    const done = t.go(-4999.5, 0, { object: post });
+    t.update(0);
+    assert.equal(await done, true);
+    const p = log.placed[0]!;
+    assert.ok(p.x >= -4995);
+    const d = Math.hypot(p.x + 4999.5, p.z);
+    assert.ok(Math.hypot(p.x - Math.sin(p.yaw) * d + 4999.5, p.z - Math.cos(p.yaw) * d) < 1e-6);
+  });
+
+  it('with a vehicle an object changes nothing, also beside a gap of the map', async () => {
+    const placed = [];
+    for (const object of [undefined, { ...post, height: 60 }]) {
+      const { h, log } = host('drive');
+      h.beside = near;
+      h.covers = (_x, z) => z < 30;
+      const t = new Teleporter(h);
+      const done = t.go(-20, 25, { yaw: 1, ...(object ? { object } : {}) });
+      t.update(0);
+      assert.equal(await done, true);
+      placed.push(log.placed);
+    }
+    assert.deepEqual(placed[1], placed[0]);
+    assert.equal(placed[0]![0]!.how, 'road');
+  });
+
   it('leaves a race before the player is moved, and only when it goes', async () => {
     const at: number[] = [];
     const { h, log, me } = host('fly', { left: () => at.push(me.x) });

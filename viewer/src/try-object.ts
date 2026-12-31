@@ -13,6 +13,7 @@ import type { OwnModel, OwnProblem } from './own-object-file.ts';
 import type { GamePlugin, PluginContext } from './plugins.ts';
 import { sha256Hex } from './sha256.ts';
 import { iconButton } from './ui-buttons.ts';
+import { realityTexts } from './works-credits.ts';
 
 /** The most objects at a time: each has a model in the memory of the page. */
 export const MAX_OWN = 20;
@@ -45,8 +46,8 @@ export function browserOwnObjects(): OwnObjectStore {
 }
 
 /** As an entry of the engine. A GLB alone does not say who made it: nobody but the player sees it. */
-export function entryOf({ id, kind, name, size, author, licence, sources, place, sha256 }: OwnObject, model: string): ExtraObject {
-  return { id, kind, name, size, author: author ?? '?', licence: licence ?? 'CC0-1.0', sources, collision: 'none', place, model, sha256, state: 'preview' };
+export function entryOf({ id, kind, name, size, author, licence, sources, place, sha256, reality }: OwnObject, model: string): ExtraObject {
+  return { id, kind, name, size, author: author ?? '?', licence: licence ?? 'CC0-1.0', sources, collision: 'none', place, model, sha256, state: 'preview', ...(reality ? { reality } : {}) };
 }
 
 export const problemText = (p: OwnProblem): string => t(`edit.own.problem.${p.why}`, { ...p });
@@ -123,11 +124,11 @@ export function tryObjectPlugin(store: OwnObjectStore = browserOwnObjects()): Ga
         if (id) askedTimer = setTimeout(() => ask(undefined), 4000);
         render();
       };
-      const row = ({ id, name, author, size }: OwnObject): HTMLElement => {
+      const row = ({ id, name, author, size, reality }: OwnObject): HTMLElement => {
         const li = document.createElement('li');
         const facts = `${metres(size.width)} × ${metres(size.length)} × ${metres(size.height)} m`;
         const text = document.createElement('span');
-        text.append(Object.assign(document.createElement('strong'), { textContent: name }), Object.assign(document.createElement('small'), { textContent: author ? `${author}, ${facts}` : facts }));
+        text.append(Object.assign(document.createElement('strong'), { textContent: name }), Object.assign(document.createElement('small'), { textContent: [author, facts, ...(reality ? realityTexts(reality) : [])].filter(Boolean).join(', ') }));
         const edit = iconButton('edit', t('edit.own.move', { name }), () => void move(id));
         const del = asked === id ? Object.assign(document.createElement('button'), { type: 'button', textContent: t('world.savedMaps.confirmRemove') }) : iconButton('delete', t('edit.own.remove', { name }), () => ask(id));
         if (asked === id)
