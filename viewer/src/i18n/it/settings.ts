@@ -277,4 +277,6 @@ export const settings: Messages<typeof en> = {
   'settings.option.softShade.note': 'il terreno è più scuro ai piedi degli edifici, così vi poggiano sopra; solo media e alta',
   'settings.option.sky.label': 'Nuvole e foschia',
   'settings.option.sky.note': 'solo media e alta; spento: un cielo sereno, senza ombre delle nuvole e senza foschia in lontananza',
+  'settings.option.photoSky.label': 'Cielo reale',
+  'settings.option.photoSky.note': 'una fotografia di nuvole vere di giorno e di sera, anche nelle finestre, nella vernice delle auto e nell’acqua; solo media e alta',
 };

@@ -277,4 +277,6 @@ export const settings: Messages<typeof en> = {
   'settings.option.softShade.note': 'binaların dibinde zemin daha koyudur, böylece binalar yere oturur; yalnızca orta ve yüksek',
   'settings.option.sky.label': 'Bulutlar ve pus',
   'settings.option.sky.note': 'yalnızca orta ve yüksek; kapalı: bulut gölgeleri ve uzakta pus olmadan açık bir gökyüzü',
+  'settings.option.photoSky.label': 'Gerçek gökyüzü',
+  'settings.option.photoSky.note': 'gündüz ve akşam gerçek bulutların fotoğrafı; pencerelerde, araba boyasında ve suda da; yalnızca orta ve yüksek',
 };

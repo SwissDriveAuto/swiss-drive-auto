@@ -38,6 +38,7 @@ import { BufferAttribute, DataTexture, LinearFilter, LinearMipmapLinearFilter, M
 import type { GroundTile } from '../../tools/map/world/ground-format.ts';
 import { rowTexels, vineBandsGlsl } from './vine-rows.ts';
 import { PHOTO_GLSL, photoLayer, photoScale, photoUniforms } from './photo-surfaces.ts';
+import { SKY_PHOTO_GLSL, skyPhotoUniforms } from './sky-photo.ts';
 import { byte, cellular, fbm, hash, noise, tilingTexture, wrap } from './procedural.ts';
 
 /** Side of the procedural detail textures, px (two RGBA8 with mipmaps: about 0.7 MB of GPU memory). */
@@ -287,6 +288,7 @@ vec3 vtWaterLight;
 // the relief of the ground, its slope to the east and to the south
 vec2 vtGroundSlope = vec2(0.0);
 ${PHOTO_GLSL}
+${SKY_PHOTO_GLSL}
 ${PAVEMENT_GLSL}
 // a share sharpened into a crisp, noisy edge near the camera (k: 0 sharp … 1 as stored)
 float vtSharp(float w, float n, float width, float k) {
@@ -426,7 +428,13 @@ vec3 vtGroundColour() {
   vec3 wr = reflect(-v, wn);
   float fres = 0.03 + 0.97 * pow(1.0 - clamp(dot(v, wn), 0.0, 1.0), 5.0);
   float sunny = max(dot(wr, vtSunDir), 0.0);
-  vtWaterLight = water * (mix(vtWaterLow, vtWaterHigh, sqrt(clamp(wr.y, 0.0, 1.0))) * fres + vtWaterSun * (2.2 * pow(sunny, 420.0) + 0.16 * pow(sunny, 40.0)) * step(0.0001, vtCloudShade));
+  vec3 mirrored = mix(vtWaterLow, vtWaterHigh, sqrt(clamp(wr.y, 0.0, 1.0)));
+  if (vtSkyPhotoOn > 0.0) {
+    vec2 at = vtSkyPlace(wr);
+    vec3 seen = textureLod(vtSkyPhoto, at, 2.0).rgb;
+    mirrored = mix(mirrored, 1.2 * seen * seen * (0.25 + 0.75 * seen), smoothstep(0.0, 0.12, wr.y));
+  }
+  vtWaterLight = water * (mirrored * fres + vtWaterSun * (2.2 * pow(sunny, 420.0) + 0.16 * pow(sunny, 40.0)) * step(0.0001, vtCloudShade));
   }
   return col;
 }`;
@@ -465,7 +473,7 @@ export class GroundLook {
     m.name = 'ground';
     if (lawn || vines) m.defines = { ...(lawn ? { VT_LAWN: 1 } : {}), ...(vines ? { VT_VINES: 1 } : {}) };
     m.onBeforeCompile = (shader) => {
-      Object.assign(shader.uniforms, photoUniforms());
+      Object.assign(shader.uniforms, photoUniforms(), skyPhotoUniforms());
       shader.uniforms.vtLcA = { value: lcA };
       shader.uniforms.vtLcB = { value: lcB };
       shader.uniforms.vtDetA = { value: this.detailA };

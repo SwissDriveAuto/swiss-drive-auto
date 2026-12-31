@@ -281,4 +281,6 @@ export const settings: Messages<typeof en> = {
   'settings.option.softShade.note': 'tlo je tamnije u podnožju zgrada, tako da one stoje na njemu; samo srednji i visok',
   'settings.option.sky.label': 'Oblaci i izmaglica',
   'settings.option.sky.note': 'samo srednji i visok; isklj.: vedro nebo bez senki oblaka i bez izmaglice u daljini',
+  'settings.option.photoSky.label': 'Pravo nebo',
+  'settings.option.photoSky.note': 'fotografija pravih oblaka danju i uveče, i u prozorima, laku automobila i vodi; samo srednji i visok',
 };

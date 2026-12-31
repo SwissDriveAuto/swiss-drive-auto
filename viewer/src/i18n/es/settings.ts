@@ -277,4 +277,6 @@ export const settings: Messages<typeof en> = {
   'settings.option.softShade.note': 'el suelo es más oscuro al pie de los edificios, para que se apoyen en él; solo media y alta',
   'settings.option.sky.label': 'Nubes y neblina',
   'settings.option.sky.note': 'solo media y alta; desactivado: un cielo despejado, sin sombras de nubes y sin neblina a lo lejos',
+  'settings.option.photoSky.label': 'Cielo real',
+  'settings.option.photoSky.note': 'una fotografía de nubes reales de día y al atardecer, también en ventanas, carrocerías y agua; solo media y alta',
 };

@@ -281,4 +281,6 @@ export const settings: Messages<typeof en> = {
   'settings.option.softShade.note': 'pământul este mai întunecat la baza clădirilor, ca ele să stea pe el; doar la medie și ridicată',
   'settings.option.sky.label': 'Nori și ceață',
   'settings.option.sky.note': 'doar la medie și ridicată; oprit: un cer senin, fără umbre de nori și fără ceață în depărtare',
+  'settings.option.photoSky.label': 'Cer real',
+  'settings.option.photoSky.note': 'o fotografie cu nori reali ziua și seara, și în ferestre, în vopseaua mașinilor și în apă; doar la medie și ridicată',
 };

@@ -267,6 +267,7 @@ Use the quality "High", if the test says nothing else.
 | L30 | Settings, "Graphics": switch "Real surfaces" and "Raised pavements" off and on again. | Each change shows at once or after a moment. Without them the street still looks good. |
 | L31 | On a notebook: switch on "Automatic resolution" and drive through a town for some minutes. | The game runs more smoothly. The picture may get softer, but it does not swing between soft and sharp. |
 | L32 | Walk along a row of houses, in the sun and in the shade. Look at the ground beside the walls. Then switch "Soft shade at walls" off and on. | The ground gets softly darker towards the walls. There is no hard edge, not at corners and not between two houses. |
+| L33 | Quality "High", on a sunny day and with "Evening sun": look around at the sky, at the horizon and towards the sun, from the street and from the air. Then switch "Real sky" off and on. | Real clouds, brightest around the sun, no seam and no edge at the horizon. In the evening the clouds are golden. Windows and cars mirror them. Off, the drawn clouds come back. |
 
 ## N: Snow and night
 

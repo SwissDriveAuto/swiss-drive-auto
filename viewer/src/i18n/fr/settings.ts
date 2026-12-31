@@ -277,4 +277,6 @@ export const settings: Messages<typeof en> = {
   'settings.option.softShade.note': 'le sol est plus sombre au pied des bâtiments, pour qu’ils y soient bien posés ; moyenne et haute seulement',
   'settings.option.sky.label': 'Nuages et brume',
   'settings.option.sky.note': 'moyenne et haute seulement ; désactivé : un ciel dégagé, sans ombres de nuages et sans brume au loin',
+  'settings.option.photoSky.label': 'Ciel réel',
+  'settings.option.photoSky.note': 'une photo de vrais nuages le jour et le soir, aussi dans les fenêtres, la peinture des voitures et l’eau ; moyenne et haute seulement',
 };

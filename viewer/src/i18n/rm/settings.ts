@@ -277,4 +277,6 @@ export const settings: Messages<typeof en> = {
   'settings.option.softShade.note': 'il terren è pli stgir al pe dals edifizis, uschia ch’els stattan sin el; mo mesauna ed auta',
   'settings.option.sky.label': 'Nivels e brentina',
   'settings.option.sky.note': 'mo mesauna ed auta; inactiv: in tschiel cler, senza sumbrivas da nivels e senza brentina en la distanza',
+  'settings.option.photoSky.label': 'Tschiel real',
+  'settings.option.photoSky.note': 'ina fotografia da nivels reals durant il di e la saira, era en fanestras, sin la colur dals autos ed en l’aua; mo mesauna ed auta',
 };

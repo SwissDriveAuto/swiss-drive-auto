@@ -1,11 +1,13 @@
 /**
- * The sky as window panes and car paint mirror it: the gradient of the sky
- * dome, its clouds (where the material has lighting.ts's cloud uniforms) and
- * a dark skyline of roofs and trees along the horizon. No texture and no
- * extra pass: a few instructions in the shader of what reflects.
+ * The sky as window panes and car paint mirror it: the photographed sky
+ * (sky-photo.ts), or the gradient of the sky dome and its clouds (where the
+ * material has lighting.ts's cloud uniforms), and a dark skyline of roofs and
+ * trees along the horizon. No extra pass: a few instructions in the shader of
+ * what reflects.
  */
 import { Vector3, type Material } from 'three';
 import { LIGHT_LOOKS } from './light-looks.ts';
+import { SKY_PHOTO_GLSL, skyPhotoUniforms } from './sky-photo.ts';
 
 /**
  * The colours of the mirrored sky (linear), a sunny day's at first. Each
@@ -17,10 +19,11 @@ export const skyMirrorUniforms = () => ({
   vtMirrorHigh: { value: new Vector3(...LIGHT_LOOKS.sunny.mirror.high) },
   vtMirrorCloud: { value: new Vector3(...LIGHT_LOOKS.sunny.mirror.cloud) },
   vtMirrorLand: { value: new Vector3(...LIGHT_LOOKS.sunny.mirror.land) },
+  ...skyPhotoUniforms(),
 });
 
 /** `vtSkyMirror(r, p)`: linear colour seen from `p` along the world direction `r`; `vtSkySoft(r)`: the same blurred, for what is not smooth. Put it after `#include <common>`. */
-export const SKY_MIRROR_GLSL = /* glsl */ `
+export const SKY_MIRROR_GLSL = /* glsl */ `${SKY_PHOTO_GLSL}
 uniform vec3 vtMirrorLow;
 uniform vec3 vtMirrorHigh;
 uniform vec3 vtMirrorCloud;
@@ -31,8 +34,13 @@ vec3 vtSkySoft(vec3 r) {
 }
 vec3 vtSkyMirror(vec3 r, vec3 p) {
   vec3 sky = mix(vtMirrorLow, vtMirrorHigh, smoothstep(0.0, 0.7, r.y));
+  if (vtSkyPhotoOn > 0.0) {
+    // (display colours, made light again)
+    vec3 seen = texture2D(vtSkyPhoto, vtSkyPlace(r), 1.0).rgb;
+    sky = mix(sky, 1.25 * seen * seen * (0.25 + 0.75 * seen), smoothstep(0.0, 0.12, r.y));
+  }
 #ifdef VT_CLOUDS
-  if (r.y > 0.03) sky = mix(sky, vtMirrorCloud, 0.9 * vtCloudCover(p.xz + r.xz / r.y * 1900.0) * smoothstep(0.03, 0.2, r.y));
+  else if (r.y > 0.03) sky = mix(sky, vtMirrorCloud, 0.9 * vtCloudCover(p.xz + r.xz / r.y * 1900.0) * smoothstep(0.03, 0.2, r.y));
 #endif
   // what stands across the street: roofs and crowns of different heights, by the compass bearing
   float b = atan(r.z, r.x) * 9.0 + (p.x + p.z) * 0.02;

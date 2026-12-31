@@ -277,4 +277,6 @@ export const settings: Messages<typeof en> = {
   'settings.option.softShade.note': 'toka është më e errët në këmbë të ndërtesave, që ato të qëndrojnë mbi të; vetëm mesatare dhe e lartë',
   'settings.option.sky.label': 'Retë dhe mjegulla',
   'settings.option.sky.note': 'vetëm mesatare dhe e lartë; fikur: një qiell i kthjellët, pa hije resh dhe pa mjegull në largësi',
+  'settings.option.photoSky.label': 'Qiell i vërtetë',
+  'settings.option.photoSky.note': 'një fotografi e reve të vërteta ditën dhe në mbrëmje, edhe në dritare, në bojën e makinave dhe në ujë; vetëm mesatare dhe e lartë',
 };

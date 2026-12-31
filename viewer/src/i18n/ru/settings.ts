@@ -282,4 +282,6 @@ export const settings: Messages<typeof en> = {
   'settings.option.softShade.note': 'земля у основания зданий темнее, и они стоят на ней; только на среднем и высоком',
   'settings.option.sky.label': 'Облака и дымка',
   'settings.option.sky.note': 'только на среднем и высоком; выкл.: ясное небо без теней от облаков и без дымки вдали',
+  'settings.option.photoSky.label': 'Настоящее небо',
+  'settings.option.photoSky.note': 'фотография настоящих облаков днём и вечером, также в окнах, в краске машин и в воде; только на среднем и высоком',
 };

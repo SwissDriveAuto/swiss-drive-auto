@@ -275,4 +275,6 @@ export const settings = {
   'settings.option.softShade.note': 'the ground is darker at the foot of buildings, so that they stand on it; medium and high only',
   'settings.option.sky.label': 'Clouds and haze',
   'settings.option.sky.note': 'medium and high only; off: a clear sky without cloud shadows and without haze in the distance',
+  'settings.option.photoSky.label': 'Real sky',
+  'settings.option.photoSky.note': 'a photograph of real clouds by day and in the evening, also in windows, car paint and water; medium and high only',
 } as const;

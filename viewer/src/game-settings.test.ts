@@ -19,7 +19,7 @@ function game(t: TestContext, kept: [string, string][] = []) {
   const root = { traverse: () => undefined };
   const driving = { night: false, model: { root }, bikeModel: { root, xmas: false }, kartModel: { root, xmas: false }, car: {}, bike: {}, setCarLook: () => false, setBikeLook: () => false };
   const ghost = { night: false, bike: { xmas: false }, kart: { xmas: false }, setBikeLook: () => undefined };
-  const graphics = { quality: 'medium', setQuality: (q: string) => void (graphics.quality = q), setShadows() {}, setSky() {}, setSurfaces() {}, setSnow() {}, setLook() {} };
+  const graphics = { quality: 'medium', setQuality: (q: string) => void (graphics.quality = q), setShadows() {}, setSky() {}, setSkyPhoto() {}, setSurfaces() {}, setSnow() {}, setLook() {} };
   const events: { options: Options }[] = [];
   const seats = [{ driving }] as unknown as Seat[];
   const applied = makeGameSettings({

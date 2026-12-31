@@ -277,4 +277,6 @@ export const settings: Messages<typeof en> = {
   'settings.option.softShade.note': 'der Boden ist am Fuss der Gebäude dunkler, so dass sie auf ihm stehen; nur mittel und hoch',
   'settings.option.sky.label': 'Wolken und Dunst',
   'settings.option.sky.note': 'nur mittel und hoch; aus: ein klarer Himmel ohne Wolkenschatten und ohne Dunst in der Ferne',
+  'settings.option.photoSky.label': 'Echter Himmel',
+  'settings.option.photoSky.note': 'ein Foto von echten Wolken am Tag und am Abend, auch in Fenstern, Autolack und Wasser; nur mittel und hoch',
 };

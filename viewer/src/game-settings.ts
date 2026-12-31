@@ -262,6 +262,7 @@ export function makeGameSettings(host: GameSettingsHost) {
     graphics.setShadows(o.shadows);
     graphics.setSky(o.sky);
     graphics.setSurfaces(o.surfaces);
+    graphics.setSkyPhoto(o.photoSky);
     graphics.setSnow(o.xmasEdition ? 1 : 0);
     graphics.setLook(...lookOf(o));
   }
