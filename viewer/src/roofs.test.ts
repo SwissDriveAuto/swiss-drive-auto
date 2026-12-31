@@ -74,9 +74,8 @@ for (const [name, make] of makers)
         assert.ok(v.roof.carried && Math.abs(v.position.y - roofAt(v.position.z)) < 0.05);
         assert.ok(Math.abs(v.pitch - (slope * Math.PI) / 180) < 0.05, `tilts with the roof (${v.pitch.toFixed(2)})`);
         const from = v.position.z;
-        run(v, 0.8, { ...full, lean: 0 });
-        // the engine of the car is weaker than a roof of 30 degrees from a stand
-        assert.ok(slope && name !== 'bike' ? v.position.z >= from - 4 : v.position.z < from - 0.5);
+        run(v, 1.2, full);
+        assert.ok(v.position.z < from - 0.4, `drives up (${(from - v.position.z).toFixed(2)} m)`);
         assert.ok(v.roof.carried && !v.hit);
       });
 
@@ -168,6 +167,33 @@ describe('roofs', () => {
     run(v, 3, full);
     assert.equal(asked, 0);
     assert.ok(v.grounded && v.position.y === 0);
+  });
+
+  it('let a vehicle fall that leaves right after it landed, also a fallen bike', () => {
+    for (const [name, make] of makers)
+      for (const wheel of [0, 1.6]) {
+        const v = make(worldOf(house(0)));
+        drop(v, -0.4, 0, 0.05, 8, Math.PI);
+        // (nose up: the rider falls)
+        v.pitch = wheel;
+        let last = v.position.y;
+        run(v, 3, coast, () => {
+          assert.ok(last - v.position.y < 0.5, `${name} falls, it does not jump down (${last.toFixed(1)} to ${v.position.y.toFixed(1)})`);
+          last = v.position.y;
+          return v.position.y < 0.1;
+        });
+        assert.ok(v.position.y < 0.1);
+      }
+  });
+
+  it('carry over a step that the body passes over', () => {
+    for (const [name, make] of makers) {
+      const low = name === 'car' ? 0.9 : 0.3;
+      const v = make(worldOf(house(0), house(0).translate(0, low, -20)));
+      drop(v, -12, 0, 0.3, 8);
+      run(v, 1.6, coast);
+      assert.ok(v.position.z < -21 && Math.abs(v.position.y - 6 - low) < 0.1, `${name} (${v.position.z.toFixed(1)}, ${v.position.y.toFixed(1)})`);
+    }
   });
 
   it('are the same in a race', () => {

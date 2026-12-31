@@ -413,6 +413,7 @@ export class Vehicle implements DriveVehicle {
       return;
     }
     const roof = this.roof.step(this, dt, g.height);
+    if (this.roof.carried && !roof) this.takeOff.release();
     this.vertical(dt, roof ?? g);
     this.roof.carried = !!roof && this.grounded;
   }

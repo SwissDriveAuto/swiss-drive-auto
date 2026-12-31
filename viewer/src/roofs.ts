@@ -10,7 +10,7 @@ import { Vector3 } from 'three';
 import type { CollisionWorld } from './collider.ts';
 
 export const ROOF = {
-  /** A roof goes on where it rises by at most this much in one step, m (at most 0.3 m of way: a slope of 60 degrees). */
+  /** A roof goes on where it rises by at most this much in one step, m (at most 0.3 m of way: a slope of 60 degrees), or by as much as the body passes over. */
   up: 0.6,
   /** … or falls by at most this much; further down is another roof, onto which the vehicle falls. */
   down: 0.9,
@@ -87,7 +87,8 @@ export class RoofRide {
       return undefined;
     }
     const { x, y, z } = v.position;
-    const up = v.grounded ? ROOF.up : this.bodyLow + 0.1;
+    // (a higher edge stops the body)
+    const up = Math.max(ROOF.up, this.bodyLow + 0.1);
     const down = v.grounded ? ROOF.down : ROOF.sight + Math.max(0, -v.vy * dt);
     const last = this.under;
     let now = this.planeAt(x, z, y + up, up + down);

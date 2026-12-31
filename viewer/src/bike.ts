@@ -427,6 +427,7 @@ export class Bike implements DriveVehicle {
       return;
     }
     const roof = this.roof.step(this, dt, g.height);
+    if (this.roof.carried && !roof) this.takeOff.release();
     this.vertical(dt, roof ? onRoof(roof) : g);
     this.roof.carried = !!roof && this.grounded;
   }
@@ -615,6 +616,8 @@ export class Bike implements DriveVehicle {
     const bare = this.wheelGround(p.y + 1);
     const roof = bare && this.roof.step(this, dt, bare.height);
     const g = roof ?? bare;
+    // (over the edge it falls)
+    if (this.roof.carried && !roof) this.grounded = false;
     if (!g) {
       p.x = ox;
       p.z = oz;
