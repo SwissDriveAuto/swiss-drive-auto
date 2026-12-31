@@ -11,17 +11,21 @@ const setUp = () => {
 };
 
 test('a mesh gets one companion, which draws its geometry of now before the rest and only its depth', () => {
-  const { depth, wall } = setUp();
+  const { depth, wall, tile } = setUp();
   depth.add(wall, false);
   depth.add(wall, true);
   assert.equal(wall.children.length, 1);
   const companion = wall.children[0] as Mesh;
-  assert.ok(companion.renderOrder < wall.renderOrder);
+  assert.ok(companion.renderOrder < 0 && wall.renderOrder > 0, 'its depth before everything, its colours after what stands in front of it');
   assert.equal((companion.material as Material).colorWrite, false);
   assert.match((companion.material as unknown as { vertexShader: string }).vertexShader, /far\.x/, 'the depth as moved by the wall');
   assert.equal(companion.castShadow, false);
   wall.geometry = new BoxGeometry(2, 2, 2);
+  // (as before every picture)
+  tile.updateMatrixWorld();
   assert.equal(companion.geometry, wall.geometry);
+  // a property made into a getter makes everything slow that goes through the scene
+  assert.ok(Object.values(Object.getOwnPropertyDescriptors(companion)).every((d) => !d.get && !d.set));
 });
 
 test('what goes through a tile or looks along a ray meets the building only', () => {

@@ -5,10 +5,16 @@
  * with a shader of a few instructions; after that the card skips each hidden pixel before its shader runs. The picture
  * is the same.
  *
+ * Their colours then come last of all that is opaque: a tree, a car or a lamp post before a house hides its part of the
+ * wall in the same way, and the wall's depth hides what is behind it.
+ *
  * It only suits materials that draw every pixel of their triangles (no `discard`, no holes).
  */
-import { BufferGeometry, DoubleSide, Mesh, ShaderMaterial, type Material } from 'three';
+import { DoubleSide, Mesh, ShaderMaterial, type Material } from 'three';
 import { still } from './still.ts';
+
+/** When walls and roofs are drawn: after everything opaque that has no order of its own, before the sky. */
+const AFTER_THE_REST = 0.9;
 
 /**
  * The companion: a child of the mesh it belongs to, so it shares its place, its visibility and its culling. It always
@@ -17,11 +23,20 @@ import { still } from './still.ts';
  */
 class DepthMesh extends Mesh {
   constructor(of: Mesh, material: Material) {
-    super(undefined, material);
+    super(of.geometry, material);
     this.name = 'depth-first';
     this.renderOrder = -1;
     still(this);
-    Object.defineProperty(this, 'geometry', { get: (): BufferGeometry => of.geometry });
+  }
+
+  /**
+   * Asked for in every frame, before anything is drawn: the moment to take over another geometry. (Not by a getter for
+   * `geometry`: a browser keeps an object with one as a list of names, and then everything that goes through the scene
+   * takes several times as long.)
+   */
+  override updateMatrixWorld(force?: boolean): void {
+    if (this.parent) this.geometry = (this.parent as Mesh).geometry;
+    super.updateMatrixWorld(force);
   }
 
   override traverse(): void {}
@@ -65,8 +80,9 @@ void main() {
     this.plain.visible = this.offset.visible = on;
   }
 
-  /** Gives `mesh` its companion; `moved`: its material moves its depth (`offset`). Call it again after a change of the material. */
+  /** Gives `mesh` its companion and draws its colours last; `moved`: its material moves its depth (`offset`). Call it again after a change of the material. */
   add(mesh: Mesh, moved: boolean): void {
+    mesh.renderOrder = AFTER_THE_REST;
     const material = moved ? this.offset : this.plain;
     const has = mesh.children.find((c) => c instanceof DepthMesh);
     if (has) has.material = material;
