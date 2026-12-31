@@ -85,11 +85,6 @@ const CHASE_ELEV_MAX = 1.2;
  */
 const OVER_WALL = { elevations: [0.7, 1, 1.25, 1.45], up: 9, down: 1.5 } as const;
 
-/** A surface of a building this far over the ground is a roof for who gets into a vehicle there, m; lower ones are stairs and terraces. */
-const ROOF_LOW = 2.5;
-/** On a roof one gets into the vehicle that stands within this distance, m. */
-const ROOF_NEAR = 40;
-
 export class Driving {
   readonly world: DriveWorld;
   readonly car: Vehicle;
@@ -362,7 +357,7 @@ export class Driving {
   enter(walker: Walker, yaw: number, back?: { x: number; y: number; z: number; yaw: number }): string | undefined {
     const p = walker.position;
     if (back) this.placeBack(back.x, back.y, back.z, back.yaw);
-    else if (!this.enterBelow(p, yaw) && !this.enterOnRoof(p, yaw) && !this.placeOnRoad(p.x, p.z, yaw, p.y)) return t('game.drive.noRoad', { m: ROAD_REACH });
+    else if (!this.enterBelow(p, yaw) && !this.placeOnRoad(p.x, p.z, yaw, p.y)) return t('game.drive.noRoad', { m: ROAD_REACH });
     this.active = true;
     // the walker rides along on the ground (not flying), and is out of the car walking
     walker.fly = false;
@@ -384,18 +379,6 @@ export class Driving {
     if (this.placed && below.holds(v.position.x, v.position.y, v.position.z)) return true;
     v.place(x, z, yaw, y + 0.3);
     return !below.push(x, y, z, CAR.width / 2 + 0.3);
-  }
-
-  /** Nor is anybody brought down from a roof: into the vehicle that stands on one near by, or it comes up here when there is room. */
-  private enterOnRoof({ x, y, z }: Vector3, yaw: number): boolean {
-    const roof = this.world.roofs?.groundAt(x, z, y + 0.5, 1);
-    const ground = this.world.terrainHeightAt(x, z);
-    if (roof === undefined || ground === undefined || roof < ground + ROOF_LOW) return false;
-    const v = this.vehicle;
-    if (this.placed && v.roof.carried && Math.hypot(v.position.x - x, v.position.z - z) < ROOF_NEAR) return true;
-    v.place(x, z, yaw, roof);
-    this.probeLow.set(x, v.position.y + CAR.bodyLow + CAR.bodyRadius, z);
-    return v.roof.carried && !this.world.obstacles.pushOut(this.probeLow, this.probeLow, CAR.bodyRadius);
   }
 
   /** Back on foot beside the car (the first free side: right, left, behind, front), walking. Returns the view yaw. */
