@@ -372,3 +372,11 @@ test('in a garage the building above is no roof: neither for a vehicle in the ai
     assert.ok(!v.roof.carried && Math.abs(v.position.y - hall) < 0.1, `from ${below} m below the street: ${(v.position.y - s.g.height).toFixed(2)}`);
   }
 });
+
+test('solid things above a garage still say how steep they are, for the roofs', () => {
+  const { garages } = scene('lugano-piazza-castello');
+  const roof = garages.above({ pushOut: () => undefined, groundAt: (_x, _z, _from, _depth, normal) => (normal?.set(0.6, 0.8, 0), 5) });
+  const normal = new Vector3(0, 1, 0);
+  assert.equal(roof.groundAt(0, 0, 6, 2, normal), 5);
+  assert.deepEqual(normal.toArray(), [0.6, 0.8, 0]);
+});
