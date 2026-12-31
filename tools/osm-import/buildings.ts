@@ -86,9 +86,10 @@ export function isGrand(t: Tags, area: number, urban: number): boolean {
   if (area < 150 || isSacred(t) || SHEDS.has(kind) || HALLS.has(kind) || kind === 'roof' || kind === 'ruins') return false;
   const year = yearOf(t);
   if ((year ?? 0) >= MODERN_YEAR || (storeys(t['building:levels']) ?? 0) > 6) return false;
+  if (PALACES.has(kind)) return true;
   // (a castle can be a fortress: only one that says it is a palace)
   if (kind === 'castle' || t.historic === 'castle' || t.castle_type) return PALACES.has(t.castle_type ?? '');
-  if (PALACES.has(kind) || PALACES.has(t.historic ?? '')) return true;
+  if (PALACES.has(t.historic ?? '')) return true;
   if (urban <= 0.4) return false;
   // a small listed house can be anything, also one of timber
   if (area >= 300 && (OLD.has(t.historic ?? '') || t.heritage)) return true;
