@@ -5,11 +5,11 @@
  * the next gate, with N, E, S and W on the rim. Drawn on a
  * 2D canvas while driving (close up) and flying (zoomed out).
  */
-import type { Segment } from './roadnet.ts';
 import { t, type EngineKey } from './locale.ts';
 import type { BorderLine } from './border-line.ts';
 import type { Person } from './people.ts';
 import { BORDER_STYLE } from './map-tiles.ts';
+import { RoadPicture, type MapRoads } from './minimap-roads.ts';
 import { formatDistance } from './route.ts';
 
 /** Where the minimap is centred, which way is up (the yaw: 0 faces north, −z) and how far its edge is, m. */
@@ -23,7 +23,7 @@ export interface MinimapView {
 }
 
 export interface MinimapLayers {
-  roads?: { forEachNear(x: number, z: number, radius: number, fn: (s: Segment) => void): void };
+  roads?: MapRoads;
   /** The route: x, z, y per point (route.ts), from the distance `from` on (the part already driven is left out). */
   route?: { pts: Float32Array; cum: Float32Array; from: number };
   /** Race starts (magenta dots). */
@@ -36,9 +36,6 @@ export interface MinimapLayers {
   people?: readonly Pick<Person, 'x' | 'z' | 'colour'>[];
 }
 
-const ROAD_COLOURS: Record<Segment['surface'], string> = { paved: '#e8e8e8', track: '#d3b98a', path: '#9c8a6c' };
-/** Beyond this range paths are left out (too fine to read, and many). */
-const PATH_RANGE = 600;
 const DASH: number[] = [6, 5];
 const NO_DASH: number[] = [];
 const COMPASS = [
@@ -93,6 +90,7 @@ export function markOther(view: MinimapView, to: { x: number; z: number }, half:
 export class Minimap {
   readonly canvas: HTMLCanvasElement;
   private readonly ctx: CanvasRenderingContext2D;
+  private readonly roads = new RoadPicture();
   /** The national border, drawn over the roads (a world whose package has it). */
   border: BorderLine | undefined;
 
@@ -146,17 +144,8 @@ export class Minimap {
     c.fillStyle = 'rgba(20, 28, 36, 0.72)';
     c.fill();
     c.clip();
+    if (layers.roads) this.roads.draw(c, view, layers.roads, half, performance.now());
     c.lineCap = 'round';
-    const paths = range <= PATH_RANGE;
-    layers.roads?.forEachNear(view.x, view.z, range * 1.42, (s) => {
-      if (s.surface === 'path' && !paths) return;
-      c.strokeStyle = ROAD_COLOURS[s.surface];
-      c.lineWidth = Math.max(s.surface === 'path' ? 0.8 : range > PATH_RANGE ? 1 : 1.4, s.half * 2 * scale);
-      c.beginPath();
-      c.moveTo(sx(s.ax, s.az), sy(s.ax, s.az));
-      c.lineTo(sx(s.bx, s.bz), sy(s.bx, s.bz));
-      c.stroke();
-    });
     // the border: every piece from its own start, so its dashes stay in place while the map moves
     c.beginPath();
     let border = false;
