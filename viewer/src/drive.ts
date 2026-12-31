@@ -16,7 +16,7 @@ import type { CollisionWorld } from './collider.ts';
 import type { Level, RoadHit, RoadNetwork } from './roadnet.ts';
 import type { BikeLook } from './settings.ts';
 import type { HeadlightPose } from './headlights.ts';
-import { HillRide, hillRise, JUMP_HILL, type JumpHill } from './jump-hill.ts';
+import { domeSlope, HillRide, hillRise, JUMP_HILL, type JumpHill } from './jump-hill.ts';
 import { KART_EYE, KartModel } from './kart-model.ts';
 import { CAR, KART, Vehicle, type VehicleKind, type DriveVehicle, type VehicleInput } from './vehicle.ts';
 import type { Underground } from './garages.ts';
@@ -140,7 +140,7 @@ export class Driving {
     this.world = world;
     const { roofs } = world;
     // (in a garage the building above is no roof to land on)
-    this.roofs = roofs && { groundAt: (x, z, fromY, depth, normal) => (world.underground?.holds(this.vehicle.position.x, this.vehicle.position.y, this.vehicle.position.z) ? undefined : roofs.groundAt(x, z, fromY, depth, normal)) };
+    this.roofs = roofs && { groundAt: (x, z, fromY, depth, normal) => (world.underground?.holds(this.vehicle.position.x, this.vehicle.position.y, this.vehicle.position.z) ? undefined : this.roofAt(roofs, x, z, fromY, depth, normal)) };
     const env = {
       groundAt: (x: number, z: number, nearY: number, level?: Level, airborne?: boolean) => this.groundAt(x, z, nearY, level, airborne),
       levelAt: (x: number, z: number, y: number, last: Level | undefined, airborne: boolean) => world.roads.levelAt(x, z, y, world.terrainHeightAt(x, z), last, airborne),
@@ -271,8 +271,24 @@ export class Driving {
     const extra = this.extraGround?.(x, z, nearY);
     if (this.world.underground) g = this.world.underground.groundAt(x, z, nearY, g);
     // (a race never has one)
-    if (this.hills.length && g !== undefined && !this.vehicle.raceRules) for (const h of this.hills) if (this.hillRide.carries(h)) g += hillRise(h, x, z, g);
+    if (this.hills.length && g !== undefined && !this.vehicle.raceRules) for (const h of this.hills) if (!h.roof && this.hillRide.carries(h)) g += hillRise(h, x, z, g);
     return extra === undefined ? g : g === undefined ? extra : Math.max(g, extra);
+  }
+
+  /** As `groundAt` of `roofs`, with the hill that a player put there. */
+  private roofAt(roofs: Pick<CollisionWorld, 'groundAt'>, x: number, z: number, fromY: number, depth: number, normal?: Vector3): number | undefined {
+    const hill = this.vehicle.raceRules ? undefined : this.hills.find((h) => h.roof && this.hillRide.carries(h) && Math.hypot(x - h.x, z - h.z) < JUMP_HILL.radius);
+    if (!hill) return roofs.groundAt(x, z, fromY, depth, normal);
+    // (the roof under the hill can be deeper than one looks)
+    const bare = roofs.groundAt(x, z, fromY, depth + JUMP_HILL.height, normal);
+    if (bare === undefined) return undefined;
+    const rise = hillRise(hill, x, z, bare);
+    if (bare + rise < fromY - depth) return undefined;
+    if (normal && rise) {
+      const [sx, sz] = domeSlope(x - hill.x, z - hill.z);
+      normal.set(normal.x / normal.y - sx, 1, normal.z / normal.y - sz).normalize();
+    }
+    return bare + rise;
   }
 
   /** The road or the terrain, or the deck of a bridge near `nearY`, without ramps and hills. */
@@ -280,10 +296,10 @@ export class Driving {
     return this.world.roads.groundAt(x, z, nearY, this.world.terrainHeightAt(x, z), undefined, level);
   }
 
-  /** How much the bare ground under the vehicle rises along (dx, dz), rise over run. */
+  /** How much the bare ground (or the roof, on a hill up there) under the vehicle rises along (dx, dz), rise over run. */
   private slopeAt(x: number, z: number, dx: number, dz: number): number {
     const { level, position } = this.vehicle;
-    const [behind, ahead] = [-JUMP_HILL.radius, JUMP_HILL.radius].map((d) => this.bareGroundAt(x + dx * d, z + dz * d, position.y, level));
+    const [behind, ahead] = [-JUMP_HILL.radius, JUMP_HILL.radius].map((d) => (this.hillRide.onRoof ? this.world.roofs?.groundAt(x + dx * d, z + dz * d, position.y + JUMP_HILL.radius, 2 * JUMP_HILL.radius + JUMP_HILL.height) : this.bareGroundAt(x + dx * d, z + dz * d, position.y, level)));
     return behind === undefined || ahead === undefined ? 0 : (ahead - behind) / (2 * JUMP_HILL.radius);
   }
 

@@ -60,6 +60,28 @@ test('who gets out on a roof stands on it, and the reset key brings the vehicle 
   await game.until('on the street', (vt) => !vt.driving.onRoof && Math.abs(-vt.driving.z - 20) < 5);
 });
 
+test('the little hill on a roof: it stands up there, throws the car up, and the same key takes it away; without room a note says so', async ({ game }) => {
+  await game.open({ x: 420, y: 20 });
+  await game.drive();
+  await land(game, 0, 0);
+  // (from the middle there are 6 m to the edge)
+  await game.press('KeyG');
+  await game.note(/No room for a hill/);
+  expect(await game.vt((vt) => vt.hills.length)).toBe(0);
+  await land(game, 0, -5);
+  await game.press('KeyG');
+  await game.until('the hill is there and drawn', (vt) => vt.hills.length === 1 && vt.scene.getObjectByName('jump-hill'));
+  const at = await game.vt((vt) => ({ up: vt.hills[0].y - vt.driving.y, ahead: vt.hills[0].x - vt.driving.x, east: vt.hills[0].x }));
+  expect(at.up).toBeCloseTo(0, 1);
+  expect(at.ahead).toBeGreaterThan(5.9);
+  expect(at.east, 'all of it on the roof').toBeLessThan(482 - 3.2);
+  await game.press('KeyG');
+  await game.until('gone', (vt) => vt.hills.length === 0);
+  await game.press('KeyG');
+  await game.until('there again', (vt) => vt.hills.length === 1);
+  await game.hold('KeyW', 'high over the roof', (vt) => !vt.driving.grounded && vt.driving.y > vt.hills[0].y + 3);
+});
+
 test('a roof is the same at the lowest and the highest quality', async ({ game }) => {
   const tracks: number[][] = [];
   for (const quality of ['lowest', 'high']) {

@@ -109,6 +109,7 @@ A test starts with the default settings if it says nothing else. After a test, s
 | D34 | Put a hill in front of you and press I (left on the D-pad) before each jump, five times. | Each strength feels clearly different, and the text on the screen says which one it is. The strongest is wild, but the vehicle lands without a crash. |
 | D35 | Jump onto roofs in a town, for example from a strong hill (G) or a slope: a flat one, and one with a ridge. Land low on the slope and drive over the ridge, then land close to the ridge. Do it with the car and the go-kart. | It is fun. After a run up the slope you jump at the ridge, else you slide on and fall over the edge. You see the vehicle well all the time, also in the fall beside the house. You never get stuck. |
 | D36 | Get out of the vehicle on a flat and on a steep roof, in the middle and at the edge. | You stand on the roof beside the vehicle. |
+| D37 | Stand on a large flat roof and on a wide sloping one, and press G. Jump from the hill with the car, the motorbike and the go-kart. Then stand close to the edge and press G. | The hill lies on the roof as if it belongs there, nothing of it hangs in the air, and the jump is as much fun as on the ground. Where the roof has no room, you understand the note. |
 
 ## B: Motorbike
 

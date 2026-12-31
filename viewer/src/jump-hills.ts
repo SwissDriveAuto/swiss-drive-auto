@@ -12,13 +12,15 @@ export type NoRoom = 'loading' | 'tunnel' | 'water' | 'uneven' | 'blocked';
 export interface HillMap {
   /** The road, the deck of a bridge or the terrain at (x, z) for somebody who comes at height `nearY`; undefined where nothing is loaded. */
   groundAt(x: number, z: number, nearY: number): number | undefined;
+  /** The highest roof at (x, z) at most `reach` over or under `nearY`; undefined where none is. */
+  roofAt(x: number, z: number, nearY: number, reach: number): number | undefined;
   /** The map is loaded there well enough to drive. */
   loadedAt(x: number, z: number): boolean;
   /** Inside a tunnel or a garage. */
   underground(x: number, y: number, z: number): boolean;
   waterAt(x: number, y: number, z: number): boolean;
-  /** Something solid within `radius` of the ground at (x, y, z), or the deck of a bridge over it. */
-  blocked(x: number, y: number, z: number, radius: number): boolean;
+  /** Something solid within `radius` of the ground (with `roof` the roof) at (x, y, z), a hole in the roof, or the deck of a bridge over it. */
+  blocked(x: number, y: number, z: number, radius: number, roof: boolean): boolean;
   /** A house stands between two points; with `ground` also the ground itself. */
   hidden(from: { x: number; y: number; z: number }, to: { x: number; y: number; z: number }, ground: boolean): boolean;
 }
@@ -32,6 +34,8 @@ export interface Rider {
   vx: number;
   vz: number;
   underground: boolean;
+  /** The height of the roof that carries the vehicle, or is close under it in a jump: the hill goes onto this roof. */
+  roof?: number | undefined;
 }
 
 /** Where somebody looks from, and which way. */
@@ -52,6 +56,12 @@ const RIM = 12;
 const UNEVEN = 0.45;
 /** The steepest slope for a hill, rise over run. */
 const STEEPEST = 0.45;
+/** On a roof the hill can be this near, m (the nose of a car is then at its foot): most roofs are short. */
+const NEAREST_ON_ROOF = 6;
+/** A roof is looked at every so many metres, and goes on where it is at most so much higher or lower there, m; a gap between two houses may be so many steps wide. */
+const ROOF_WAY = { step: 0.5, reach: 0.8, gap: 1 } as const;
+/** The steepest roof for a hill, rise over run (40 degrees): the vehicles hold on it. */
+const STEEPEST_ROOF = 0.84;
 /** The room for who drives beside the middle of the hill, and between two hills or a hill and a vehicle, m. */
 const ROOM = 0.6;
 const APART = 2;
@@ -69,49 +79,58 @@ export function placeFor(rider: Rider, map: HillMap, others: readonly { x: numbe
   const [hx, hz] = [-Math.sin(rider.yaw), -Math.cos(rider.yaw)];
   const goes = over > SLOW && rider.vx * hx + rider.vz * hz > 0;
   const [dx, dz] = goes ? [rider.vx / over, rider.vz / over] : [hx, hz];
-  // the ground on the way, step by step as a vehicle would find it: so a bridge stays a bridge
-  const heights = [map.groundAt(rider.x, rider.z, rider.y) ?? rider.y];
+  const roof = rider.roof !== undefined;
+  const step = roof ? ROOF_WAY.step : STEP;
+  const under = (x: number, z: number, nearY: number) => (roof ? map.roofAt(x, z, nearY, ROOF_WAY.reach) : map.groundAt(x, z, nearY));
+  // the ground on the way, step by step as a vehicle would find it: so a bridge stays a bridge, and a roof this roof
+  const heights = [rider.roof ?? map.groundAt(rider.x, rider.z, rider.y) ?? rider.y];
+  let gap = 0;
   const groundOn = (d: number): number | undefined => {
-    for (let i = heights.length; i <= Math.ceil(d / STEP); i++) {
-      const y = map.groundAt(rider.x + dx * i * STEP, rider.z + dz * i * STEP, heights[i - 1]!);
-      if (y === undefined) return undefined;
-      heights.push(y);
+    for (let i = heights.length; i <= Math.ceil(d / step); i++) {
+      const y = under(rider.x + dx * i * step, rider.z + dz * i * step, heights[i - 1]!);
+      gap = y === undefined ? gap + 1 : 0;
+      if (y === undefined && (!roof || gap > ROOF_WAY.gap)) return undefined;
+      heights.push(y ?? heights[i - 1]!);
     }
-    return map.groundAt(rider.x + dx * d, rider.z + dz * d, heights[Math.ceil(d / STEP)]!);
+    return under(rider.x + dx * d, rider.z + dz * d, heights[Math.ceil(d / step)]!);
   };
   const best = hillDistance(goes ? over : 0);
   let why: NoRoom | undefined;
-  for (const d of distances(best)) {
+  for (const d of distances(best, roof)) {
     const x = rider.x + dx * d;
     const z = rider.z + dz * d;
-    const y = map.loadedAt(x, z) ? groundOn(d) : undefined;
-    const no = y === undefined ? 'loading' : (roomAt({ x, y, z }, map, others) ?? (map.hidden({ x: rider.x, y: rider.y + 1, z: rider.z }, { x, y: y! + 1, z }, false) ? 'blocked' : undefined));
-    if (y !== undefined && !no) return { x, y, z };
+    const loaded = map.loadedAt(x, z);
+    const y = loaded ? groundOn(d) : undefined;
+    // (where the roof ends there is no room)
+    const no = y === undefined ? (roof && loaded ? 'uneven' : 'loading') : (roomAt({ x, y, z, roof }, map, others) ?? (map.hidden({ x: rider.x, y: rider.y + 1, z: rider.z }, { x, y: y! + 1, z }, false) ? 'blocked' : undefined));
+    if (y !== undefined && !no) return roof ? { x, y, z, roof } : { x, y, z };
     why ??= no;
   }
   return why!;
 }
 
 /** The distances to try, the best one first, then the nearest to it. */
-function distances(best: number): number[] {
+function distances(best: number, roof: boolean): number[] {
+  const nearest = roof ? NEAREST_ON_ROOF : JUMP_HILL.nearest;
   const all = [best];
   for (let d = TRY; d <= JUMP_HILL.farthest; d += TRY) all.push(best - d, best + d);
-  return all.filter((d) => d >= JUMP_HILL.nearest && d <= JUMP_HILL.farthest);
+  if (roof) all.push(nearest);
+  return all.filter((d) => d >= nearest && d <= JUMP_HILL.farthest);
 }
 
 /** Why no hill can stand at `at`; undefined when it can. */
-function roomAt({ x, y, z }: HillPlace, map: HillMap, others: readonly { x: number; z: number; r: number }[]): NoRoom | undefined {
+function roomAt({ x, y, z, roof = false }: HillPlace, map: HillMap, others: readonly { x: number; z: number; r: number }[]): NoRoom | undefined {
   const r = JUMP_HILL.radius;
   if (map.underground(x, y, z)) return 'tunnel';
   if (map.waterAt(x, y, z)) return 'water';
-  if (map.blocked(x, y, z, r + ROOM)) return 'blocked';
+  if (map.blocked(x, y, z, r + ROOM, roof)) return 'blocked';
   if (others.some((o) => Math.hypot(o.x - x, o.z - z) < r + o.r + APART)) return 'blocked';
   const rim: number[] = [];
   for (let i = 0; i < RIM; i++) {
     const a = (2 * Math.PI * i) / RIM;
     const [px, pz] = [x + Math.cos(a) * (r + ROOM), z + Math.sin(a) * (r + ROOM)];
-    const h = map.groundAt(px, pz, y);
-    if (h === undefined) return 'loading';
+    const h = roof ? map.roofAt(px, pz, y, r + ROOM) : map.groundAt(px, pz, y);
+    if (h === undefined) return roof ? 'uneven' : 'loading';
     if (map.waterAt(px, h, pz)) return 'water';
     if (map.underground(px, h, pz)) return 'tunnel';
     rim.push(h - y);
@@ -119,7 +138,7 @@ function roomAt({ x, y, z }: HillPlace, map: HillMap, others: readonly { x: numb
   // the even slope through the middle that fits the edge best
   const part = (f: (a: number) => number) => (2 / RIM) * rim.reduce((sum, h, i) => sum + h * f((2 * Math.PI * i) / RIM), 0);
   const [sx, sz] = [part(Math.cos), part(Math.sin)];
-  if (Math.hypot(sx, sz) / (r + ROOM) > STEEPEST) return 'uneven';
+  if (Math.hypot(sx, sz) / (r + ROOM) > (roof ? STEEPEST_ROOF : STEEPEST)) return 'uneven';
   if (rim.some((h, i) => Math.abs(h - sx * Math.cos((2 * Math.PI * i) / RIM) - sz * Math.sin((2 * Math.PI * i) / RIM)) > UNEVEN)) return 'uneven';
   return undefined;
 }
@@ -185,7 +204,7 @@ export class JumpHills {
   /** The ground may be finer now, or gone, and `players` those who are still there: hills without either go. */
   settle(players: readonly object[]): void {
     for (const h of [...this.list]) {
-      const y = this.map.loadedAt(h.x, h.z) ? this.map.groundAt(h.x, h.z, h.y) : undefined;
+      const y = this.map.loadedAt(h.x, h.z) ? (h.roof ? this.map.roofAt(h.x, h.z, h.y, ROOF_WAY.reach) : this.map.groundAt(h.x, h.z, h.y)) : undefined;
       if (y === undefined || !players.includes(this.owners.get(h)!)) this.remove(h);
       else h.y = y;
     }

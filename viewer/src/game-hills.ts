@@ -6,7 +6,7 @@ import { Vector3, type Scene } from 'three';
 import type { Driving } from './drive.ts';
 import type { Seat } from './game-seat.ts';
 import type { GameState } from './game-state.ts';
-import { HILL_STRENGTHS } from './jump-hill.ts';
+import { HILL_STRENGTHS, type JumpHill } from './jump-hill.ts';
 import { HillMeshes } from './jump-hill-mesh.ts';
 import { JumpHills, type HillMap } from './jump-hills.ts';
 import { t } from './locale.ts';
@@ -41,6 +41,8 @@ const AGAIN = 2;
 const FEELER = 0.9;
 /** The decks of bridges up to this high over a hill leave no room for a jump, m. */
 const HEADROOM = 18;
+/** A roof is looked for so far over and under the middle of a hill, m: its edge on the steepest one. */
+const AROUND = 4;
 
 export function makeGameHills({ game, scene, world, say, sayShort, strength, saveStrength, strengthPinned, pictureOpen, padButton, measuring }: GameHillsHost) {
   const walls = world.subset((name) => name === 'house' || name.startsWith('buildings/'));
@@ -53,9 +55,13 @@ export function makeGameHills({ game, scene, world, say, sayShort, strength, sav
   const anyDriving = (): Driving | undefined => game.seats.find((s) => s.driving)?.driving;
   const terrain = (x: number, z: number) => game.scenery?.terrainHeightAt(x, z);
 
-  /** Whether something solid is at (x, z), over the ground there. */
-  function solid(d: Driving, x: number, z: number, nearY: number): boolean {
-    const y = d.bareGroundAt(x, z, nearY) ?? nearY;
+  // (not `Driving.roofs`: that one asks whether its own vehicle is in a garage, and here anybody's may answer)
+  const roofAt = (x: number, z: number, nearY: number, reach: number) => anyDriving()?.world.roofs?.groundAt(x, z, nearY + reach, 2 * reach);
+
+  /** Whether something solid is at (x, z), over the ground or the roof there; a hole in the roof is no place either. */
+  function solid(d: Driving, x: number, z: number, nearY: number, roof: boolean): boolean {
+    const y = roof ? roofAt(x, z, nearY, AROUND) : (d.bareGroundAt(x, z, nearY) ?? nearY);
+    if (y === undefined) return true;
     high.set(x, y + 2, z);
     low.set(x, y + 0.3 + FEELER, z);
     const { obstacles, barriers, roads } = d.world;
@@ -64,6 +70,7 @@ export function makeGameHills({ game, scene, world, say, sayShort, strength, sav
 
   const map: HillMap = {
     groundAt: (x, z, nearY) => anyDriving()?.bareGroundAt(x, z, nearY),
+    roofAt,
     loadedAt: (x, z) => !game.worldPkg || game.worldPkg.drivableAt(x, z).ok,
     underground(x, y, z) {
       const w = anyDriving()?.world;
@@ -74,12 +81,12 @@ export function makeGameHills({ game, scene, world, say, sayShort, strength, sav
       const ground = terrain(x, z);
       return ground !== undefined && Math.abs(ground - y) < 1 && !!game.worldPkg?.waterAt(x, z, 0.4);
     },
-    blocked(x, y, z, radius) {
+    blocked(x, y, z, radius, roof) {
       const d = anyDriving();
       if (!d) return true;
       for (let r = 0; r <= radius - FEELER + 1e-9; r += (radius - FEELER) / 2) {
         const n = r ? Math.ceil((2 * Math.PI * r) / (FEELER * 1.7)) : 1;
-        for (let i = 0; i < n; i++) if (solid(d, x + r * Math.cos((2 * Math.PI * i) / n), z + r * Math.sin((2 * Math.PI * i) / n), y)) return true;
+        for (let i = 0; i < n; i++) if (solid(d, x + r * Math.cos((2 * Math.PI * i) / n), z + r * Math.sin((2 * Math.PI * i) / n), y, roof)) return true;
       }
       let under = false;
       d.world.roads.forEachNear(x, z, radius, (s) => {
@@ -108,6 +115,14 @@ export function makeGameHills({ game, scene, world, say, sayShort, strength, sav
   const useStrengths = () => {
     for (const seat of game.seats) hills.strengthen(seat, HILL_STRENGTHS[strengthOf(seat)]!);
   };
+  /** Where the picture of `hill` lies at (x, z); beside the edge of its roof as on the other side of the hill, turned over: the roof goes on there in thought. */
+  function laidOn(hill: JumpHill, x: number, z: number): number | undefined {
+    if (!hill.roof) return map.groundAt(x, z, hill.y);
+    const here = roofAt(x, z, hill.y, AROUND);
+    if (here !== undefined) return here;
+    const there = roofAt(2 * hill.x - x, 2 * hill.z - z, hill.y, AROUND);
+    return there === undefined ? undefined : 2 * hill.y - there;
+  }
   const eye = new Vector3();
   const look = new Vector3();
 
@@ -127,7 +142,7 @@ export function makeGameHills({ game, scene, world, say, sayShort, strength, sav
       const did = hills.press(
         seat,
         { x: eye.x, y: eye.y, z: eye.z, yaw: Math.atan2(-look.x, -look.z) },
-        { x, y, z, yaw: v.yaw, vx: v.vx, vz: v.vz, underground: v.level === 'tunnel' || map.underground(x, y, z) },
+        { x, y, z, yaw: v.yaw, vx: v.vx, vz: v.vz, underground: v.level === 'tunnel' || map.underground(x, y, z), roof: v.roof.height },
         game.seats.filter((s) => s !== seat && s.driving?.placed).map((s) => s.driving!.vehicle.position),
         HILL_STRENGTHS[strengthOf(seat)]!,
       );
@@ -166,7 +181,7 @@ export function makeGameHills({ game, scene, world, say, sayShort, strength, sav
         laidAt = now;
         hills.settle(game.seats);
       }
-      meshes.update(pictureOpen() ? [] : hills.list, now, again, (hill, x, z) => map.groundAt(x, z, hill.y));
+      meshes.update(pictureOpen() ? [] : hills.list, now, again, laidOn);
     },
 
     dispose(): void {

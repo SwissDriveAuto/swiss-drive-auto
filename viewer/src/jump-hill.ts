@@ -76,6 +76,8 @@ export interface HillPlace {
   readonly z: number;
   /** (It follows the ground, which gets finer as the map loads.) */
   y: number;
+  /** On a roof (roofs.ts): it is ground only for who drives up there; one without it only for who drives on the ground. */
+  readonly roof?: boolean;
 }
 
 /** A hill in the world. */
@@ -96,6 +98,15 @@ const LEFT = 1.9;
 export function domeRise(r: number): number {
   const { radius, height } = JUMP_HILL;
   return r >= radius ? 0 : (height / 2) * (1 + Math.cos((Math.PI * r) / radius));
+}
+
+/** How steeply the hill rises at (`x`, `z`) from its middle, along x and along z, rise over run. */
+export function domeSlope(x: number, z: number): [number, number] {
+  const { radius, height } = JUMP_HILL;
+  const r = Math.hypot(x, z);
+  if (r >= radius || r < 1e-6) return [0, 0];
+  const k = (-(height / 2) * (Math.PI / radius) * Math.sin((Math.PI * r) / radius)) / r;
+  return [k * x, k * z];
 }
 
 /** How much `hill` lifts the ground `ground` at (x, z), m. */
@@ -136,6 +147,11 @@ export class HillRide {
     return !!this.on && !this.jumped;
   }
 
+  /** It is on a hill that stands on a roof. */
+  get onRoof(): boolean {
+    return !!this.on?.roof;
+  }
+
   /** Whether `hill` is ground for this vehicle. */
   carries(hill: JumpHill): boolean {
     return !(this.jumped && this.on === hill);
@@ -164,7 +180,7 @@ export class HillRide {
     }
     if (this.on && far(this.on) > radius + LEFT) this.reset();
     if (this.on && this.jumped) return;
-    const hill = this.on ?? hills.find((h) => far(h) < radius + NOSE && Math.abs(p.y - h.y) < LEVEL);
+    const hill = this.on ?? hills.find((h) => !!h.roof === v.roof.carried && far(h) < radius + NOSE && Math.abs(p.y - h.y) < LEVEL);
     if (!hill) return;
     // (above it in a jump: nothing before it stands)
     if (!this.on && !v.grounded) return;
