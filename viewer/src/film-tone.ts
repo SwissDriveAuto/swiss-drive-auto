@@ -12,7 +12,7 @@
 import { CustomToneMapping, ShaderChunk, type ToneMapping } from 'three';
 
 /** Exposure before the curve, and the saturation after it. */
-const EXPOSURE = 0.76;
+const EXPOSURE = 0.84;
 const SATURATION = 1.16;
 
 const EMPTY = 'vec3 CustomToneMapping( vec3 color ) { return color; }';

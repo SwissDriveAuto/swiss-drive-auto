@@ -120,7 +120,7 @@ export const LIGHT_LOOKS: Readonly<Record<LightLookName, LightLook>> = {
       // (less light from the sky than from the sun: the shadows give the streets their depth)
       hemiSky: 0xb4cdf0,
       hemiGround: 0xb39f80,
-      hemi: 1.3,
+      hemi: 1.9,
       indoorSky: 0xffffff,
       indoorGround: 0xc9c1b2,
       indoor: 2.6,
@@ -146,7 +146,7 @@ export const LIGHT_LOOKS: Readonly<Record<LightLookName, LightLook>> = {
       shadows: true,
       hemiSky: 0xc4bce0,
       hemiGround: 0xc79a80,
-      hemi: 1.85,
+      hemi: 2.4,
       indoorSky: 0xfff0e4,
       indoorGround: 0xc9b39e,
       indoor: 2.6,
