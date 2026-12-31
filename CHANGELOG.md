@@ -2,6 +2,16 @@
 
 The engine's public API is what `viewer/src/engine.ts` exports (the package's `./engine` entry) plus the stylesheets exported next to it; see [viewer/ENGINE.md](viewer/ENGINE.md). Versions follow the `version` in `package.json`. While it is 0.x, a minor version (0.1 → 0.2) may break hosts and a patch version (0.1.0 → 0.1.1) does not. Every breaking change is listed here with what a host has to change.
 
+## Unreleased
+
+### New for hosts and people who make objects
+
+- **An object can bring an underground garage, as numbers.** `object.json` has the new optional field `garage` ([how to write it](docs/make-an-object.md#an-underground-garage)). The check explains each mistake (rule `garage`), a release keeps the field, and `garageKey(object)` gives a key that is the same as long as the garage is the same. New in `./tools/object-check`: `garageKey`, `GARAGE_LIMITS` and the type `ObjectGarage`. The game opens the garage with its object and closes it again, but never around somebody ([viewer/ENGINE.md](viewer/ENGINE.md#garages-of-objects)). `handle.openGarages()` says which garages are open and which may be, and plugins have `objects.heightAt`. `ExtraObject` has the optional `garage` too, and it is checked. An engine from before shows the object without its garage.
+
+### Better and corrected
+
+- **Underground garages:** buildings, walls and solid objects that stand over a hall stop nobody in it any more. At the door between a round ramp and a hall, a wheel no longer falls through a hairline gap, and at a ramp that is open all around it no longer jumps to the height of the street.
+
 ## 0.5.0 — 2026-12-31
 
 A little hill to jump from, trains that one can get on from everywhere, objects from the whole world, and made-up or former buildings. Everything here is compared with 0.4.0.

@@ -3,7 +3,7 @@
 /** The rules an object can break; the text of a problem may change, these stay. */
 export type Rule =
   | 'zip' | 'zip-size' | 'path' | 'files'
-  | 'json' | 'format' | 'id' | 'kind' | 'name' | 'size' | 'author' | 'licence' | 'sources' | 'real' | 'place' | 'collision' | 'vehicle' | 'reality'
+  | 'json' | 'format' | 'id' | 'kind' | 'name' | 'size' | 'author' | 'licence' | 'sources' | 'real' | 'place' | 'collision' | 'vehicle' | 'garage' | 'reality'
   | 'glb' | 'file-size' | 'outside-link' | 'content' | 'compression' | 'geometry' | 'triangles' | 'materials' | 'images' | 'image-size' | 'model-size' | 'origin'
   | 'part' | 'wheel' | 'vehicle-size' | 'paint';
 
@@ -33,7 +33,14 @@ export class Findings {
 export const cleanText = (s: string): string => s.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, '?').slice(0, 300);
 
 /** A value from a file as text for a message. (`String` calls a `toString` that the file itself can bring.) */
-export const textOf = (v: unknown): string => (typeof v === 'string' ? v : (JSON.stringify(v) ?? 'nothing'));
+export function textOf(v: unknown): string {
+  if (typeof v === 'string') return v;
+  try {
+    return JSON.stringify(v) ?? 'nothing';
+  } catch {
+    return 'something with too many levels';
+  }
+}
 
 export const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 export const isNum = (v: unknown, min = -Infinity, max = Infinity): v is number => typeof v === 'number' && Number.isFinite(v) && v >= min && v <= max;
