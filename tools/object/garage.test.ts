@@ -102,6 +102,7 @@ const BROKEN: [name: string, o: Json, where: string, problem: RegExp, fix?: RegE
   ['a round ramp in the hall', changed((_, g) => (g.ways[0].outside = 14.6), { ...CASTELLO, garage: { ...CASTELLO.garage, floors: [CASTELLO.garage.floors[0]!] } }), 'garage.ways[0]', /lies in the hall of floors\[0\]/, /"radius": 14\.6/],
   ['a round ramp that is too small', changed((_, g) => Object.assign(g.ways[0], { core: 3, divider: 6.5 }), CASTELLO), 'garage.ways[0]', /too narrow a turn/],
   ['a round ramp without a hall at its landing', changed((_, g) => (g.ways[0].landing = [0, 60]), { ...CASTELLO, garage: { ...CASTELLO.garage, floors: [CASTELLO.garage.floors[0]!] } }), 'garage.ways[0]', /does not touch the ramp/],
+  ['a hall that ends before its round ramp', changed((_, g) => (g.floors[0].outline[3].radius = 13.8), { ...CASTELLO, garage: { ...CASTELLO.garage, floors: [CASTELLO.garage.floors[0]!] } }), 'garage.ways[0]', /ends before the ramp/, /"outside": 13\.6/],
   ['far away from its building', changed((_, g) => (g.at = [200, 0])), 'garage', /away from the middle of the object/],
   ['too large', changed((_, g) => Object.assign(g.floors[0], { outline: [[-190, 10], [25, 10], [25, 28], [-190, 28]] })), 'garage', /long, more than 200 m/],
   ['too many lamps', changed((_, g) => (g.floors[0].lamps = [12, 14, 19, 21, 26])), 'garage.floors', /5 rows of lamps/],
@@ -139,6 +140,13 @@ test('nothing in a broken garage makes the check throw', () => {
   }
 });
 
+test('a value with very many levels is refused, not a crash', () => {
+  const deep = `${'['.repeat(20_000)}${']'.repeat(20_000)}`;
+  const json = JSON.stringify(changed((_, g) => (g.ways[0].shape = 'DEEP'))).replace('"DEEP"', deep);
+  const { problems } = checkFiles(new Map([['object.json', new TextEncoder().encode(json)], ['model.glb', GLB]]));
+  assert.deepEqual(problems.map((p) => p.where), ['object.json: garage.ways[0].shape']);
+});
+
 // ---- solid parts of the object ----
 
 test('nothing of the object is solid in its garage, on the ramps and in front of them', () => {
@@ -146,8 +154,8 @@ test('nothing of the object is solid in its garage, on the ramps and in front of
   /** What the check says about the garage only: the model of the example is no building. */
   const said = (o: Json): string[] => check({ ...o, size: large }).problems.filter((p) => p.rule === 'garage').map((p) => p.problem);
   const solid = (...collision: Json[]): string[] => said(changed((o) => (o.collision = collision)));
-  const stands = (found: string[], what: RegExp): void => {
-    assert.equal(found.length, 1, found.join('; '));
+  const stands = (found: string[], what: RegExp, where = ''): void => {
+    assert.equal(found.length, 1, `${where} ${what}: ${found.join('; ')}`);
     assert.match(found[0]!, what);
   };
   const box = (x: number, z: number, more: Json = {}): Json => ({ shape: 'box', at: [x, z], width: 0.4, length: 0.4, height: 4, ...more });
@@ -156,6 +164,9 @@ test('nothing of the object is solid in its garage, on the ramps and in front of
   stands(solid(box(40, 19)), /^the solid part collision\[0\] of the object stands in ways\[0\]$/);
   stands(solid({ shape: 'cylinder', at: [36, 23], radius: 1.5, height: 3 }), /ways\[0\]/);
   stands(solid(box(52, 19)), /5 m in front of ways\[0\]/);
+  // a thin wall across the ramp, wherever it stands
+  // (nearer to the hall a wall at the street is more than 2.3 m over the ramp)
+  for (const width of [0.02, 0.1, 0.12]) for (let x = 33; x < 53.5; x += 0.0625) stands(solid(box(x, 19, { width, length: 6 })), /ways\[0\]/, `${width} m wide at ${x}`);
   stands(solid(box(-23, 20)), /stairs\[0\]/);
   stands(solid(box(-23, 22.8)), /1\.5 m in front of stairs\[0\]/);
   stands(solid(box(10, 0), { shape: 'ramp', at: [45, 19], width: 4, length: 1, low: 0, height: 1, up: '-z' }), /collision\[1\]/);

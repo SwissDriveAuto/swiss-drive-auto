@@ -241,6 +241,7 @@ function checkRound(g: Garage, r: RoundRamp, where: string, rings: readonly Vec2
     if (overlap(disc, ring)) no(where, `the ramp lies in the hall of floors[${i}]`, `The outline of each floor goes around the ramp with an arc: { "around": [${around[0]}, ${+(0 - around[1]).toFixed(3)}], "radius": ${outside}, "from": …, "to": … }.`);
     // (a hall can end before the landing does: there is a wall then)
     else if (!angles.some((a) => insideRings([ring], ...onCircle(around, outside + 0.3, a)))) no(where, `floors[${i}] does not touch the ramp at its "landing"`, `Its outline needs an arc around the same point with the radius ${outside}, where the ramp is flat: between ${landing[0]} and ${landing[1]} degrees.`);
+    else if (!angles.some((a) => insideRings([ring], ...onCircle(around, outside + TINY, a)))) no(where, `floors[${i}] ends before the ramp: a wall stays between the two`, `The arc of its outline around the ramp needs the same "radius" as "outside": ${outside}.`);
     else {
       const busy = [...boxes, ...(g.floors[i]!.rows ?? []).map(rowBox)];
       let [run, best] = [0, 0];
@@ -277,13 +278,16 @@ function checkSolid(o: Fields, g: Garage, rings: readonly Vec2[][], stairs: read
     );
   });
   for (const { shape, where } of shapes) {
-    const corners: Vec2[] = shape.shape === 'cylinder' ? circle([shape.at[0], 0 - shape.at[1]], shape.radius) : boxAround([shape.at[0], 0 - shape.at[1]], shape.width - 2 * TINY, shape.length - 2 * TINY);
+    const corners: Vec2[] = shape.shape === 'cylinder' ? circle([shape.at[0], 0 - shape.at[1]], shape.radius) : boxAround([shape.at[0], 0 - shape.at[1]], shrunk(shape.width), shrunk(shape.length));
     const ring = corners.map((p) => toGarage(g, p));
     const [high, low] = [ground - shape.height, ground - (shape.shape === 'ramp' ? Math.min(0, shape.low) : 0)];
     const room = rooms.find((r) => high < r.low - TINY && low > r.high + TINY && overlap(ring, r.ring));
     if (room) bad('', `the solid part ${where} of the object stands in ${room.what}`, `Leave the garage free of "collision": the halls, the stairs, and ${MAX.over} m over the ramps. Make it smaller or lower, or cut it into parts around the garage. Pillars of the garage itself belong into "rows".`);
   }
 }
+
+/** A little smaller, so that it may touch a room; what is thin stays. */
+const shrunk = (size: number): number => Math.max(size - 2 * TINY, Math.min(size, 0.02));
 
 function solidOf({ collision, size }: Fields): { shape: CollisionShape; where: string }[] {
   if (collision === 'box' && isObj(size)) {
@@ -296,10 +300,12 @@ function solidOf({ collision, size }: Fields): { shape: CollisionShape; where: s
 function straightRooms(g: Garage, r: StraightRamp, name: string): Room[] {
   const f = g.floors[r.floor]!;
   const { open, length, depthAt } = openLength(r, f);
-  const rooms: Room[] = [{ ring: stripe(r, -MAX.before, 0), low: 0, high: -MAX.over, what: `the ${MAX.before} m in front of ${name}` }];
+  // (each part goes a little over the next one: nothing thin stands between two)
+  const over = 2 * TINY;
+  const rooms: Room[] = [{ ring: stripe(r, -MAX.before, over), low: 0, high: -MAX.over, what: `the ${MAX.before} m in front of ${name}` }];
   for (let s = 0; s < length; s++) {
     const t = Math.min(length, s + 1);
-    rooms.push({ ring: stripe(r, s, t), low: depthAt(t), high: s < open ? depthAt(s) - MAX.over : f.depth - f.clear, what: name });
+    rooms.push({ ring: stripe(r, s - over, t + over), low: depthAt(t), high: s < open ? depthAt(s) - MAX.over : f.depth - f.clear, what: name });
   }
   return rooms;
 }
