@@ -392,13 +392,13 @@ export function wearPaint(material: Material): void {
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>\nvarying vec2 vtPaintAt;\nuniform sampler2DArray vtWear;\n${PHOTO_GLSL}\nvec2 vtPaintSlope = vec2(0.0);`)
       .replace('#include <color_fragment>', /* glsl */ `#include <color_fragment>
-  {
+  if (vtPhotoOn > 0.5) {
     vec4 stones = vtPhotoAt(${photoLayer('asphalt')}, vtPaintAt * ${photoScale('asphalt')});
     float broad = texture(vtWear, vec3(vtPaintAt * vec2(0.13, 0.09), 1.0), 1.5).g + 0.5 * texture(vtWear, vec3(vtPaintAt.yx * vec2(0.031, 0.043), 2.0), 3.0).g - 0.75;
     float thin = smoothstep(-0.02, 0.16, broad);
     float left = clamp(1.0 - 0.75 * thin - (0.35 + 1.3 * thin) * max(stones.x - 1.0, 0.0), 0.12, 1.0);
-    diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.1) * stones.x, diffuseColor.rgb * (0.86 + 0.1 * stones.x), left), vtPhotoOn);
-    vtPaintSlope = 0.8 * stones.yz * vtPhotoOn;
+    diffuseColor.rgb = mix(vec3(0.1) * stones.x, diffuseColor.rgb * (0.86 + 0.1 * stones.x), left);
+    vtPaintSlope = 0.8 * stones.yz;
   }`)
       .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n  normal = normalize(normal + (viewMatrix * vec4(vtPaintSlope.x, 0.0, vtPaintSlope.y, 0.0)).xyz);');
   };
