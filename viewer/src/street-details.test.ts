@@ -45,6 +45,10 @@ test('the side street gives way to the wider one, whose signs say so; each looks
   assert.ok(give.x > 2.5 && give.x < 4.5 && give.z > 8 && give.z < 11 && give.dz > 0.99, JSON.stringify(give));
   // from the west on the south side, from the east on the north side
   for (const s of way) if (s !== give) assert.ok(s.x * s.z < 0 && Math.abs(s.x) > 7 && s.x * s.dx > 0, JSON.stringify(s));
+  // between the towns too, but no post hangs in the air beside a road on a dam
+  const wild = (x: number, z: number): StreetGround => ({ ...beside(x, z), paved: 0 });
+  const country = (drop: number): Sign[] => furnish(corner(), 0, 0, 200, wild, (x, z) => 10 - (wild(x, z).clear > 0 ? drop : 0), undefined, undefined, { e0: 0, n0: 0 }).signs;
+  assert.deepEqual([country(0.3).length, country(1).length], [3, 0]);
   // two streets of one width: nobody is told anything
   const same = new RoadNetwork([street({ points: [-120, 10, 0, 0, 10, 0] }), street({ points: [0, 10, 0, 120, 10, 0] }), street({ points: [0, 10, 0, 0, 10, 120] })], 32, [{ points: [0, 10, 0, -7, 10, -5, -7, 10, 5, -3, 10, 8, 3, 10, 8, 7, 10, 5, 7, 10, -5] }]);
   assert.equal(all(same, beside).signs.filter((s) => s.sign === 'yield' || s.sign === 'priority').length, 0);
@@ -105,6 +109,16 @@ test('the small things are a choice, are not there at low quality, and give way 
   // it lies there also when everything is placed again
   life.update([new Vector3(0, 12, 0)], 'high', src, 9000, true);
   assert.ok(new Vector3().setFromMatrixColumn(at(0), 1).y < 0.1);
+  // and stands again when nobody is near: not yet while another player is
+  const lies = (): boolean => {
+    life.update([new Vector3(0, 12, 0)], 'high', src, 9500, true);
+    return new Vector3().setFromMatrixColumn(at(0), 1).y < 0.1;
+  };
+  const far = new Vector3(400, 12, 0);
+  life.update([far, new Vector3(0, 12, 0)], 'high', src, 9100, true);
+  assert.ok(lies());
+  life.update([far], 'high', src, 9200, true);
+  assert.ok(!lies());
 
   life.details = false;
   // (the search takes a few frames on a slow computer)

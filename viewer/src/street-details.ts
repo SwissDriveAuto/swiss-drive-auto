@@ -5,12 +5,13 @@
  *
  * - **Guessed:** none of them is mapped. They are seeded by their place
  *   (street-places.ts), so they are always the same ones, and only where the
- *   land beside the street is paved: in towns. A sign says only what the drawn
- *   streets say: a crossing before a crossing, and at a junction of a side
- *   street with a wider one who gives way. No sign has a number or a name.
+ *   land beside the street is paved: in towns (but for the signs of crossings
+ *   and junctions). A sign says only what the drawn streets say: a crossing
+ *   before a crossing, and at a junction of a side street with a wider one who
+ *   gives way. No sign has a number or a name.
  * - **Only drawn:** nothing here stops a vehicle or counts in a race, whatever
  *   the graphics. Signs and bins that a vehicle runs into fall over (`fallOf`),
- *   and stay there until the player is far away.
+ *   and stand again when nobody is near any more (`STANDS_AGAIN`).
  * - **Drawing** (street-life.ts): one draw for each kind.
  */
 import { BufferAttribute, CanvasTexture, CylinderGeometry, LinearFilter, LinearMipmapLinearFilter, Matrix4, MeshLambertMaterial, PlaneGeometry, Quaternion, SRGBColorSpace, Vector3, type BufferGeometry, type Material, type Texture } from 'three';
@@ -55,8 +56,8 @@ export const DETAIL = { share: 0.5, most: 110 } as const;
 const COVER = { slot: 26, share: 0.6, size: 0.68 } as const;
 const GRATE = { slot: 19, share: 0.8, length: 0.5, wide: 0.34, edge: 0.26 } as const;
 const PATCH = { slot: 17, share: 0.3 } as const;
-/** The places of a sign's post from the edge of the street, of which it has the first with `room` around it (the land cover is coarse), and how far it stands before what it is about, m. */
-const SIGN = { beside: [0.6, 0.85, 1.1, 1.4], room: 0.2, before: 0.9 } as const;
+/** The places of a sign's post from the edge of the street, of which it has the first with `room` around it (the land cover is coarse), how far it stands before what it is about, and how far below the street the ground may be (its post goes 0.3 m into it), m. */
+const SIGN = { beside: [0.6, 0.85, 1.1, 1.4], room: 0.2, before: 0.9, drop: 0.45 } as const;
 /** A street is wider than another from this much of half a width on, m. */
 const WIDER = 0.45;
 /** How many of the lamps have a bin, and a sign that forbids to park. */
@@ -126,12 +127,13 @@ interface AtCrossing {
   half: number;
 }
 
-/** A sign for those who come along (ux, uz): beside the street of this half width through (x, z), on their right, where it is free. */
+/** A sign for those who come along (ux, uz): beside the street of this half width through (x, z), on their right, where it is free and the ground does not fall away under its post. */
 function signAt({ ground, terrain }: DetailSource, x: number, z: number, ux: number, uz: number, half: number, street: number, sign: SignKind): Sign[] {
   for (const beside of SIGN.beside) {
     const [px, pz] = [x - uz * (half + beside), z + ux * (half + beside)];
     if ((ground(px, pz)?.clear ?? 0) < SIGN.room) continue;
     const y = terrain(px, pz);
+    if (y !== undefined && y < street - SIGN.drop) continue;
     return [{ x: px, y: y === undefined ? street : Math.min(street + 0.4, Math.max(y, street - 0.2)), z: pz, dx: -ux, dz: -uz, sign }];
   }
   return [];
@@ -193,8 +195,10 @@ export function besideLamps(src: DetailSource, lamps: readonly Standing[], bench
 
 // ------------------------------------------------------------------ what a vehicle runs into
 
-/** Something that was run over: the way it went, how far, and when, ms. */
+/** Something that was run over: where it stood, the way it went, how far, and when, ms. */
 export interface Fall {
+  x: number;
+  z: number;
   dx: number;
   dz: number;
   far: number;
@@ -202,6 +206,8 @@ export interface Fall {
 }
 /** How long it takes to fall, ms. */
 export const FALL_MS = 420;
+/** It stands again when every camera is this far away, m: farther than such things are drawn (`DETAIL`). */
+export const STANDS_AGAIN = 200;
 /** Half a vehicle's length and width, with half of the thing, m. */
 const RAM = { along: 2.3, across: 1.05 } as const;
 
@@ -217,7 +223,7 @@ export function fallOf(s: Standing, x: number, z: number, vx: number, vz: number
   // a little to the side where it was hit
   const [fx, fz] = [dx - dz * across * 0.5, dz + dx * across * 0.5];
   const l = Math.hypot(fx, fz);
-  return { dx: fx / l, dz: fz / l, far: Math.min(3, speed * 0.13), at };
+  return { x: s.x, z: s.z, dx: fx / l, dz: fz / l, far: Math.min(3, speed * 0.13), at };
 }
 
 const lean = new Quaternion();

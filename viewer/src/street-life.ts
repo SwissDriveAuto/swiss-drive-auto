@@ -60,7 +60,7 @@ import { CROSSING_MIN_WIDTH, type PlacedCrossing } from './road-crossings.ts';
 import { wearPaint } from './road-material.ts';
 import { RoadNetwork, type Segment } from './roadnet.ts';
 import { kerbMaterial, kerbsAlong, kerbsAround, kerbShape, PAVED, type Kerb, type KerbSource, type StreetGround, type WallFrom } from './sidewalks.ts';
-import { besideLamps, binGeometry, decalGeometry, decalMaterial, decalsAlong, DETAIL, FALL_MS, fallOf, fell, noDetails, signCell, signGeometry, signMaterial, signsOfCrossing, signsOfWay, type Decal, type Fall, type StreetDetails } from './street-details.ts';
+import { besideLamps, binGeometry, decalGeometry, decalMaterial, decalsAlong, DETAIL, FALL_MS, fallOf, fell, noDetails, signCell, signGeometry, signMaterial, signsOfCrossing, signsOfWay, STANDS_AGAIN, type Decal, type Fall, type StreetDetails } from './street-details.ts';
 import { facing, type StreetObjects } from './street-objects.ts';
 import { eachSlot, isFree, kindOf, NO_ORIGIN, placeSeed, stretchSeed, type MapOrigin } from './street-places.ts';
 import { benchGeometry, coloured, CYCLE, fountainGeometry, furnitureNear, groundHeight, lampGeometry, lightSignals, noFurniture, PHASE, postsOf, shelterGeometry, shineAtNight, signalGeometry, standing, stopGeometry, type Standing, type StreetFurniture } from './street-furniture.ts';
@@ -971,7 +971,9 @@ export class StreetLife implements TrunkSource {
       changed = true;
     }
     for (let i = 0; i < eyes.length; i++) if (this.furnish(this.circle(i), eyes[i]!, quality, src, now, force)) changed = true;
-    if (changed) this.share();
+    if (!changed) return;
+    for (const [place, f] of this.fallen) if (eyes.every((e) => Math.hypot(e.x - f.x, e.z - f.z) > STANDS_AGAIN)) this.fallen.delete(place);
+    this.share();
   }
 
   /** Puts them around `eye` now, for the camera at the place `index`; what the others have stays. */
@@ -1164,8 +1166,7 @@ export class StreetLife implements TrunkSource {
         items[list].forEach((s, i) => {
           drawn.get(name)!.setMatrixAt(i, ahead(m, s));
         });
-    // (what lies there already; far from everyone it stands again)
-    if (this.fallen.size > 200) this.fallen.clear();
+    // (what lies there already)
     if (this.fallen.size) this.lean(circle);
     if (signals.length) {
       const phase = circle.signals.getAttribute(PHASE) as InstancedBufferAttribute;
