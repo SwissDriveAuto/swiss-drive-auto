@@ -6,7 +6,7 @@ Works and data from others that this project uses. Thank you to everyone who sha
 
 ## Models and textures
 
-The shapes of the landmarks are open data of swisstopo. The other vehicles, the trees, the facades and the street objects are built by our own code; the grain of streets, lawns, walls and roofs and the sky by day come from photographs of [Poly Haven](https://polyhaven.com).
+The shapes of the landmarks are open data of swisstopo. The other vehicles, the trees, the facades and the street objects are built by our own code; the grain of streets, lawns, walls and roofs and the clouds of the sky come from photographs of [Poly Haven](https://polyhaven.com), the leaves, needles and bark of the trees from those of [ambientCG](https://ambientcg.com).
 
 | Title | Author | Files | Licence | Changes |
 |---|---|---|---|---|
