@@ -108,6 +108,22 @@ test('the menu lists the pages in the order they were added, then the settings',
   assert.equal(g.paused, true, 'the settings are open now');
 });
 
+test('an entry of a host has its icon, and the one with `last` stays at the end and looks different', () => {
+  const g = game();
+  const run = () => undefined;
+  g.slots.add('menu.actions', { id: 'out', title: 'Out', icon: 'exit', last: true, run });
+  g.slots.add('menu.actions', { id: 'plain', title: 'Plain', run });
+  g.gear.click();
+  assert.deepEqual(g.labels(), ['Settings', 'Credits', 'Plain', 'Out']);
+  g.slots.add('menu.actions', { id: 'late', title: 'Late', icon: 'picture', run });
+  assert.deepEqual(g.labels(), ['Settings', 'Credits', 'Plain', 'Late', 'Out']);
+  const icons = g.root.children.map((b) => b.children[0]!.children.length);
+  assert.deepEqual(icons, [1, 1, 0, 1, 1]);
+  assert.deepEqual(g.root.children.map((b) => b.classList.contains('menu-last')), [false, false, false, false, true]);
+  dom.press('End');
+  assert.equal(dom.focused.textContent, 'Out');
+});
+
 test('the keyboard: open, move, choose, Escape closes the topmost first and the focus goes back to the button', () => {
   const g = game();
   let shown = 0;
