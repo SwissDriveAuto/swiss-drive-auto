@@ -17,12 +17,13 @@ import jpeg from 'jpeg-js';
 import { SKY_RIM } from '../../viewer/src/sky-photo.ts';
 
 /**
- * `exposure`: × the light of the panorama; `gain`: × its red, green and blue; `saturation`: 1 as it is; `sun`: how high
- * the sun of the game stands, degrees (the picture is bent a little so that its own sun is there); `quality`: of the JPEG.
+ * `exposure`: × the light of the panorama; `gain`: × its red, green and blue; `saturation`: 1 as it is, and `pale`: the
+ * share of it that the brightest lights lose, as on film; `sun`: how high the sun of the game stands, degrees (the
+ * picture is bent a little so that its own sun is there); `quality`: of the JPEG.
  */
 export const SKIES = {
-  day: { id: 'kloofendal_48d_partly_cloudy_puresky', exposure: 0.92, gain: [0.92, 1.05, 1.0], saturation: 0.9, sun: 48, quality: 84 },
-  evening: { id: 'kloppenheim_06_puresky', exposure: 0.235, gain: [1.55, 0.96, 0.78], saturation: 1.35, sun: 17, quality: 84 },
+  day: { id: 'kloofendal_48d_partly_cloudy_puresky', exposure: 0.92, gain: [0.92, 1.05, 1.0], saturation: 0.9, pale: 0, sun: 48, quality: 84 },
+  evening: { id: 'kloppenheim_06_puresky', exposure: 0.235, gain: [1.55, 0.96, 0.78], saturation: 1.35, pale: 0.55, sun: 17, quality: 84 },
 };
 const SIDE = 2048;
 
@@ -87,7 +88,7 @@ const curve = (x) => (x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14);
 const display = (x) => (x <= 0.0031308 ? 12.92 * x : 1.055 * x ** (1 / 2.4) - 0.055);
 
 /** The disc of a panorama, RGBA. */
-export function discOf(sky, { exposure, gain, saturation, sun }, side = SIDE) {
+export function discOf(sky, { exposure, gain, saturation, pale = 0, sun }, side = SIDE) {
   const { width, height, rgb } = sky;
   const from = sunOf(sky);
   const wanted = (sun * Math.PI) / 180;
@@ -122,7 +123,9 @@ export function discOf(sky, { exposure, gain, saturation, sun }, side = SIDE) {
       const c = sum.map((v, i) => Math.max(0, (v / (SAMPLES * SAMPLES)) * exposure * gain[i]));
       const grey = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
       const o = (py * side + px) * 4;
-      for (let i = 0; i < 3; i++) data[o + i] = Math.round(255 * Math.min(1, display(Math.min(1, curve(Math.max(0, grey + (c[i] - grey) * saturation))))));
+      const bright = Math.min(1, Math.max(0, (grey - 0.35) / 1.4));
+      const rich = saturation * (1 - pale * bright * bright * (3 - 2 * bright));
+      for (let i = 0; i < 3; i++) data[o + i] = Math.round(255 * Math.min(1, display(Math.min(1, curve(Math.max(0, grey + (c[i] - grey) * rich))))));
     }
   return data;
 }
