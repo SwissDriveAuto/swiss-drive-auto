@@ -117,6 +117,34 @@ test('a car drives on the outer lane to both floors, and out on the inner lane',
   assert.ok(Math.abs(s.d.car.position.y - s.terrain(s.d.car.position.x, s.d.car.position.z)) < 0.03);
 });
 
+test('a round ramp that is open all around: no wheel falls or jumps at the door of a hall', () => {
+  // the outline of the hall leaves the circle between two of its steps, where a hairline gap was
+  const open = (rim: number, to: number, floors: number) => (g: Garage): Garage => ({
+    ...g,
+    ramps: g.ramps.map((r) => ({ ...(r as RoundRamp), street: undefined, rim })),
+    floors: g.floors.slice(0, floors).map((f) => ({ ...f, outline: f.outline.map((p) => ('around' in p ? { ...p, from: 360 - to, to } : p)) })),
+  });
+  for (const rim of [0, 2.5]) for (const to of [90, 88, 91.7]) for (const floors of [1, 2]) {
+    const s = scene('lugano-piazza-castello', open(rim, to, floors));
+    const { around, outside } = s.g.ramps[0] as RoundRamp;
+    for (const f of s.g.floors) {
+      const y = s.g.height - f.depth;
+      // (at less than `to` the rock is behind the wall: a wheel there stays as high as the others)
+      for (let a = 82; a < 156; a += 0.31) for (let r = outside - 0.05; r < outside + 0.03; r += 0.002) {
+        const [x, z] = s.toWorld(...onCircle(around, r, a));
+        const ground = s.garages.groundAt(x, z, y, s.terrain(x, z))!;
+        assert.ok(Math.abs(ground - y) < 0.05, `rim ${rim}, hall to ${to}: ${(ground - y).toFixed(2)} m at ${a.toFixed(1)} degrees, ${r.toFixed(3)} m`);
+      }
+    }
+  }
+  const s = scene('lugano-piazza-castello', open(2.5, 91.7, 2));
+  const way: [number, number][] = [[9, 21], [0, 17], [-5, 13], [-9, 7.5], ...circle(11.4, 160, 428), [-1.5, 12.2], [-6, 14], [-14, 11], [-24, 8]];
+  put(s, way[0]!, way[1]!);
+  const { jump, lowest } = drive(s, way);
+  assert.ok(jump < 0.03, `${jump}`);
+  assert.ok(Math.abs(lowest - (s.g.height - s.g.floors[0]!.depth)) < 0.03, `${lowest - s.g.height}`);
+});
+
 test('a person walks down the stairs to both floors, along the hall, and out by the ramp', () => {
   const s = scene('lugano-piazza-castello');
   const walker = new Walker(s.world);

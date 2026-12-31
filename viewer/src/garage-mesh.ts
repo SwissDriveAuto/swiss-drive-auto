@@ -305,8 +305,12 @@ function roundRamp(b: Builder, g: Garage, r: RoundRamp, at: (depth: number) => n
     const under = Math.min(1, Math.max(0, (degrees - shade) / 50));
     return { sky: (1 - spiral.depthAt(degrees) / 5.5) * (1 - under), lamp: 0.08 + 0.42 * under };
   };
-  // whole steps, so the corners lie on those of the outer wall and of the opening
-  const steps = [...new Set([spiral.start, ...arcSteps(spiral.start, spiral.end), spiral.end])].sort((p, q) => p - q);
+  const turned = (d: number): number => Math.round((((d % 360) + 360) % 360) * 1e6) / 1e6;
+  /** Corners of the floors on the circle. */
+  const corners = new Set(g.floors.flatMap((f) => ringOf(f.outline)).filter((p) => Math.abs(Math.hypot(p[0] - around[0], p[1] - around[1]) - r.outside) < 0.1).map((p) => turned(degreesOf(p, around))));
+  // whole steps, so the corners lie on those of the outer wall and of the opening; and at each corner of a floor, or a hairline gap stays between the two where a wheel falls through
+  const joints = [...corners].flatMap((c) => spiral.landings.map((_, i) => c + 360 * (i + 1))).filter((d) => d < spiral.end && spiral.landings.some(([l0, l1]) => d > l0 && d < l1));
+  const steps = [...new Set([spiral.start, ...arcSteps(spiral.start, spiral.end), ...joints, spiral.end])].sort((p, q) => p - q);
   const rings = [r.core, (r.core + r.divider) / 2, r.divider, (r.divider + r.outside) / 2, r.outside];
   for (let i = 0; i + 1 < steps.length; i++) {
     const [s, t] = [steps[i]!, steps[i + 1]!];
@@ -352,9 +356,6 @@ function roundRamp(b: Builder, g: Garage, r: RoundRamp, at: (depth: number) => n
     while (d + 360 <= spiral.end + 1e-6) d += 360;
     return d;
   };
-  const turned = (d: number): number => Math.round((((d % 360) + 360) % 360) * 1e6) / 1e6;
-  /** Corners of the floors on the circle. */
-  const corners = new Set(g.floors.flatMap((f) => ringOf(f.outline)).filter((p) => Math.abs(Math.hypot(p[0] - around[0], p[1] - around[1]) - r.outside) < 0.1).map((p) => turned(degreesOf(p, around))));
   // (also cut where the lanes meet the floors, and where the outline of a floor leaves the circle; such a corner lies on the straight side of the circle, as the floor's outline does)
   const onSide = (radius: number, degrees: number): Vec2 => {
     if (corners.has(degrees)) return point(radius, degrees);
