@@ -362,8 +362,9 @@ const DRIVE_WALLS_REACH = 60;
 /** The walls are drawn as far as the roads, but no farther than this, m: beyond, they are a pixel high. */
 const WALLS_RADIUS = 800;
 /**
- * In a realistic race, so must the mapped street objects there, but a vehicle waits for them no longer than this, ms:
- * then it drives on without them, and the run is not one on the map's build (`objectsKnownAt`).
+ * In a realistic race, so must the mapped street objects there, and the tunnels and rails, where no car is parked, but a
+ * vehicle waits for them no longer than this, ms: then it drives on without them, and the run is not one on the map's
+ * build (`objectsKnownAt`).
  */
 const OBJECTS_WAIT_MS = 10000;
 /** Object tiles are loaded this much farther than the centrelines, m: beside every road that is loaded it is known what is mapped (street-objects.ts). */
@@ -855,6 +856,10 @@ export class WorldStreamer implements Scenery {
   private readonly failures = new Map<string, FileTrouble>();
   /** Tunnel and rail files whose read failed, waiting to be read again. */
   private readonly rereads = new Map<string, { run: () => void; timer: ReturnType<typeof setTimeout> }>();
+  /** Those being read: no car is parked and no lamp stands at a portal or on the tracks. */
+  private readonly clearingsComing = new Set<string>();
+  /** The files of both kinds that a realistic race found unread when it began (those of a block that joins later hold nobody who drives). */
+  private clearingsAtStart: readonly string[] = [];
   /** A screen covers the game until the picture near the player is finished (`coverView`). */
   private covered = false;
   /** The files of that picture that are there (one that failed or is missing counts), and for how many updates all of them have been. */
@@ -1139,6 +1144,7 @@ export class WorldStreamer implements Scenery {
     const fresh = files.filter((f) => !this.tunnelFiles.has(f));
     if (!tunnels || !fresh.length) return;
     for (const f of fresh) this.tunnelFiles.set(f, undefined);
+    for (const f of fresh) this.clearingsComing.add(f);
     void Promise.all(
       fresh.map((f) =>
         this.readOnce(f, () => {
@@ -1153,6 +1159,7 @@ export class WorldStreamer implements Scenery {
           }),
       ),
     ).then(() => {
+      for (const f of fresh) this.clearingsComing.delete(f);
       if (this.closed) return;
       tunnels.setPortals([...this.tunnelFiles.values()].filter((f): f is TunnelsFile => !!f));
       for (const f of fresh) {
@@ -1163,11 +1170,17 @@ export class WorldStreamer implements Scenery {
     });
   }
 
+  /** What a realistic race still waits for of `clearingsAtStart`: being read, or failed and tried again. */
+  private get clearingsAwaited(): string[] {
+    return this.obstaclesAwaited ? this.clearingsAtStart.filter((f) => this.clearingsComing.has(f) || this.rereads.has(f)) : [];
+  }
+
   /** Reads rail files not read yet and adds their tracks; a package without any never gets the layer. */
   private readRails(files: readonly string[]): void {
     const fresh = files.filter((f) => !this.railFiles.has(f));
     if (!fresh.length) return;
     for (const f of fresh) this.railFiles.set(f, undefined);
+    for (const f of fresh) this.clearingsComing.add(f);
     void Promise.all(
       fresh.map(async (f) => {
         try {
@@ -1183,6 +1196,7 @@ export class WorldStreamer implements Scenery {
         }
       }),
     ).then(() => {
+      for (const f of fresh) this.clearingsComing.delete(f);
       if (this.closed) return;
       if (!this.tracks) {
         const adopt = (m: Material): void => {
@@ -1820,7 +1834,10 @@ export class WorldStreamer implements Scenery {
    * `race`: it waits for the land cover, which says where the ground beside the roads is hard (`hardGroundAt`).
    */
   setObstacles(rules: ObstacleRules, awaited = false, race = awaited): void {
-    if (awaited && !this.obstaclesAwaited) this.objectsWait.length = 0;
+    if (awaited && !this.obstaclesAwaited) {
+      this.objectsWait.length = 0;
+      this.clearingsAtStart = [...this.clearingsComing, ...this.rereads.keys()];
+    }
     this.obstaclesAwaited = awaited;
     this.coverAwaited = race;
     this.street.setRules(rules);
@@ -3594,7 +3611,7 @@ export class WorldStreamer implements Scenery {
   /**
    * Whether a vehicle may drive at (x, z): the terrain under it is loaded at the level the roads are fitted to (or the
    * finest built there, if coarser), and so are the road centrelines near it (the driving surface, bridge decks,
-   * tunnels) and the walls beside them, in a race the land cover too, and in a realistic one for a while (`OBJECTS_WAIT_MS`) the mapped street objects. A file that is missing or broken for good
+   * tunnels) and the walls beside them, in a race the land cover too, and in a realistic one for a while (`OBJECTS_WAIT_MS`) the mapped street objects, and the tunnels and rails that keep places clear of parked cars. A file that is missing or broken for good
    * is not waited for. The lists of the landmarks and the extra objects are waited for too, as long as they are tried. Outside the package's tiles there is nothing to wait for. `seat`: whose vehicle asks (each waits for itself).
    */
   drivableAt(x: number, z: number, seat = 0): DriveData {
@@ -3643,7 +3660,7 @@ export class WorldStreamer implements Scenery {
         if (has(key) && this.isLost(key)) data.lost.push(key);
       }
     if (this.obstaclesAwaited && this.obstaclesStand) {
-      const waiting = this.objectsNear(x, z).map((o) => `objects:${o.id}`).filter((k) => status(k) !== 'done');
+      const waiting = [...this.objectsNear(x, z).map((o) => `objects:${o.id}`), ...this.clearingsAwaited.map((f) => `file:${f}`)].filter((k) => status(k) !== 'done');
       if (!waiting.length) this.objectsWait[seat] = undefined;
       else if (performance.now() - (this.objectsWait[seat] ??= performance.now()) < OBJECTS_WAIT_MS) for (const k of waiting) has(k);
     }
@@ -3654,8 +3671,9 @@ export class WorldStreamer implements Scenery {
     return this.objectTiles.filter((t) => boxDistanceXz(t.box, x, z) <= DRIVE_LINES_REACH);
   }
 
-  /** Whether what stands near (x, z) is the package's: false while a file of the street objects is not loaded, and where one, or the land cover that places the parked cars, lamps and trees, is missing or cannot be read. */
+  /** Whether what stands near (x, z) is the package's: false while a file of the street objects, or one of the tunnels and rails that keep places clear, is not loaded, and where one, or the land cover that places the parked cars, lamps and trees, is missing or cannot be read. */
   objectsKnownAt(x: number, z: number): boolean {
+    if (this.clearingsAwaited.length) return false;
     if (this.coverNear(x, z, DRIVE_COVER_REACH).some((n) => this.isLost(groundKey(n.id)))) return false;
     return this.objectsNear(x, z).every((t) => {
       const it = this.items.get(`objects:${t.id}`);

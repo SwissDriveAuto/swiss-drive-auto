@@ -39,7 +39,7 @@ const drivable = (w: WorldStreamer) => {
 };
 
 /** The world with this answer for its objects file, and a clock that the test moves. */
-function world(t: TestContext, objects: () => Promise<ArrayBuffer | undefined>, lines: () => ArrayBuffer | undefined = () => bytes(LINES), more: { manifest?: object; fetch?: (file: string) => ArrayBuffer | undefined } = {}) {
+function world(t: TestContext, objects: () => Promise<ArrayBuffer | undefined>, lines: () => ArrayBuffer | undefined = () => bytes(LINES), more: { manifest?: object; fetch?: (file: string) => ArrayBuffer | undefined | Promise<ArrayBuffer | undefined> } = {}) {
   const clock = { now: 1000 };
   t.mock.method(performance, 'now', () => clock.now);
   const warn = t.mock.method(console, 'warn', () => undefined);
@@ -112,6 +112,36 @@ test('a realistic race waits for a slow objects file, but not for ever', async (
   answer(bytes(OBJECTS));
   await frames();
   assert.equal(w.objectsKnownAt(500, 500), true);
+});
+
+test('a realistic race waits as long for the rails and tunnels too, where no car is parked; one that is missing is not waited for', async (t) => {
+  for (const file of ['rails.json', 'tunnels.json'])
+    await t.test(file, async (t2) => {
+      let answer: (b?: ArrayBuffer) => void = () => {};
+      const asked: string[] = [];
+      const { w, frames, race } = world(t2, async () => bytes(OBJECTS), undefined, {
+        manifest: { rails: { files: ['rails.json'] }, tunnels: { files: ['tunnels.json'] } },
+        fetch: (f) => {
+          asked.push(f);
+          return f === file ? new Promise((r) => (answer = r)) : f === 'more-rails.json' ? new Promise(() => {}) : undefined;
+        },
+      });
+      await frames();
+      assert.equal(w.drivableAt(500, 500).ok, true, 'free driving waits for neither');
+      race('realistic');
+      assert.deepEqual([drivable(w), w.objectsKnownAt(500, 500)], [{ ok: false, failed: false }, false]);
+      await frames(10500);
+      assert.deepEqual([drivable(w).ok, w.objectsKnownAt(500, 500)], [true, false], 'not for ever, and the run says so');
+      answer();
+      await frames();
+      assert.deepEqual([drivable(w).ok, w.objectsKnownAt(500, 500)], [true, true]);
+      // a block that joins far away while one drives holds nobody
+      const { manifest } = w;
+      w.extend({ ...manifest, area: { ...manifest.area, maxX: 2000 }, grid: { ...manifest.grid, cols: 2 }, terrain: { ...manifest.terrain, tiles: [...manifest.terrain.tiles, [0, 1, 0, 0, 1, 0]] }, rails: { files: ['rails.json', 'more-rails.json'] } } as WorldManifest);
+      await frames();
+      assert.ok(asked.includes('more-rails.json'));
+      assert.deepEqual([drivable(w).ok, w.objectsKnownAt(500, 500)], [true, true]);
+    });
 });
 
 test('an objects file that is missing or broken counts as empty, with a warning, and not as the build of the map', async (t) => {
