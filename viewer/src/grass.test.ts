@@ -176,6 +176,19 @@ test('grass far from the camera is forgotten: its ground may have loaded again m
   assert.equal(height(), 3);
 });
 
+test('flowers stand in the grass, unless the trees are bare', () => {
+  const grass = new Grass();
+  const shader = { uniforms: {} as Record<string, { value: unknown }>, vertexShader: '', fragmentShader: '' };
+  grass.mesh.material.onBeforeCompile(shader as never, { getContext: () => ({ getContextAttributes: () => ({ antialias: true }) }) } as never);
+  const blooms = shader.uniforms.vtBlooms!;
+  assert.equal(blooms.value, 1);
+  grass.blooms = false;
+  assert.equal(blooms.value, 0);
+  grass.blooms = true;
+  assert.equal(blooms.value, 1);
+  grass.dispose();
+});
+
 test('two cameras have the grass of both, each patch once, and one of them high above has none', () => {
   const src = { detail: () => new Texture(), version: () => 1, ground: () => lawn };
   const count = (...eyes: [number, number][]) => {

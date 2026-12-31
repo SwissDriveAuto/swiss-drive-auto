@@ -155,6 +155,7 @@ export function tuftGeometry(): BufferGeometry {
 const VERTEX_HEAD = /* glsl */ `
 attribute vec4 vtTuft;
 uniform vec2 vtGrassReach;
+uniform float vtBlooms;
 uniform float vtTime;
 uniform float vtSnow;
 uniform sampler2D vtDetB;
@@ -185,7 +186,7 @@ const VERTEX_BODY = /* glsl */ `
     size.y *= 0.75 + 0.5 * fract(s * 17.0);
     // which bunch: ears where the grass is tall, flowers in places
     float pick = fract(s * 71.0);
-    float flowers = smoothstep(0.52, 0.7, texture2D(vtDetB, mat2(0.6, -0.8, 0.8, 0.6) * p * (1.0 / 31.0) + 0.7).a);
+    float flowers = vtBlooms * smoothstep(0.52, 0.7, texture2D(vtDetB, mat2(0.6, -0.8, 0.8, 0.6) * p * (1.0 / 31.0) + 0.7).a);
     float bunch = lawn ? 0.0 : 1.0;
     if (kind != 1.0 && pick < (lawn ? 0.12 : 0.3) * flowers) {
       // (on one of its cards)
@@ -293,7 +294,7 @@ interface Look {
 export class Grass {
   readonly mesh: Mesh<InstancedBufferGeometry, MeshLambertMaterial>;
   private readonly patches = new Map<number, Patch>();
-  private readonly uniforms = { vtGrassReach: { value: { x: 0, y: 0 } }, vtDetB: { value: null as Texture | null }, vtGrassPicture: { value: null as Texture | null } };
+  private readonly uniforms = { vtGrassReach: { value: { x: 0, y: 0 } }, vtBlooms: { value: 1 }, vtDetB: { value: null as Texture | null }, vtGrassPicture: { value: null as Texture | null } };
   private room = 0;
   private level: Detail | undefined;
   /** The patches in reach, for the squares that the cameras are over and the ground's version; and those of them that must still be planted, the nearest last. */
@@ -311,6 +312,11 @@ export class Grass {
   /** The cameras near enough to the ground to see the grass. */
   private readonly low: GrassEye[] = [];
   private readonly way = new Vector3();
+
+  /** Whether flowers stand in the grass: not while the trees are bare. */
+  set blooms(on: boolean) {
+    this.uniforms.vtBlooms.value = on ? 1 : 0;
+  }
 
   /** `fade`: patches the material like the rest of the world (lighting.ts; it also brings the time). */
   constructor(fade?: (m: Material) => void) {

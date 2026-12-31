@@ -1937,6 +1937,7 @@ export class WorldStreamer implements Scenery {
     const bare = this.season === 'winter';
     this.trees.setBare(bare);
     this.cards.setBare(bare);
+    this.grass.blooms = !bare;
     if (this.groundLook) this.groundLook.bare.value = bare ? 1 : 0;
   }
 
