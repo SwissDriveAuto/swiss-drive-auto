@@ -110,7 +110,7 @@ import { byte, cellular, fbm, hash, tilingTexture } from './procedural.ts';
 import type { Point3Like } from './tiles.ts';
 import { still } from './still.ts';
 import { FAR, LOD_DISTANCE, NearTrees, type NearLook, type NearUniforms } from './tree-near.ts';
-import { BAND, FACING_LIGHT, FRAGMENT_BODY, FRAGMENT_HEAD, SHADOW_BODY, VERTEX_BODY, VERTEX_HEAD, type TreeUniforms } from './tree-shaders.ts';
+import { BAND, calm, FACING_LIGHT, FRAGMENT_BODY, FRAGMENT_HEAD, SHADOW_BODY, VERTEX_BODY, VERTEX_HEAD, type TreeUniforms } from './tree-shaders.ts';
 
 export { BAND, DENSITY_GLSL, type TreeUniforms } from './tree-shaders.ts';
 
@@ -1374,7 +1374,7 @@ export class TreeLayer implements TrunkSource {
     patchTrees(this.material, this.uniforms, 'vt-trees', true, this.leaf, this.twig);
     fade?.(this.material);
     this.depth = new MeshDepthMaterial({ depthPacking: RGBADepthPacking });
-    patchTrees(this.depth, this.uniforms, 'vt-trees-depth', false, this.leaf, this.twig);
+    patchTrees(this.depth, calm(this.uniforms), 'vt-trees-depth', false, this.leaf, this.twig);
     const look = (geometry: (detail: TreeDetail) => BufferGeometry): NearLook => ({ geometry: ([0, 1, 2] as const).map(geometry), material: this.material, depth: this.depth });
     this.looks = { broadleaf: look(broadleafGeometry), conifer: look(coniferGeometry) };
     this.cells = new CellSet(
@@ -1420,7 +1420,7 @@ export class TreeLayer implements TrunkSource {
     patchBareTrees(material, this.uniforms, true, this.leaf, { value: twig });
     this.fade?.(material);
     const depth = new MeshDepthMaterial({ depthPacking: RGBADepthPacking });
-    patchBareTrees(depth, this.uniforms, false, this.leaf, { value: twig });
+    patchBareTrees(depth, calm(this.uniforms), false, this.leaf, { value: twig });
     return { geometry: ([0, 1, 2] as const).map(bareBroadleafGeometry), material, depth, twig };
   }
 

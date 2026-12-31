@@ -22,6 +22,9 @@ export interface TreeUniforms {
   vtTreeLow: { value: number };
 }
 
+/** For the shadow pass: there the crowns do not swing, since what stands is not drawn into it again in every frame (sun-shadow.ts). */
+export const calm = <U extends TreeUniforms>(u: U): U => ({ ...u, vtTreeTime: { value: 0 } });
+
 export const DENSITY_GLSL = /* glsl */ `
 uniform vec3 vtTreeEye;
 uniform vec4 vtTreeBudget;

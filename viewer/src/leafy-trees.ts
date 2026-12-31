@@ -20,7 +20,7 @@ import { bareCrown, type BranchPoint, type Lobe } from './bare-trees.ts';
 import { SNOW_GLSL } from './ground-material.ts';
 import { hash } from './procedural.ts';
 import { SNOW_UP_GLSL } from './snow-cover.ts';
-import { FACING_LIGHT, FRAGMENT_BODY, FRAGMENT_HEAD, SHADOW_BODY, VERTEX_BODY, VERTEX_HEAD, type TreeUniforms } from './tree-shaders.ts';
+import { calm, FACING_LIGHT, FRAGMENT_BODY, FRAGMENT_HEAD, SHADOW_BODY, VERTEX_BODY, VERTEX_HEAD, type TreeUniforms } from './tree-shaders.ts';
 
 // ------------------------------------------------------------------ the picture
 
@@ -212,7 +212,9 @@ class Shape {
       const [up, a] = [(i / rings) * Math.PI, ((k + (i % 2) / 2) / sides) * Math.PI * 2];
       const n = new Vector3(Math.sin(up) * Math.cos(a), Math.cos(up), Math.sin(up) * Math.sin(a));
       const wide = narrow(n.y);
-      return this.corner(n.clone().multiply(radii).multiply(new Vector3(wide, 1, wide)).add(centre), n, picture, [0.5 + 0.35 * n.x + 0.1 * n.z, 0.55 + 0.35 * n.y], [0, 0], sky, 0.8, INSIDE);
+      // (each face shows the picture once, every second time the other way round: leaves as large as those outside)
+      const at: [number, number] = [i === 0 || i === rings ? 0.5 : 0.1 + 0.8 * (k % 2), 0.1 + 0.8 * (i % 2)];
+      return this.corner(n.clone().multiply(radii).multiply(new Vector3(wide, 1, wide)).add(centre), n, picture, at, [0, 0], sky, 0.8, INSIDE);
     };
     const all = Array.from({ length: rings + 1 }, (_, i) => Array.from({ length: i === 0 || i === rings ? 1 : sides }, (_, k) => at(i, k)));
     for (let i = 0; i < rings; i++)
@@ -496,8 +498,9 @@ export function leafyMaterials(uniforms: TreeUniforms & LeafUniforms, fade?: (m:
   material.customProgramCacheKey = () => 'vt-trees-leafy';
   fade?.(material);
   const depth = new MeshDepthMaterial({ depthPacking: RGBADepthPacking });
+  const still = calm(uniforms);
   depth.onBeforeCompile = (shader: WebGLProgramParametersWithUniforms) => {
-    Object.assign(shader.uniforms, uniforms);
+    Object.assign(shader.uniforms, still);
     const light = FACING_LIGHT.slice(FACING_LIGHT.indexOf('transformed -='));
     const body = BODY.replace('VT_CROWN', CROWN).replace('VT_FACING', `\n      vec3 vtTo = vec3(viewMatrix[0][2], viewMatrix[1][2], viewMatrix[2][2]);${FACE_LIGHT}\n      if (color.z > 1.5) ${light}`).replace('transformed += (vtSide', 'transformed += vtSeen * (vtSide').replace('VT_LEAF', 'if (color.z > 1.5 && color.z < 2.5) vtTwigUv.x += 0.5 * step(0.5, fract(vtR * 29.3));').replace('VT_SHADOW', `${GAPS}${SHADOW_BODY}`);
     shader.vertexShader = shader.vertexShader.replace('#include <common>', `#include <common>\nattribute vec3 color;${VERTEX_HEAD}`).replace('#include <begin_vertex>', `#include <begin_vertex>${body}`);

@@ -516,7 +516,7 @@ export class Graphics {
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = PCFShadowMap;
     this.sun.name = 'sun';
-    this.sun.shadow = new CachedSunShadow();
+    this.sun.shadow = new CachedSunShadow(renderer);
     // a tiny depth bias: casters render their back faces and lit surfaces get a normal offset, so a larger one would only let light leak under thin roofs and slabs
     this.sun.shadow.bias = -0.00002;
     this.oldSun.position.set(6, 10, 4);

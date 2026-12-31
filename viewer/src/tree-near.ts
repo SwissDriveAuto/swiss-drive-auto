@@ -8,7 +8,7 @@
  * Until then the shaders measure from the places of the last time (`vtTreeNear`), so that no tree is drawn twice or
  * not at all. From one detail to the next the two shapes share the pixels over a few metres.
  */
-import { BufferGeometry, DynamicDrawUsage, Group, InstancedBufferGeometry, InstancedInterleavedBuffer, InterleavedBufferAttribute, Mesh, Vector2, Vector3, type Camera, type Material, type OrthographicCamera } from 'three';
+import { Box3, BufferGeometry, DynamicDrawUsage, Group, InstancedBufferGeometry, InstancedInterleavedBuffer, InterleavedBufferAttribute, Mesh, Sphere, Vector2, Vector3, type Camera, type Material, type OrthographicCamera } from 'three';
 import { LastEyes, type Eye } from './eyes.ts';
 import { still } from './still.ts';
 
@@ -98,8 +98,8 @@ class NearMesh {
     return this.data;
   }
 
-  /** Draws the first `count` of the list; the first `shading` of them near. */
-  show(count: number, shading: number, look: NearLook, shadows: boolean): void {
+  /** Draws the first `count` of the list, which stand in `around`; the first `shading` of them near. */
+  show(count: number, shading: number, around: Box3, look: NearLook, shadows: boolean): void {
     if (this.look !== look) this.drop();
     if (!count) {
       if (this.mesh) this.mesh.visible = false;
@@ -108,6 +108,7 @@ class NearMesh {
     if (!this.mesh) this.make(look);
     const mesh = this.mesh!;
     this.shading = shading;
+    around.expandByScalar(TALLEST).getBoundingSphere(mesh.geometry.boundingSphere!);
     mesh.geometry.instanceCount = count;
     mesh.visible = true;
     mesh.castShadow = shadows;
@@ -139,14 +140,13 @@ class NearMesh {
     mesh.name = this.name;
     mesh.customDepthMaterial = look.depth;
     mesh.receiveShadow = true;
-    // (they stand all around the camera)
-    mesh.frustumCulled = false;
+    geo.boundingSphere = new Sphere();
     // the near part of the shadow map needs only those that can throw a shadow into it (they come first in the list)
     let all = 0;
     mesh.onBeforeShadow = (_renderer, _scene, _camera, shadowCamera: Camera) => {
       all = geo.instanceCount;
       const { left, right } = shadowCamera as OrthographicCamera;
-      if ((right - left) / 2 < NEAR_SHADOW) geo.instanceCount = Math.min(all, this.shading);
+      if ((right - left) / 2 < 1.25 * NEAR_SHADOW) geo.instanceCount = Math.min(all, this.shading);
     };
     mesh.onAfterShadow = () => (geo.instanceCount = all);
     this.root.add(mesh);
@@ -164,6 +164,9 @@ class NearMesh {
   }
 }
 
+/** No tree is higher, m. */
+const TALLEST = 40;
+
 /** So many metres of distance share a place in the order of drawing. */
 const RING = 10;
 
@@ -179,6 +182,8 @@ export class NearTrees<S extends string> {
   private found: { list: Float32Array; at: number; fade: Float32Array; d: number }[] = [];
   private n = 0;
   private readonly rings = new Int32Array(Math.ceil(LOD_DISTANCE / RING) + 2);
+  private readonly around = new Box3();
+  private readonly foot = new Vector3();
 
   constructor(root: Group, species: readonly S[]) {
     this.species = species;
@@ -258,18 +263,20 @@ export class NearTrees<S extends string> {
     let count = 0;
     for (const f of this.sorted) if (f.d >= from && f.d < to) count++;
     const data = m.room(count);
+    const around = this.around.makeEmpty();
     let k = 0;
     let shading = 0;
     for (const { list, at, fade, d } of this.sorted) {
       if (d < from || d >= to) continue;
       for (let j = 0; j < OWN; j++) data[k + j] = list[at + j]!;
+      around.expandByPoint(this.foot.fromArray(list, at));
       data[k + OWN] = fade[0]!;
       data[k + OWN + 1] = fade[1]! + kind;
       k += FLOATS;
       // (in rings: the first ring beyond ends it)
       if (d < NEAR_SHADOW) shading = k / FLOATS;
     }
-    m.show(count, shading, look, shadows);
+    m.show(count, shading, around, look, shadows);
   }
 
   /** What is drawn, by species: how many close by and how many simpler ones. */
