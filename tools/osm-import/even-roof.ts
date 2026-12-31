@@ -43,11 +43,47 @@ const put = (chain: P3[], p: P3): void => {
 const planArea = (r: readonly P3[]): number => signedArea(r.map(([x, y]) => [x, y] as const));
 
 /**
+ * The points are written in whole centimetres later. Edges of a face that are nearer to each other than this, m, can
+ * cross then, and a face that crosses itself is cut into triangles that lie outside it.
+ */
+const SPIKE = 0.02;
+/** What is flat on a roof is wider than twice this, m: a narrower strip closes to a ridge, a little above the cut. */
+const STRIP = 0.1;
+
+const cm = (v: number): number => Math.round(v * 100) / 100;
+
+/**
+ * Takes out the points where the edge of a face runs along a ridge and back beside itself. What such a spike covers, at
+ * most `SPIKE` wide, is given back as faces of its own, so that no slit stays open.
+ */
+function unspike(ring: P3[]): P3[][] {
+  const out: P3[][] = [];
+  for (let i = 0; ring.length > 2 && i < ring.length; ) {
+    const [a, b, c] = [ring.at(i - 1)!, ring[i]!, ring[(i + 1) % ring.length]!];
+    const [ux, uy, vx, vy] = [a[0] - b[0], a[1] - b[1], c[0] - b[0], c[1] - b[1]];
+    const [u, v] = [Math.hypot(ux, uy), Math.hypot(vx, vy)];
+    // how far the nearer neighbour lies from the line to the other one
+    const off = Math.abs(ux * vy - uy * vx) / Math.max(u, v, EPS);
+    if (Math.min(u, v) > EPS && (ux * vx + uy * vy <= 0 || off > SPIKE)) i++;
+    else {
+      // (in whole centimetres too, it has to be a triangle that faces up)
+      const own = [a, b, c];
+      if (Math.min(planArea(own), planArea(own.map(([x, y, z]): P3 => [cm(x), cm(y), z]))) > 1e-3) out.push(own);
+      ring.splice(i, 1);
+      // (the point before can be a tip now)
+      i = Math.max(0, i - 2);
+    }
+  }
+  return out;
+}
+
+/**
  * The faces of the roof, each with its rings, seen from above counter-clockwise.
  * `rings`: the outline counter-clockwise and its courtyards clockwise, without
  * points on straight walls. It starts at the height `z`, rises by `pitch` per
- * metre and is cut off flat after `rise` m. Undefined when it does not come out
- * right: then its faces would not cover the outline once.
+ * metre and is cut off flat after `rise` m, or a little above where only a
+ * narrow strip is left. Undefined when it does not come out right: then its
+ * faces would not cover the outline once.
  */
 export function evenRoof(rings: readonly (readonly P2[])[], z: number, pitch: number, rise: number): P3[][][] | undefined {
   const corners = new Set<Corner>();
@@ -69,6 +105,7 @@ export function evenRoof(rings: readonly (readonly P2[])[], z: number, pitch: nu
     const ring: P3[] = [];
     for (const p of [...w.left.slice(0, 1), ...w.right, ...w.left.slice(1).reverse()]) put(ring, p);
     while (ring.length > 1 && Math.hypot(ring[0]![0] - ring.at(-1)![0], ring[0]![1] - ring.at(-1)![1]) <= EPS) ring.pop();
+    faces.push(...unspike(ring).map((spike) => [spike]));
     if (ring.length > 2 && Math.abs(planArea(ring)) > 1e-3) faces.push([ring]);
   };
   const link = (a: Corner, b: Corner): void => {
@@ -162,9 +199,10 @@ export function evenRoof(rings: readonly (readonly P2[])[], z: number, pitch: nu
   }
 
   settle();
-  for (let k = 0; corners.size && t < most; k++) {
+  for (let k = 0; corners.size && t < most + 1; k++) {
     if (k > 8 * count + 20) return undefined;
-    let wait = most - t;
+    const cut = Math.max(0, most - t);
+    let wait = cut + STRIP;
     let met: [Corner, Corner] | undefined;
     for (const c of corners) {
       const { wall: w, next: n } = c;
@@ -192,11 +230,15 @@ export function evenRoof(rings: readonly (readonly P2[])[], z: number, pitch: nu
       }
     }
     if (!Number.isFinite(wait)) return undefined;
+    // nothing closes before the cut, or soon after it
+    const last = wait >= cut + STRIP;
+    if (last) wait = cut;
     t += wait;
     for (const c of corners) {
       c.x += c.vx * wait;
       c.y += c.vy * wait;
     }
+    if (last) break;
     if (met) split(...met);
     settle();
   }

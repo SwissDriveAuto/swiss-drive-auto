@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { signedArea } from '../lib/geometry.ts';
+import { pitchedRoof, roofStructures } from './buildings.ts';
 import { evenRoof } from './even-roof.ts';
+import { inRing } from './features.ts';
 
 type P2 = [number, number];
 type P3 = [number, number, number];
@@ -26,10 +28,12 @@ function checked(rings: P2[][], pitch = 0.5, rise = 100): P3[][][] {
   const area = faces.reduce((s, f) => s + f.reduce((a, r) => a + signedArea(r.map(([x, y]) => [x, y] as const)), 0), 0);
   assert.ok(Math.abs(area - rings.reduce((s, r) => s + signedArea(r), 0)) < 0.05);
   for (const [ring] of faces) {
-    const [a, b] = [ring![0]!, ring![1]!];
-    if (ring!.every((p) => Math.abs(p[2] - ring![0]![2]) < 1e-6)) continue;
+    const low = Math.min(...ring!.map((p) => p[2])) + 1e-6;
+    if (ring!.every((p) => p[2] < low)) continue;
     // the foot of the slope is level, and each point is as high as it is far from that line
-    assert.ok(Math.abs(a[2] - b[2]) < 1e-6);
+    const foot = ring!.findIndex((p, i) => p[2] < low && ring![(i + 1) % ring!.length]![2] < low);
+    assert.ok(foot >= 0, JSON.stringify(ring));
+    const [a, b] = [ring![foot]!, ring![(foot + 1) % ring!.length]!];
     const l = Math.hypot(b[0] - a[0], b[1] - a[1]);
     for (const p of ring!) {
       const off = ((b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0])) / l;
@@ -81,6 +85,39 @@ test('the way round a courtyard has a ridge, and a wide roof is cut off flat', (
   // two wings that are too wide end in two flat parts
   const u = checked([[[0, 0], [40, 0], [40, 40], [24, 40], [24, 6], [16, 6], [16, 40], [0, 40]]], 0.5, 3);
   assert.equal(u.filter((f) => f[0]!.every((p) => p[2] > 12.99)).length, 2);
+});
+
+test('a narrow strip on the top closes to a ridge, and no edge runs out and back beside itself', () => {
+  // the wings are 4 cm wider than twice the way up to the cut
+  const [w, d] = [6.04, 25];
+  const faces = checked([[[0, 0], [40, 0], [40, d], [0, d]], [[w, w], [w, d - w], [40 - w, d - w], [40 - w, w]]], 0.5, 1.5);
+  assert.ok(faces.every((f) => f[0]!.some((p) => p[2] < 11.4)), 'nothing is flat');
+  assert.ok(Math.abs(high(faces) - 1.51) < 1e-6);
+  // an inner wall meets the one opposite
+  const u = checked([[[0, 0], [38, 0], [38, 19], [26, 19], [26, 6], [11, 6], [11, 19], [0, 19]]]);
+  for (const [ring] of u)
+    ring!.forEach((b, i) => {
+      const [a, c] = [ring!.at(i - 1)!, ring![(i + 1) % ring!.length]!];
+      const [p, q] = [Math.hypot(a[0] - b[0], a[1] - b[1]), Math.hypot(c[0] - b[0], c[1] - b[1])];
+      assert.ok(((a[0] - b[0]) * (c[0] - b[0]) + (a[1] - b[1]) * (c[1] - b[1])) / (p * q) < 0.99999, `${b} is a tip of ${JSON.stringify(ring)}`);
+    });
+});
+
+test('a chimney stands on the ridge of one wing, not between two', () => {
+  // two arms of the same width and a narrower part between them: the highest points are in both arms
+  const even: P2[] = [[0, 0], [30, 0], [30, 20], [22, 20], [22, 7], [8, 7], [8, 20], [0, 20]];
+  // (in a map no corner is exact)
+  const real = even.map(([x, y], i): P2 => [x + ((i * 7) % 5) / 20, y + ((i * 3) % 4) / 20]);
+  for (const ring of [even, real]) {
+    const roof = pitchedRoof(ring, 10, 'hipped').roofs;
+    let some = 0;
+    for (let seed = 1; seed <= 200; seed++) {
+      const { walls, roofs } = roofStructures(ring, roof, true, 6, 10, seed);
+      some += roofs.length;
+      for (const p of walls.flat()) assert.ok(inRing([p[0], p[1]], ring) && Math.min(...walls.flat().map((q) => q[2])) < 10 + wallDistance(p, [ring]) * Math.tan((33 * Math.PI) / 180), `${seed}: ${p}`);
+    }
+    assert.equal(some, 160, 'four in five houses have one');
+  }
 });
 
 test('any outline with right angles gets a whole roof', () => {
