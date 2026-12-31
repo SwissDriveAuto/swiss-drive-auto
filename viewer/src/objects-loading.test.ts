@@ -10,6 +10,7 @@ import { Graphics } from './lighting.ts';
 import { LoadError } from './load-failure.ts';
 import { obstacleRules, type ObstacleMode } from './obstacles.ts';
 import { DEFAULT_OPTIONS } from './settings.ts';
+import { StreetLife } from './street-life.ts';
 import { WorldStreamer, type WorldOptions } from './world-package.ts';
 import { CompositeWorld } from './world.ts';
 
@@ -56,16 +57,27 @@ function world(t: TestContext, objects: () => Promise<ArrayBuffer | undefined>, 
   const camera = new PerspectiveCamera();
   camera.position.copy(at);
   camera.updateMatrixWorld();
-  const frames = async (ms = 0): Promise<void> => {
+  const frames = async (ms = 0, worldNow?: number): Promise<void> => {
     clock.now += ms;
     for (let i = 0; i < 6; i++) {
-      w.update([{ camera, focus: at }], clock.now);
+      w.update([{ camera, focus: at }], clock.now, worldNow);
       await new Promise((r) => setImmediate(r));
     }
   };
   const race = (mode: ObstacleMode) => w.setObstacles(obstacleRules(mode, DEFAULT_OPTIONS), mode === 'realistic', mode !== 'free');
   return { w, frames, race, warnings: () => warn.mock.calls.map((c) => String(c.arguments[0])).filter((m) => m.includes('o/0_0')) };
 }
+
+test('falling street props follow the world clock through a pause', async (t) => {
+  const runInto = t.mock.method(StreetLife.prototype, 'runInto', () => false);
+  const { frames } = world(t, async () => bytes(OBJECTS));
+  for (const [elapsed, worldNow] of [[100, 1100], [2000, 1100], [100, 1200]] as const) {
+    runInto.mock.resetCalls();
+    await frames(elapsed, worldNow);
+    assert.ok(runInto.mock.calls.length > 0);
+    assert.deepEqual(new Set(runInto.mock.calls.map((call) => call.arguments[1])), new Set([worldNow]));
+  }
+});
 
 test('a failed objects file keeps neither the roads nor an arcade vehicle waiting, and is tried again by itself', async (t) => {
   let up = false;

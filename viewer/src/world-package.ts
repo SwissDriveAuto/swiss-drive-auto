@@ -2641,7 +2641,7 @@ export class WorldStreamer implements Scenery {
     this.treeView.now = now;
     this.treeView.worldNow = worldNow;
     this.street.setTime(worldNow);
-    if (this.street.runInto(this.views, now)) this.opts.graphics.renewShadows();
+    if (this.street.runInto(this.views, worldNow)) this.opts.graphics.renewShadows();
     const b = this.budget;
     const fresh = !this.choiceHolds(now);
     const { wanted, needed } = fresh ? this.choose(now, b) : this.choice!;
