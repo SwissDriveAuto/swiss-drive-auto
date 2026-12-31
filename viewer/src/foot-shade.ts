@@ -247,9 +247,23 @@ export class TileFeet {
     return found;
   }
 
-  /** The strips of building `i` as far as they are known. */
-  known(i: number): Strips | undefined {
-    return this.strips[i];
+  /**
+   * Puts the strips of the buildings within `reach` of one of `eyes` into `out`, and works out new ones until `end`
+   * (performance.now()); false: there was no time for all. A building whose ground is not loaded is left out and not
+   * waited for: it may never come, and when it does, all of them are asked for again.
+   */
+  near(eyes: readonly { x: number; z: number }[], reach: number, end: number, heightAt: (x: number, z: number) => number | undefined, out: Strips[]): boolean {
+    const b = this.boxes;
+    let whole = true;
+    for (let i = 0; i < this.buildings.length; i++) {
+      const o = i * BOX_STRIDE;
+      if (!eyes.some((e) => Math.hypot(Math.max(b[o]! - e.x, 0, e.x - b[o + 3]!), Math.max(b[o + 2]! - e.z, 0, e.z - b[o + 5]!)) <= reach)) continue;
+      const late = performance.now() >= end;
+      const strips = this.strips[i] ?? (late ? undefined : this.make(i, heightAt));
+      if (strips) out.push(strips);
+      else if (late) whole = false;
+    }
+    return whole;
   }
 
   /** Works out the strips of building `i`; undefined while `heightAt` does not know the terrain there. */
@@ -331,7 +345,7 @@ export interface FootLight {
 export interface FootSource {
   /** Another number when buildings came, went or were hidden, or when more terrain is there. */
   version(): number;
-  /** Puts the strips of the buildings within `reach` of one of the cameras into `out`, and works out new ones until `end` (performance.now()); false: some are missing. */
+  /** Puts the strips of the buildings within `reach` of one of the cameras into `out`, and works out new ones until `end` (performance.now()); false: there was no time for all. */
   strips(eyes: readonly { x: number; z: number }[], reach: number, end: number, out: Strips[]): boolean;
 }
 

@@ -1711,15 +1711,7 @@ export class WorldStreamer implements Scenery {
     let whole = true;
     for (const it of this.items.values()) {
       const feet = eyes.some((e) => boxDistanceXz(it.box, e.x, e.z) <= reach) ? this.feetOf(it) : undefined;
-      if (!feet) continue;
-      const b = this.boxesOf(it);
-      for (let i = 0; i < it.extras!.buildings.length; i++) {
-        const o = i * BOX_STRIDE;
-        if (!eyes.some((e) => Math.hypot(Math.max(b[o]! - e.x, 0, e.x - b[o + 3]!), Math.max(b[o + 2]! - e.z, 0, e.z - b[o + 5]!)) <= reach)) continue;
-        const strips = feet.known(i) ?? (performance.now() < end ? feet.make(i, this.finestHeight) : undefined);
-        if (strips) out.push(strips);
-        else whole = false;
-      }
+      if (feet && !feet.near(eyes, reach, end, this.finestHeight, out)) whole = false;
     }
     return whole;
   }

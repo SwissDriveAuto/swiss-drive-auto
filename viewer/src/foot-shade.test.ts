@@ -98,7 +98,7 @@ describe('the strips', () => {
     const { walls, ranges, boxes } = blocks({ outline: rect(0, 0, 10, 8), low: 98, top: 104 }, { outline: rect(10, 0, 18, 8), low: 98, top: 110 });
     const feet = new TileFeet(walls, ranges, boxes);
     const strips = [feet.make(0, flat)!, feet.make(1, flat)!];
-    assert.equal(feet.known(0), strips[0]);
+    assert.equal(feet.make(0, () => undefined), strips[0], 'kept');
     // corners at x = 10 in front of both houses: the same places
     const joint = strips.map((s) => {
       const out: string[] = [];
@@ -130,9 +130,24 @@ describe('the strips', () => {
     const { walls, ranges, boxes } = blocks({ outline: rect(0, 0, 10, 8), low: 103, top: 107 }, { outline: rect(20, 0, 30, 8), low: 95, top: 100.2 });
     const feet = new TileFeet(walls, ranges, boxes);
     assert.equal(feet.make(0, () => undefined), undefined);
-    assert.equal(feet.known(0), undefined);
     assert.equal(feet.make(0, flat)!.position.length, 0);
     assert.equal(feet.make(1, flat)!.position.length, 0);
+  });
+
+  it('are taken for the buildings near a camera; nobody waits for ground that does not come, only for time', () => {
+    const { walls, ranges, boxes } = blocks({ outline: rect(0, 0, 10, 8), low: 98, top: 107 }, { outline: rect(20, 0, 30, 8), low: 98, top: 107 }, { outline: rect(300, 0, 310, 8), low: 98, top: 107 });
+    const feet = new TileFeet(walls, ranges, boxes);
+    const ask = (end: number, heightAt: (x: number) => number | undefined): [boolean, number] => {
+      const out: Strips[] = [];
+      return [feet.near([{ x: 15, z: 4 }], 120, end, heightAt, out), out.length];
+    };
+    // (the second one stands on a tile that is lost)
+    const half = (x: number): number | undefined => (x < 15 ? 100 : undefined);
+    assert.deepEqual(ask(-Infinity, half), [false, 0]);
+    assert.deepEqual(ask(Infinity, half), [true, 1]);
+    assert.deepEqual(ask(-Infinity, half), [false, 1], 'what is made stays');
+    assert.deepEqual(ask(Infinity, flat), [true, 2]);
+    assert.deepEqual(ask(-Infinity, flat), [true, 2]);
   });
 });
 
@@ -180,7 +195,7 @@ describe('the mesh of the shade', () => {
     shade.dispose();
   });
 
-  it('asks again while something is missing', () => {
+  it('asks again while there was no time for all', () => {
     const { shade, asked, source, state } = make();
     state.whole = false;
     shade.update(eye, 'high', source, 1, true);
