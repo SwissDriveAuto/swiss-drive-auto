@@ -230,7 +230,8 @@ export function makeGamePicture(host: GamePictureHost) {
       host.waterMirror.draw(camera, host.game.worldPkg, true);
       renderer.render(scene, camera);
       const canvas = Object.assign(document.createElement('canvas'), size);
-      const pen = canvas.getContext('2d');
+      // (opaque: the soft edges of leaves and grass are partly clear in the canvas of the game)
+      const pen = canvas.getContext('2d', { alpha: false });
       if (!pen) throw new Error('the browser has no canvas of this size');
       // in the same task as the drawing: after it the buffer is empty
       pen.drawImage(renderer.domElement, 0, 0);

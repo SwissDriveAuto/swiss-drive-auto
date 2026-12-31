@@ -14,6 +14,10 @@ body {
   width: 100%;
   height: 100%;
 }
+#app canvas {
+  /* the soft edges of leaves and grass are partly clear in the canvas: over black they have their own colour */
+  background: #000;
+}
 .panel {
   position: fixed;
   background: rgba(0, 0, 0, 0.6);

@@ -190,14 +190,17 @@ test('a picture without a logo is the scene alone, as on the screen: nothing is 
       return pen.getImageData(0, 0, image.width, image.height).data;
     };
     const [x, y] = [await read(a!), await read(b!)];
-    let [all, low] = [0, 0];
-    for (let i = 0; i < x.length; i += 4)
+    let [all, low, clear] = [0, 0, 0];
+    for (let i = 0; i < x.length; i += 4) {
+      if (y[i + 3]! < 255) clear++;
       if (Math.max(...[0, 1, 2].map((k) => Math.abs(x[i + k]! - y[i + k]!))) > 24) {
         all++;
         if (i > x.length * 0.8) low++;
       }
-    return x.length === y.length ? { all: all / (x.length / 4), low } : { all: 1, low: Infinity };
+    }
+    return x.length === y.length ? { all: all / (x.length / 4), low, clear } : { all: 1, low: Infinity, clear: Infinity };
   }, [screen.toString('base64'), data]);
+  expect(far.clear, 'pixels that one can see through').toBe(0);
   expect(far.all, 'the share of pixels that differ').toBeLessThan(0.01);
   // (one short line of small letters has about a thousand)
   expect(far.low, 'pixels that differ in the lowest fifth, where a logo stands').toBeLessThan(150);
