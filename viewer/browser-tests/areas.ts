@@ -49,6 +49,7 @@ export const TESTS: Readonly<Record<string, readonly Area[]>> = {
   // (has tests only with DRIVE_RECORD)
   'recorded-drive.spec.ts': ['drive', 'races'],
   'road-styles.spec.ts': ['roads'],
+  'roofs.spec.ts': ['drive', 'buildings'],
   'roundabout.spec.ts': ['roads', 'drive'],
   'settings.spec.ts': ['settings'],
   'speed-tables.spec.ts': ['roads', 'drive'],
@@ -70,7 +71,7 @@ export const TESTS: Readonly<Record<string, readonly Area[]>> = {
  */
 export const SOURCES: readonly (readonly [files: string, ...needs: (Area | TestFile)[]])[] = [
   // driving
-  ['bike*.ts kart-model.ts car.ts car-specs.ts rider.ts headlights.ts step-motion.ts take-off.ts vehicle*.ts drive.ts', 'drive', 'races'],
+  ['bike*.ts kart-model.ts car.ts car-specs.ts roofs.ts rider.ts headlights.ts step-motion.ts take-off.ts vehicle*.ts drive.ts', 'drive', 'races'],
   // (the top speeds stand in the settings, too)
   ['car-specs.ts', 'settings.spec.ts'],
   // (also getting out for a jump, the map or an editor, and the notes about a missing map; the trains)

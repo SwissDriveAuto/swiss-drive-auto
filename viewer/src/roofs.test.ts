@@ -5,6 +5,7 @@ import { BoxGeometry, BufferAttribute, BufferGeometry, type Vector3 } from 'thre
 import { Bike } from './bike.ts';
 import { Collider } from './collider.ts';
 import { Driving } from './drive.ts';
+import { newRace, RaceRun } from './race-model.ts';
 import { RoadNetwork } from './roadnet.ts';
 import { Walker } from './walker.ts';
 import { Vehicle, type DriveVehicle, type VehicleEnv, type VehicleInput } from './vehicle.ts';
@@ -379,6 +380,30 @@ describe('roofs', () => {
             const p = w.position;
             assert.ok(p.y > y - 3.3 || Math.abs(p.x) > 6, `${kind} on ${slope} degrees at ${x}, ${z}, ${yaw.toFixed(1)}: stands at ${p.x.toFixed(1)}, ${p.y.toFixed(1)}, ${p.z.toFixed(1)}`);
           }
+  });
+
+  it('count a gate of a race that the vehicle passes on them, and not one that it leaves out', () => {
+    const stamp = { format: 'yourmap-world', version: 2, origin: { e0: 2600000, n0: 1200000 }, data: '' } as const;
+    for (const [name, make] of makers)
+      for (const aside of [0, 9]) {
+        // over the ridge from south to north; the gate on the roof stands in the way, or beside it
+        const race = { ...newRace('roof', stamp), start: { x: 0, z: 30, yaw: 0 }, checkpoints: [{ x: aside * 2, z: -10, yaw: 0 }], finish: { x: 0, z: -40, yaw: 0 } };
+        const run1 = new RaceRun(race);
+        run1.update(0, 31, 0, 0, 29, 0.1);
+        const v = make(worldOf(gable(30)));
+        v.raceRules = true;
+        drop(v, -2, 30, 0.2, 15);
+        let [t, x, z] = [1, v.position.x, v.position.z];
+        const events: string[] = [];
+        v.onStep = (dt) => {
+          events.push(...run1.update(x, z, t, v.position.x, v.position.z, t + dt).map((e) => e.type));
+          [t, x, z] = [t + dt, v.position.x, v.position.z];
+        };
+        run(v, 12, full, () => v.position.z < -45);
+        assert.ok(v.position.z < -40, `${name} came over the house`);
+        assert.deepEqual(events.includes('gate'), aside === 0, `${name}: ${events.join(' ')}`);
+        assert.deepEqual(events.includes('finish'), aside === 0, `${name}: ${events.join(' ')}`);
+      }
   });
 
   it('leave two trunks that stand closer than a car as they are: nobody gets through', () => {
