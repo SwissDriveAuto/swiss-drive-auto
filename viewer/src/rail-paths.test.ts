@@ -126,4 +126,20 @@ describe('rail tracks', () => {
     }
     assert.ok(deck > 0);
   });
+
+  it('gives the rails a bright top, and lays them flush in concrete in a street', () => {
+    const [ground, street] = [[60, 160], [830, 870]].map(([from, to]) => {
+      const [only] = trackTiles(new RailNet([file([path([[from!, 10], [to!, 10]], { spans: from! > 800 ? [[-10, 110, 'street']] : [] })])])).values();
+      const g = railGeometry(only!)!;
+      const [p, c] = [g.getAttribute('position'), g.getAttribute('color')];
+      const points = Array.from({ length: p.count }, (_, i) => ({ y: p.getY(i) - 100, bright: c.getY(i) > 0.3 }));
+      assert.ok(points.some((q) => q.bright));
+      const top = Math.max(...points.map((q) => q.y));
+      // nothing is higher than the bright top
+      assert.ok(points.filter((q) => q.bright).every((q) => Math.abs(q.y - top) < 1e-4));
+      return { top, under: Math.min(...points.map((q) => q.y)) };
+    });
+    assert.ok(Math.abs(ground!.top - 0.36) < 0.01 && ground!.under > 0.15, JSON.stringify(ground));
+    assert.ok(Math.abs(street!.top - 0.08) < 0.01 && street!.under < 0, JSON.stringify(street));
+  });
 });

@@ -9,8 +9,10 @@
 import { BufferAttribute, BufferGeometry, Group, Mesh, MeshLambertMaterial, MeshPhongMaterial, SRGBColorSpace, type DataTexture, type Material } from 'three';
 import { LastEyes, type Eye } from './eyes.ts';
 import type { Quality } from './graphics.ts';
-import { cellular, hash, tilingTexture } from './procedural.ts';
+import { tilingTexture } from './procedural.ts';
+import { bedRow, REPEAT } from './rail-bed.ts';
 import { partsOf, placeOn, RAIL_TOP, sinkAt, spanAt, type Place, type RailNet, type Track } from './rail-paths.ts';
+import { mirrorSky } from './sky-mirror.ts';
 import { still } from './still.ts';
 
 /** The top of the ballast over the path (the ground at the track), m; the rails' is `RAIL_TOP`. Before a street both come down. */
@@ -35,11 +37,15 @@ const PART = 32;
 const BED = { top: 1.65, foot: 2.6, depth: 0.45 } as const;
 /** The deck of a bridge: half its width, and its underside under the path, m. */
 const DECK = { half: 2.3, depth: 1.1 } as const;
-/** Metres along the track of one repeat of the texture (8 sleepers), and across. */
-const REPEAT = 4.8;
 /** No grass this near to the middle of a track, m: beyond it the ballast is under the ground. */
 export const BALLAST_HALF = 2.4;
-const RAIL = { half: 0.036, foot: 0.07 } as const;
+/** A rail: half the width of its head, its web and its foot, and how high its foot is over the ballast and its head down from the top, m. */
+const RAIL = { half: 0.036, web: 0.014, foot: 0.07, rise: 0.035, head: 0.04 } as const;
+/** The trains keep the top of a rail bright; the rest is brown with rust, darker under the head. Linear. */
+const STEEL = { top: [0.4, 0.41, 0.42], side: [0.14, 0.088, 0.06], web: [0.075, 0.045, 0.031], foot: [0.16, 0.1, 0.068] } as const;
+/** In a street each rail lies in a strip of concrete, a groove for the wheels beside it: how wide the groove, the flat part and the edge that goes down into the ground are, and how far that goes down from the top, m. */
+const STRIP = { groove: 0.045, flat: 0.1, edge: 0.34, under: 0.006, depth: 0.12 } as const;
+const CONCRETE = { flat: [0.215, 0.207, 0.19], groove: [0.018, 0.017, 0.016] } as const;
 const GAUGE = 1.435;
 const NARROW_GAUGE = 1;
 
@@ -88,6 +94,7 @@ class Strip {
   readonly pos: number[] = [];
   readonly normal: number[] = [];
   readonly uv: number[] = [];
+  readonly color: number[] = [];
   readonly index: number[] = [];
   private readonly x: number;
   private readonly z: number;
@@ -98,7 +105,7 @@ class Strip {
   }
 
   /** The face from (o0, h0) to (o1, h1) of the cross-section (`o` to the right of the track, `h` over the path), from `a` to `b`; seen from its left side when it is walked from 0 to 1. */
-  quad(a: Place, b: Place, o0: number, h0: number, o1: number, h1: number, uv?: { u0: number; u1: number; v0: number; v1: number }): void {
+  quad(a: Place, b: Place, o0: number, h0: number, o1: number, h1: number, uv?: { u0: number; u1: number; v0: number; v1: number }, rgb?: readonly [number, number, number]): void {
     const n = this.pos.length / 3;
     const len = Math.hypot(o1 - o0, h1 - h0) || 1;
     const [no, nh] = [-(h1 - h0) / len, (o1 - o0) / len];
@@ -107,6 +114,7 @@ class Strip {
         this.pos.push(p.x - p.dz * o - this.x, p.y + h, p.z + p.dx * o - this.z);
         this.normal.push(-p.dz * no, nh, p.dx * no);
         this.uv.push(u ?? 0, v ?? 0);
+        if (rgb) this.color.push(...rgb);
       }
     this.index.push(n, n + 1, n + 3, n, n + 3, n + 2);
   }
@@ -117,6 +125,7 @@ class Strip {
     g.setAttribute('position', new BufferAttribute(new Float32Array(this.pos), 3));
     g.setAttribute('normal', new BufferAttribute(new Float32Array(this.normal), 3));
     if (withUv) g.setAttribute('uv', new BufferAttribute(new Float32Array(this.uv), 2));
+    if (this.color.length) g.setAttribute('color', new BufferAttribute(new Float32Array(this.color), 3));
     g.setIndex(this.index);
     return g;
   }
@@ -141,8 +150,8 @@ export function bedGeometry(t: TrackTile): { bed?: BufferGeometry; deck?: Buffer
     // (the texture starts again at each part, by whole repeats less: large numbers would lose their fractions)
     const v0 = (from / REPEAT) % 1;
     const v = { v0, v1: v0 + (to - from) / REPEAT };
-    // the texture across: the shoulders, and the top between them
-    const edge = (BED.foot - BED.top) / (2 * BED.foot);
+    // the texture across: the shoulders, and the top between them; the sleepers of a narrow track are shorter, their plates nearer
+    const edge = 0.5 - BED.top / (2 * BED.foot) / (track.narrow ? NARROW_GAUGE / GAUGE : 1);
     bed.quad(a, b, -BED.top, BALLAST_TOP, BED.top, BALLAST_TOP, { u0: edge, u1: 1 - edge, ...v });
     if (on === 'bridge') {
       const { half, depth } = DECK;
@@ -170,46 +179,46 @@ export function bedGeometry(t: TrackTile): { bed?: BufferGeometry; deck?: Buffer
 /** The rails of a tile. */
 export function railGeometry(t: TrackTile): BufferGeometry | undefined {
   const s = new Strip(t.x * TILE, t.z * TILE);
-  for (const { track, from, to } of t.parts) {
+  for (const { track, from, to, on } of t.parts) {
     const [a, b] = [trackAt(track, from), trackAt(track, to)];
     const [top, foot] = [RAIL_TOP, BALLAST_TOP - 0.02];
+    const { half, web, rise, head } = RAIL;
     for (const side of [-1, 1]) {
-      const o = (side * ((track.narrow ? NARROW_GAUGE : GAUGE) + 2 * RAIL.half)) / 2;
-      s.quad(a, b, o - RAIL.foot, foot, o - RAIL.half, top);
-      s.quad(a, b, o - RAIL.half, top, o + RAIL.half, top);
-      s.quad(a, b, o + RAIL.half, top, o + RAIL.foot, foot);
+      const o = (side * ((track.narrow ? NARROW_GAUGE : GAUGE) + 2 * half)) / 2;
+      if (on === 'street') {
+        // from left to right; the groove lies towards the middle of the track
+        const level = top - STRIP.under;
+        for (const [dir, gap] of [[-1, side > 0 ? STRIP.groove : 0], [1, side < 0 ? STRIP.groove : 0]] as const) {
+          const at = [half, half + gap, half + gap + STRIP.flat, half + gap + STRIP.flat + STRIP.edge].map((d) => o + dir * d);
+          const faces = [
+            [at[0]!, level - 0.02, at[1]!, level - 0.02, CONCRETE.groove],
+            [at[1]!, level, at[2]!, level, CONCRETE.flat],
+            [at[2]!, level, at[3]!, top - STRIP.depth, CONCRETE.flat],
+          ] as const;
+          for (const [o0, h0, o1, h1, rgb] of gap ? faces : faces.slice(1))
+            if (dir > 0) s.quad(a, b, o0, h0, o1, h1, undefined, rgb);
+            else s.quad(a, b, o1, h1, o0, h0, undefined, rgb);
+        }
+        s.quad(a, b, o - half, top, o + half, top, undefined, STEEL.top);
+        continue;
+      }
+      s.quad(a, b, o - RAIL.foot, foot, o - web, foot + rise, undefined, STEEL.foot);
+      s.quad(a, b, o - web, foot + rise, o - web, top - head, undefined, STEEL.web);
+      s.quad(a, b, o - half, top - head, o - half, top, undefined, STEEL.side);
+      s.quad(a, b, o - half, top, o + half, top, undefined, STEEL.top);
+      s.quad(a, b, o + half, top, o + half, top - head, undefined, STEEL.side);
+      s.quad(a, b, o + web, top - head, o + web, foot + rise, undefined, STEEL.web);
+      s.quad(a, b, o + web, foot + rise, o + RAIL.foot, foot, undefined, STEEL.foot);
     }
   }
   return s.geometry(false);
 }
 
-/** Broken stone with concrete sleepers across it: `REPEAT` m along the track (v) and twice `BED.foot` across (u). */
+/** The picture of the bed (rail-bed.ts), still empty: `REPEAT` m along the track (v) and twice `BED.foot` across (u). */
 function bedTexture(anisotropy: number): DataTexture {
   const t = tilingTexture(new Uint8Array(BED_TEXELS * BED_TEXELS * 4), BED_TEXELS, anisotropy);
   t.colorSpace = SRGBColorSpace;
   return t;
-}
-
-/** Draws one row of `bedTexture`. */
-function bedRow(data: Uint8Array, j: number): void {
-  const n = BED_TEXELS;
-  const across = 2 * BED.foot;
-  for (let i = 0; i < n; i++) {
-    const c = cellular(i / n, j / n, 80, 7);
-    // grey stones with dark gaps, brownish beside the rails
-    const stone = 0.78 + 0.22 * hash(Math.floor(c.id * 4096), 3, 5);
-    const gap = Math.min(1, 0.68 + (c.f2 - c.f1) * 0.9);
-    const x = ((i + 0.5) / n - 0.5) * across;
-    const rust = Math.exp(-(((Math.abs(x) - 0.75) / 0.35) ** 2));
-    let rgb = [118 - 4 * rust, 110 - 14 * rust, 102 - 24 * rust].map((v) => v * stone * gap * 1.12);
-    const along = ((j + 0.5) / n) * 8;
-    const d = Math.abs((along % 1) - 0.5) * (REPEAT / 8);
-    if (d < 0.13 && Math.abs(x) < 1.25) {
-      const k = 0.9 + 0.16 * hash(Math.floor(along), 11, 2) + 0.05 * hash(i, j, 4) - (d > 0.11 ? 0.18 : 0);
-      rgb = [150, 146, 138].map((v) => v * k);
-    }
-    data.set([...rgb.map((v) => Math.max(0, Math.min(255, v))), 255], (j * n + i) * 4);
-  }
 }
 
 /** Distance in plan from a point to a tile. */
@@ -229,7 +238,7 @@ export class RailTracks {
   private readonly shown = new Set<TrackTile>();
   private readonly bedMat: MeshLambertMaterial;
   private readonly deckMat = new MeshLambertMaterial({ color: 0x9c978d, name: 'rail-decks' });
-  private readonly railMat = new MeshPhongMaterial({ color: 0x8a8580, specular: 0x777777, shininess: 60, name: 'rails' });
+  private readonly railMat = new MeshPhongMaterial({ vertexColors: true, specular: 0x2a2a2a, shininess: 60, name: 'rails' });
   private readonly last = new LastEyes();
   private lastQuality = '';
   private pending = false;
@@ -241,6 +250,8 @@ export class RailTracks {
     this.root.name = 'rail-tracks';
     still(this.root);
     this.bedMat = new MeshLambertMaterial({ map: bedTexture(anisotropy), name: 'rail-beds' });
+    // (only the bright top mirrors the sky)
+    mirrorSky(this.railMat, 0.3, 0.8, 'step(0.3, vColor.g)');
     for (const m of [this.bedMat, this.deckMat, this.railMat]) adopt(m);
   }
 
@@ -303,7 +314,7 @@ export class RailTracks {
     if (this.rows === BED_TEXELS) return true;
     const map = this.bedMat.map as DataTexture;
     const end = performance.now() + TEXTURE_MS;
-    do bedRow(map.image.data as Uint8Array, this.rows++);
+    do bedRow(map.image.data as Uint8Array, BED_TEXELS, this.rows++, 2 * BED.foot);
     while (this.rows < BED_TEXELS && performance.now() < end);
     map.needsUpdate = true;
     return this.rows === BED_TEXELS;

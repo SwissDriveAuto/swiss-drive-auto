@@ -435,6 +435,7 @@ You need a map with a railway station and the layer `rails`. A map block that yo
 | T13 | On the split screen, one person starts a train and the other one flies beside it. The second one gets on too. Both fly away again. | Each one has an own label and an own line. X (F with the whole keyboard) flies away, as for one player. The train goes on. |
 | T14 | Look at a train through a house, and at one far away. | There is no label. |
 | T15 | Open the settings (hold Menu on a gamepad), page "World", and switch off "Speed while you ride a train". Ride a train, then drive a car. Reload the page. | There is no speed on the train, also on the split screen. The car still shows it. The game remembers it. |
+| T16 | Walk and drive along a street with a tram, in a map from OpenStreetMap (import and build an older one again). Go across the tracks. | The rails lie in the paving, in two narrow strips of concrete, with a bright top. There is no bank of stones. You feel no step. |
 
 ## X: Across the Swiss border
 
