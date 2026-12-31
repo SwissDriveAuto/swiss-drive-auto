@@ -215,6 +215,8 @@ const VERTEX_BODY = /* glsl */ `
     transformed = vtTuft.xyz + q;
     vec3 tint = kind == 1.0 ? ${FOREST_FLOOR_GLSL} : vtGrassTint(p, vtTuft.y, 0.0);
     if (lawn) tint = vtLawnTint(tint);
+    // (no flowers: the season of bare trees)
+    if (kind != 1.0) tint = vtWinterGrass(tint, 1.0 - vtBlooms);
     vtBlade = tint * (0.84 + 0.32 * fract(s * 53.0));
     // what the snow leaves of it is dry, with frost at the tips
     vtBlade = mix(vtBlade, vec3(0.17, 0.15, 0.075), (lawn ? 0.25 : 0.6) * vtSnow);

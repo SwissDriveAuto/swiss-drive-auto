@@ -238,10 +238,17 @@ vec3 vtGrassTint(vec2 p, float y, float k) {
   return vtGrassTintOf(p, y, k, macro, macro2, mid);
 }`;
 
-/** `vtLawnTint(gc)`: the mown grass of a park where the meadow would be `gc`: greener and more even. Shared with the blades of grass.ts. */
+/**
+ * `vtLawnTint(gc)`: the mown grass of a park where the meadow would be `gc`: greener and more even.
+ * `vtWinterGrass(c, bare)`: grass of the colour `c` in the season of bare trees (`bare` 1): dull and yellowish.
+ * Shared with the blades of grass.ts.
+ */
 export const LAWN_TINT_GLSL = /* glsl */ `
 vec3 vtLawnTint(vec3 gc) {
   return mix(gc, ${vec3(PALETTE.lawn)}, 0.72);
+}
+vec3 vtWinterGrass(vec3 c, float bare) {
+  return mix(c, c.g * vec3(1.12, 1.03, 0.58), 0.6 * bare);
 }`;
 
 /**
@@ -377,10 +384,10 @@ vec3 vtGroundColour() {
 #ifdef VT_LAWN
   // (what people laid out keeps its edges)
   float mown = smoothstep(0.2, 0.8, texture2D(vtLawn, vtGUv).r);
-  vec3 lawnCol = vtLawnTint(gc) * (0.74 + 0.52 * gd);
-  gc = mix(gc * (0.55 + 0.9 * gd), lawnCol, mown);
+  vec3 lawnCol = vtWinterGrass(vtLawnTint(gc), vtBare) * (0.74 + 0.52 * gd);
+  gc = mix(vtWinterGrass(gc, vtBare) * (0.55 + 0.9 * gd), lawnCol, mown);
 #else
-  gc *= 0.55 + 0.9 * gd;
+  gc = vtWinterGrass(gc, vtBare) * (0.55 + 0.9 * gd);
 #endif
   // forest seen from above: crowns, darker for conifers high up
   float conifers = smoothstep(900.0, 1500.0, h);

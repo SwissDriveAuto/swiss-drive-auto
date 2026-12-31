@@ -430,6 +430,7 @@ The setting "Season of the trees" (`treeSeason`, World) chooses the leaves of th
 - **Bare tree** (`src/bare-trees.ts`): made in code from the same masses of leaves as the summer crown, on the same trunk: a leader, a limb into each mass, and sprays of twigs on cards. A card keeps the direction of its branch and only rolls about it towards the eye. The three shapes by distance have fewer and wider sprays, with about the same cover (230, 134 and 46 triangles; in summer 148, 172 and 28).
 - **Far cards** (`src/tree-impostors.ts`): a second pair of pictures with the bare tree, painted from the same twigs.
 - **Forest beyond the cards** (`src/ground-material.ts`): the broadleaf colour turns grey-brown (`GroundLook.bare`).
+- **Grass:** duller and more yellow, on the ground and in the blades alike (`vtWinterGrass`), and without flowers.
 - **No shimmer:** twigs are thinner than a pixel from a few tens of metres on. Their textures keep the share of each texel that the twigs cover, in every mip level, and draw it with alpha to coverage. Without antialiasing a fixed dither pattern stands for the share, which looks grainier.
 - **Shadows** use the same twigs, so a bare tree has a thin shadow.
 - **Cost:** the bare shapes, pictures and shaders are made when winter is first shown (a short stop of about 0.35 s on the reference machine); with summer trees nothing is made. The frame time is the same as in summer within the noise of the measurement (high, 1600 × 900).
