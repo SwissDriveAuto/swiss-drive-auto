@@ -133,6 +133,7 @@ export function makeGameHouse(host: GameHouseHost) {
     house.rotation.y = placement.yaw;
     house.updateMatrix();
     house.updateMatrixWorld(true);
+    graphics.renewShadows(true);
     houseTop = houseInside = undefined;
     world.remove('house');
     world.remove('interior');

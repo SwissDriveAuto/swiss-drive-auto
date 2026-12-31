@@ -9,8 +9,8 @@
  *   the ground all around the camera, so nothing is drawn again because one looks around, and it is `PAD` wider than
  *   needed, so that the camera can move on for a while.
  * - **Renewed** in small steps, one in a frame (`STEPS`), into a second place of the store, while the first one is still
- *   shown: no frame takes much longer than the others. It begins when the camera has come some way, or after `AGE`
- *   frames (houses that were loaded, trees that got another shape).
+ *   shown: no frame takes much longer than the others. It begins when the camera has come some way, when something that
+ *   stands was moved (`renew`), or after `AGE` frames (houses that were loaded, trees that got another shape).
  * - **In a frame:** what is kept is copied into the map when something moved over it, then what moves is drawn. At the
  *   first frame, after a jump, or for a second person at the screen who is somewhere else, everything is drawn at once.
  * - **What stands** is what `still` (still.ts) marks, with all that it is in. Every mesh that throws a shadow must be
@@ -47,15 +47,16 @@ export function standsStill(o: Object3D): boolean {
   return true;
 }
 
-/** One drawing of a cascade: with what camera, half its width, m, and its middle in the sun's frame (x and y across the rays, z along them). */
+/** One drawing of a cascade: with what camera, half its width and how far from the player's camera the shadows reached, m, and its middle in the sun's frame (x and y across the rays, z along them). */
 interface Drawing {
   readonly camera: OrthographicCamera;
   readonly matrix: Matrix4;
   readonly frustum: Frustum;
   readonly middle: Vector3;
   wide: number;
+  reach: number;
 }
-const drawing = (): Drawing => ({ camera: new OrthographicCamera(), matrix: new Matrix4(), frustum: new Frustum(), middle: new Vector3(), wide: 0 });
+const drawing = (): Drawing => ({ camera: new OrthographicCamera(), matrix: new Matrix4(), frustum: new Frustum(), middle: new Vector3(), wide: 0, reach: 0 });
 
 /** About how long a caster takes: its triangles, and something for the call. */
 function weightOf(o: Mesh): number {
@@ -67,8 +68,9 @@ function weightOf(o: Mesh): number {
 
 /** The near or the far part of the shadows. */
 class Cascade {
-  /** How far around the camera it is needed, whichever way that looks, m. */
+  /** How far around the camera it is needed, whichever way that looks, and how far the shadows of that camera reach, m. */
   need = 0;
+  reach = 0;
   /** What is kept, and what is being drawn to follow it. */
   front = drawing();
   back = drawing();
@@ -82,6 +84,8 @@ class Cascade {
   shown = this.now;
   /** Frames since `front` was begun. */
   age = 0;
+  /** Something in it has moved since. */
+  stale = false;
   /** The map does not hold just what is kept: something that moves is drawn over it, or something else was drawn. */
   dirty = true;
   /** In which step each caster is drawn, how much was drawn in each step last time, and so far this time. */
@@ -93,10 +97,10 @@ class Cascade {
     this.slot = slot;
   }
 
-  /** What `eye` (in the sun's frame) has used of the room that a drawing has around what is needed: up to 1, it sees nothing outside. */
-  used({ middle, wide }: Drawing, eye: Vector3): number {
+  /** What `eye` (in the sun's frame) has used of the room that a drawing has around what is needed: up to 1, it sees nothing outside. One for a camera at another height, whose shadows reach farther or less far, suits it nowhere. */
+  used({ middle, wide, reach }: Drawing, eye: Vector3): number {
     const away = Math.max(Math.abs(eye.x - middle.x), Math.abs(eye.y - middle.y), Math.abs(eye.z - middle.z));
-    return wide > this.need ? away / (wide - this.need) : Infinity;
+    return reach === this.reach && wide > this.need ? away / (wide - this.need) : Infinity;
   }
 
   /** Whether a caster is drawn in `step`: always in the same one, and in each step about as much. */
@@ -280,6 +284,7 @@ export class CachedSunShadow extends SunLightShadow {
   /** How often a cascade was drawn at once, copied from what is kept, and left as it was, and how many steps were drawn (measurements, tests). */
   readonly drawn = { whole: 0, copied: 0, left: 0, steps: 0 };
   private readonly renderer: WebGLRenderer | undefined;
+  /** Undefined: nothing is kept. */
   private store: Store | undefined;
   private readonly cascades = [new Cascade(0), new Cascade(2)] as const;
   private readonly casters = new Casters();
@@ -370,17 +375,17 @@ export class CachedSunShadow extends SunLightShadow {
     eye.copy(this.casters.eye).applyQuaternion(this.turn.copy(sunward).invert());
     this.beyond = 0.65 * depths[0]!.z;
 
-    const key = `${mapSize.x} ${this.radius} ${this.camera.far} ${sunward.x} ${sunward.y} ${sunward.z}`;
+    const key = `${mapSize.x} ${this.radius} ${sunward.x} ${sunward.y} ${sunward.z}`;
     const empty = store?.fit(mapSize.x);
     if (empty || key !== this.key || this.map !== this.map0) {
-      for (const c of cascades) c.forget();
-      this.job = undefined;
+      this.renew(true);
       this.key = key;
       this.map0 = this.map;
     }
 
     cascades.forEach((c, i) => {
       c.need = reachOf(viewCamera, depths[i]!.y);
+      c.reach = this.camera.far;
       const keeps = store && c.kept && c.used(c.front, eye) <= 1;
       c.shown = keeps ? c.front : c.now;
       if (keeps) return;
@@ -420,11 +425,12 @@ export class CachedSunShadow extends SunLightShadow {
       if (c.used(c.back, eye) <= 1) return;
       this.job = undefined;
     }
-    const wants = cascades.map((c, i) => (c.kept ? Math.max(c.used(c.front, eye) / USED, c.age / AGE[i]!) : 100 - i));
+    const wants = cascades.map((c, i) => (c.kept ? Math.max(c.used(c.front, eye) / USED, c.age / AGE[i]!, Number(c.stale)) : 100 - i));
     const next = wants[1]! > wants[0]! ? 1 : 0;
     if (wants[next]! < 1) return;
     const c = cascades[next];
     this.place(c.back, next, place.copy(pace).multiplyScalar(AHEAD).clampLength(0, 0.6 * (PAD - 1) * c.need).add(eye), sunward);
+    c.stale = false;
     this.job = { cascade: next, step: 0, drawn: false };
   }
 
@@ -439,7 +445,7 @@ export class CachedSunShadow extends SunLightShadow {
     const [across, up] = [(2 * wide) / (this.mapSize.x * view.z), (2 * wide) / (this.mapSize.y * view.w)];
     middle.set(Math.round(eye.x / across) * across, Math.round(eye.y / up) * up, eye.z);
     // what stands higher throws its shadow down from as far away as there are shadows
-    const above = this.camera.far;
+    const above = (d.reach = this.camera.far);
     camera.quaternion.copy(sunward);
     camera.position.set(middle.x, middle.y, middle.z + wide + above).applyQuaternion(sunward);
     camera.left = camera.bottom = -wide;
@@ -453,11 +459,28 @@ export class CachedSunShadow extends SunLightShadow {
     inner._updateMatrix(camera, d.matrix, d.frustum, view);
   }
 
+  /** For something that stands and was moved: its shadow is drawn again within some frames, or in the next one. */
+  renew(atOnce = false): void {
+    if (atOnce) this.job = undefined;
+    for (const c of this.cascades) {
+      if (atOnce) c.forget();
+      else c.stale = true;
+    }
+  }
+
+  /** Gives the memory back, for as long as there are no shadows. */
+  free(): void {
+    this.map?.dispose();
+    this.map = null;
+    this.store?.dispose();
+    this.renew(true);
+  }
+
   /** Keeps nothing any more. */
   private stop(): void {
     this.store?.dispose();
-    this.store = this.job = undefined;
-    for (const c of this.cascades) c.forget();
+    this.store = undefined;
+    this.renew(true);
   }
 
   override dispose(): void {

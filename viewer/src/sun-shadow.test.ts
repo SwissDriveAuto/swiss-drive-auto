@@ -164,6 +164,74 @@ test('a second person at the screen does not disturb what is kept, and gets it w
   assert.equal(shadow.drawn.whole, then);
 });
 
+test('nor does a second person high up, whose shadows reach farther; the first one never sees those', () => {
+  const { renderer } = fake();
+  const { eye, box, frame, settle, shadow } = sun(renderer);
+  const house = box(100, 30, true);
+  const car = box(100, 40, false);
+  const other = eye.clone();
+  other.position.y += 90;
+  const both = (): Mesh[][][] => [[eye, 320], [other, 640]].map(([camera, reach]) => {
+    shadow.camera.far = reach as number;
+    return frame(camera as PerspectiveCamera);
+  });
+  settle();
+  const { whole } = shadow.drawn;
+  for (let i = 0; i < 60; i++) {
+    const [low, high] = both();
+    assert.deepEqual([low![0], high![0], high![1]], [[car], [house, car], [house, car]], `round ${i}`);
+  }
+  assert.equal(shadow.drawn.whole, whole + 120);
+  // alone, and up and down through the steps in which the shadows reach farther: at once at each step, then kept
+  for (const reach of [320, 381, 453, 381]) {
+    shadow.camera.far = reach;
+    settle();
+    const { whole: then } = shadow.drawn;
+    frame();
+    assert.equal(shadow.drawn.whole, then, `${reach} m`);
+  }
+});
+
+test('what stands and was moved by hand is drawn again at once, or in the next steps', () => {
+  const { renderer } = fake();
+  const { box, frame, settle, shadow } = sun(renderer);
+  const house = box(100, 30, true);
+  settle();
+  shadow.renew(true);
+  const { whole, steps } = shadow.drawn;
+  assert.deepEqual(frame().slice(0, 2), [[house], [house]]);
+  assert.equal(shadow.drawn.whole, whole + 2);
+  settle();
+  const after = { ...shadow.drawn };
+  // the near part, once more since it moved again meanwhile, and then the far one
+  shadow.renew();
+  for (let i = 0; i < STEPS; i++) frame();
+  shadow.renew();
+  for (let i = 0; i < 3 * STEPS + 2; i++) frame();
+  assert.equal(shadow.drawn.whole, after.whole);
+  assert.equal(shadow.drawn.steps, after.steps + 3 * STEPS);
+  assert.ok(after.steps > steps);
+});
+
+test('without shadows no memory is kept, and with them again all is drawn once more', () => {
+  const { renderer } = fake();
+  const { box, frame, settle, shadow } = sun(renderer);
+  const house = box(100, 30, true);
+  settle();
+  const gone: string[] = [];
+  const { target } = (shadow as unknown as { store: { target: WebGLRenderTarget } }).store;
+  shadow.map!.addEventListener('dispose', () => gone.push('map'));
+  target.addEventListener('dispose', () => gone.push('kept'));
+  target.depthTexture!.addEventListener('dispose', () => gone.push('its depth'));
+  shadow.free();
+  assert.deepEqual(gone.sort(), ['its depth', 'kept', 'map']);
+  assert.equal(shadow.map, null);
+  shadow.map = new WebGLRenderTarget(128, 64);
+  assert.deepEqual(frame().slice(0, 2), [[house], [house]]);
+  settle();
+  assert.deepEqual(frame(), [[], [], []]);
+});
+
 test('without a renderer, or on a graphics card that cannot copy, everything is drawn in every frame', () => {
   const plain = sun();
   const house = plain.box(100, 30, true);

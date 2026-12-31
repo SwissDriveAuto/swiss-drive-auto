@@ -26,6 +26,8 @@ export function prepareHinges(root: Object3D) {
       });
     }
   });
+  // (all else of a house stands still, still.ts: a door that did too would leave its shadow behind)
+  for (const { node } of hinges) node.matrixAutoUpdate = true;
   const nodes = new Set(hinges.map((h) => h.node));
   const feet = new Vector3();
   const rotation = new Quaternion();
@@ -42,8 +44,6 @@ export function prepareHinges(root: Object3D) {
         h.progress = MathUtils.damp(h.progress, target, 8, dt);
         if (Math.abs(h.progress - target) < 0.001) h.progress = target;
         h.node.quaternion.copy(h.closed).multiply(rotation.setFromAxisAngle(h.axis, h.angle * h.progress));
-        // the house's matrices do not update by themselves
-        h.node.updateMatrix();
       }
     },
   };

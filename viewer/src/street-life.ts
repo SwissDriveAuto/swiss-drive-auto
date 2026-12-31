@@ -924,8 +924,8 @@ export class StreetLife implements TrunkSource {
     this.cycle.value = (now / 1000 / CYCLE.seconds) % 1;
   }
 
-  /** Signs and bins that a driving player runs into fall over, and lie there. */
-  runInto(players: readonly { focus: Point3Like; drives: boolean }[], now: number): void {
+  /** Signs and bins that a driving player runs into fall over, and lie there. Whether one falls now. */
+  runInto(players: readonly { focus: Point3Like; drives: boolean }[], now: number): boolean {
     this.now = now;
     for (let i = 0; i < players.length; i++) {
       const { focus, drives } = players[i]!;
@@ -945,8 +945,9 @@ export class StreetLife implements TrunkSource {
             this.falling = now + FALL_MS;
           }
     }
-    if (now > this.falling + 100) return;
+    if (now > this.falling + 100) return false;
     for (const c of this.circles) this.lean(c);
+    return true;
   }
 
   /** Puts the signs and bins of a circle that were run over where they are now. */

@@ -454,6 +454,7 @@ export class Graphics {
   private look: LightLook = lightLook('sunny', false);
   private weather: LightLookName = 'sunny';
   readonly sun = new SunLight();
+  private readonly sunShadow: CachedSunShadow;
   private readonly hemi = new HemisphereLight();
   /** The fill light of the look, outdoors and inside the house. */
   private readonly fill = { sky: new Color(), ground: new Color(), indoorSky: new Color(), indoorGround: new Color() };
@@ -527,7 +528,7 @@ export class Graphics {
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = PCFShadowMap;
     this.sun.name = 'sun';
-    this.sun.shadow = new CachedSunShadow(renderer);
+    this.sun.shadow = this.sunShadow = new CachedSunShadow(renderer);
     // a tiny depth bias: casters render their back faces and lit surfaces get a normal offset, so a larger one would only let light leak under thin roofs and slabs
     this.sun.shadow.bias = -0.00002;
     this.oldSun.position.set(6, 10, 4);
@@ -569,6 +570,11 @@ export class Graphics {
     if (on === this.shadowsOn) return;
     this.shadowsOn = on;
     this.apply();
+  }
+
+  /** For something that stands (still.ts) and was moved: its shadow follows within some frames, or at once. */
+  renewShadows(atOnce = false): void {
+    this.sunShadow.renew(atOnce);
   }
 
   /** Allows or forbids the clouds (with their shadows) and the haze of medium and high; the weather's own fog stays. */
@@ -883,7 +889,7 @@ export class Graphics {
       shadow.radius = s.shadowRadius;
       shadow.camera.far = s.shadowNear;
       shadow.normalBias = (NORMAL_BIAS_TEXELS * s.shadowNear) / s.shadowMapSize;
-    }
+    } else this.sunShadow.free();
   }
 
   private applySurfaces(on: boolean): void {
