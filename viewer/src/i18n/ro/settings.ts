@@ -276,7 +276,7 @@ export const settings: Messages<typeof en> = {
   'settings.option.surfaces.label': 'Suprafețe reale',
   'settings.option.surfaces.note': 'fotografii de asfalt, pavaj, iarbă, tencuială și țigle reale în apropierea ta; doar la medie și ridicată; mai rapid când e oprit',
   'settings.option.photoLeaves.label': 'Frunze reale',
-  'settings.option.photoLeaves.note': 'frunze, crengi de brad și scoarță fotografiate pe copacii din apropiere; doar la medie și ridicată, costă puțin timp în parcuri și păduri',
+  'settings.option.photoLeaves.note': 'frunze, crengi de brad și scoarță fotografiate pe copaci; doar la medie și ridicată, costă puțin timp în parcuri și păduri',
   'settings.option.pavements.label': 'Trotuare înălțate',
   'settings.option.pavements.note': 'borduri și trotuare cu o treaptă deasupra străzii, în apropierea ta; doar la medie și ridicată',
   'settings.option.softShade.label': 'Umbră moale la ziduri',

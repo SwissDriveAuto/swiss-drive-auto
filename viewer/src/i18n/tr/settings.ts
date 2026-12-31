@@ -272,7 +272,7 @@ export const settings: Messages<typeof en> = {
   'settings.option.surfaces.label': 'Gerçek yüzeyler',
   'settings.option.surfaces.note': 'yakınındaki asfalt, kaldırım taşı, çimen, sıva ve kiremitler için gerçek fotoğraflar; yalnızca orta ve yüksek; kapalıyken daha hızlı',
   'settings.option.photoLeaves.label': 'Gerçek yapraklar',
-  'settings.option.photoLeaves.note': 'yakındaki ağaçlarda fotoğraflanmış yapraklar, köknar dalları ve kabuk; yalnızca orta ve yüksek, parklarda ve ormanlarda biraz zaman harcar',
+  'settings.option.photoLeaves.note': 'ağaçlarda fotoğraflanmış yapraklar, köknar dalları ve kabuk; yalnızca orta ve yüksek, parklarda ve ormanlarda biraz zaman harcar',
   'settings.option.pavements.label': 'Yükseltilmiş kaldırımlar',
   'settings.option.pavements.note': 'yakınında, sokağın bir basamak üstünde bordürler ve kaldırımlar; yalnızca orta ve yüksek',
   'settings.option.softShade.label': 'Duvar diplerinde yumuşak gölge',

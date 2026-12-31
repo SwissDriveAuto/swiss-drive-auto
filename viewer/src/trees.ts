@@ -110,29 +110,39 @@ import { byte, cellular, fbm, hash, tilingTexture } from './procedural.ts';
 import type { Point3Like } from './tiles.ts';
 import { still } from './still.ts';
 import { FAR, LOD_DISTANCE, NearTrees, type NearLook, type NearUniforms } from './tree-near.ts';
-import { BAND, calm, FACING_LIGHT, FRAGMENT_BODY, FRAGMENT_HEAD, SHADOW_BODY, VERTEX_BODY, VERTEX_HEAD, type TreeUniforms } from './tree-shaders.ts';
+import { BAND, calm, FACING_LIGHT, FRAGMENT_BODY, FRAGMENT_HEAD, SCREEN_BODY, SHADOW_BODY, VERTEX_BODY, VERTEX_HEAD, type TreeUniforms } from './tree-shaders.ts';
 
 export { BAND, DENSITY_GLSL, type TreeUniforms } from './tree-shaders.ts';
 
 export interface TreeBudget {
-  /** 3D trees within this distance of the camera, m. */
-  radius: number;
-  /** Full density within this distance, m; beyond, (full / distance)². */
+  /** Full density within this distance, m; beyond, (full / distance)² … */
   full: number;
-  /** Cells closer than this cast shadows, m (0: none). */
+  /** … as far as this, m, and then more slowly (`IMPOSTOR_FALLOFF`). */
+  radius: number;
+  /** 3D trees within this distance of the camera, m. */
+  solid: number;
+  /** Trees closer than this cast shadows, m (0: none). */
   shadows: number;
   /** Cards (impostors) from the end of the 3D trees out to this distance, m (0: none). */
   impostors: number;
 }
 
 export const TREE_BUDGETS: Record<Quality, TreeBudget> = {
-  lowest: { radius: 300, full: 100, shadows: 0, impostors: 1200 },
-  low: { radius: 600, full: 160, shadows: 0, impostors: 2500 },
-  medium: { radius: 900, full: 260, shadows: 200, impostors: 4500 },
-  high: { radius: 1200, full: 360, shadows: 300, impostors: 7000 },
+  lowest: { full: 100, radius: 300, solid: 300, shadows: 0, impostors: 1200 },
+  low: { full: 160, radius: 600, solid: 600, shadows: 0, impostors: 2500 },
+  medium: { full: 260, radius: 900, solid: 900, shadows: 200, impostors: 4500 },
+  high: { full: 360, radius: 1200, solid: 1200, shadows: 300, impostors: 7000 },
 };
 
-/** Beyond the 3D trees the density falls as (radius / distance)^this: slower than (full / distance)², so the canopy keeps its shape. */
+/** The cards begin here when they show the trees as they are close by (tree-pictures.ts), m. */
+export const PICTURED = 110;
+/** The budgets with such cards: the same trees, but fewer of them in 3D. */
+export const PICTURE_BUDGETS = Object.fromEntries(Object.entries(TREE_BUDGETS).map(([q, b]) => [q, { ...b, solid: Math.min(b.solid, PICTURED) }])) as Record<Quality, TreeBudget>;
+
+/** 3D trees are planted this far, m: also where cards show them, as far as they throw shadows. */
+const planted = (b: TreeBudget): number => Math.max(b.solid, LOD_DISTANCE);
+
+/** Beyond the radius of the budget the density falls as (radius / distance)^this: slower than (full / distance)², so the canopy keeps its shape. */
 export const IMPOSTOR_FALLOFF = 1;
 
 /** Spacing of the planting grid, m (a closed forest: about one tree per 40 m²). */
@@ -268,7 +278,7 @@ const smoothstep = (e0: number, e1: number, x: number): number => {
 export function treeDensity(d: number, b: TreeBudget): number {
   const dd = Math.max(d, 1);
   const near = Math.min(1, (b.full / Math.min(dd, b.radius)) ** 2);
-  if (!b.impostors) return dd >= b.radius ? 0 : near * smoothstep(b.radius, b.radius * BAND, dd);
+  if (!b.impostors) return dd >= b.solid ? 0 : near * smoothstep(b.solid, b.solid * BAND, dd);
   const far = dd <= b.radius ? near : near * (b.radius / dd) ** IMPOSTOR_FALLOFF;
   return far * smoothstep(b.impostors, b.impostors * 0.8, dd);
 }
@@ -425,9 +435,9 @@ export function countBelow(list: Float32Array, rank: number): number {
   return lo;
 }
 
-/** 3D instances that can be shown at `distance`: those with a rank below the density there (none beyond the 3D radius). */
+/** 3D trees of a list that are wanted at `distance`: those with a rank below the density there (none beyond the last of them). */
 export function visibleCount(list: Float32Array, distance: number, b: TreeBudget): number {
-  if (distance >= b.radius) return 0;
+  if (distance >= planted(b)) return 0;
   return countBelow(list, treeDensity(distance, b));
 }
 
@@ -605,7 +615,7 @@ const BARE_SNOW = /* glsl */ `
 function patchBareTrees(material: Material, uniforms: TreeUniforms, colour: boolean, leaf: { value: DataTexture | null }, twig: { value: DataTexture | null }): void {
   material.onBeforeCompile = (shader: WebGLProgramParametersWithUniforms, renderer: WebGLRenderer) => {
     Object.assign(shader.uniforms, uniforms, { vtTwigTex: twig, vtLeafTex: leaf });
-    const body = VERTEX_BODY.replace('VT_SHADOW', colour ? '' : SHADOW_BODY)
+    const body = VERTEX_BODY.replace('VT_SHADOW', colour ? SCREEN_BODY : SHADOW_BODY)
       .replace('VT_FACING', colour ? FACING_BARE_EYE : FACING_BARE_LIGHT)
       // a card's length follows the tree's own stretch, as the limbs do
       .replace('VT_LEAF', `vtSeed = fract(vtR * 61.0 + dot(normal, vec3(7.1, 3.3, 5.7)));${colour ? ' vtLeafP = position * vtTree.w + vec3(vtR * 37.0);' : ''}`);
@@ -632,7 +642,7 @@ function patchBareTrees(material: Material, uniforms: TreeUniforms, colour: bool
 function patchTrees(material: Material, uniforms: TreeUniforms, key: string, colour: boolean, leaf: { value: DataTexture | null }, twig: { value: DataTexture | null }): void {
   material.onBeforeCompile = (shader: WebGLProgramParametersWithUniforms) => {
     Object.assign(shader.uniforms, uniforms);
-    let v = shader.vertexShader.replace('#include <common>', `#include <common>${VERTEX_HEAD}`).replace('#include <begin_vertex>', `#include <begin_vertex>${VERTEX_BODY.replace('VT_SHADOW', colour ? '' : SHADOW_BODY).replace('VT_FACING', colour ? FACING_EYE : FACING_LIGHT).replace('VT_LEAF', colour ? 'vtLeafP = position * vtTree.w + vec3(vtR * 37.0); vtLeafN = normal; vtLeafD = vtD;' : '')}`);
+    let v = shader.vertexShader.replace('#include <common>', `#include <common>${VERTEX_HEAD}`).replace('#include <begin_vertex>', `#include <begin_vertex>${VERTEX_BODY.replace('VT_SHADOW', colour ? SCREEN_BODY : SHADOW_BODY).replace('VT_FACING', colour ? FACING_EYE : FACING_LIGHT).replace('VT_LEAF', colour ? 'vtLeafP = position * vtTree.w + vec3(vtR * 37.0); vtLeafN = normal; vtLeafD = vtD;' : '')}`);
     shader.uniforms.vtTwigTex = twig;
     if (colour) {
       shader.uniforms.vtLeafTex = leaf;
@@ -1105,6 +1115,11 @@ export class CellSet {
     return nearest;
   }
 
+  /** Looks at what is needed again, at the next update: the needs changed, but nothing that `update` sees. */
+  refresh(): void {
+    this.pending = true;
+  }
+
   /** Cells wait to be planted, or an old planting still fades out. */
   get planting(): boolean {
     return this.pending || this.leaving.size > 0;
@@ -1341,7 +1356,7 @@ export class TreeLayer implements TrunkSource {
   readonly root = new Group();
   /** The trees around the cameras (the cells draw the others). */
   private readonly near = new NearTrees<Species>(this.root, SPECIES);
-  readonly uniforms: TreeUniforms & NearUniforms = { ...this.near.uniforms, vtTreeEye: { value: new Vector3() }, vtTreeBudget: { value: new Vector4(300, 1200, 0, IMPOSTOR_FALLOFF) }, vtTreeShadow: { value: 300 }, vtTreeTime: { value: 0 }, vtTreeLow: { value: 1 } };
+  readonly uniforms: TreeUniforms & NearUniforms = { ...this.near.uniforms, vtTreeEye: { value: new Vector3() }, vtTreeBudget: { value: new Vector4(300, 1200, 0, IMPOSTOR_FALLOFF) }, vtTreeSolidTo: { value: 1200 }, vtTreeShadow: { value: 300 }, vtTreeTime: { value: 0 }, vtTreeLow: { value: 1 } };
   private readonly leaf = { value: leafTexture() };
   private readonly twig = { value: twigTexture() };
   private plain = false;
@@ -1410,6 +1425,11 @@ export class TreeLayer implements TrunkSource {
       const look = leafyMaterials({ ...this.uniforms, ...this.leaves }, this.fade);
       this.leafy = { broadleaf: { ...look, geometry: ([0, 1] as const).map((d) => leafyBroadleaf(CROWN_LOBES, d)) }, conifer: { ...look, geometry: ([0, 1] as const).map(leafyConifer) } };
     }
+  }
+
+  /** The shapes of the trees with real leaves as they are close by, while they are shown. */
+  get leafyShapes(): Record<Species, BufferGeometry> | undefined {
+    return this.leafy && { broadleaf: this.leafy.broadleaf.geometry[0]!, conifer: this.leafy.conifer.geometry[0]! };
   }
 
   private makeWinter(): NonNullable<TreeLayer['winter']> {
@@ -1521,19 +1541,23 @@ export class TreeLayer implements TrunkSource {
     this.budget = b;
     this.eyes = view.eyes;
     this.uniforms.vtTreeBudget.value.set(b.full, b.radius, b.impostors, IMPOSTOR_FALLOFF);
+    this.uniforms.vtTreeSolidTo.value = b.solid;
     this.uniforms.vtTreeShadow.value = Math.min(b.shadows, LOD_DISTANCE);
     this.uniforms.vtTreeTime.value = (view.worldNow ?? view.now) / 1000;
     const low = this.uniforms.vtTreeLow;
     const step = view.covered ? 1 : Math.max(0, view.now - this.updated) / FADE_MS;
     low.value = Math.min(1, Math.max(0, low.value + (this.lowRoadside ? step : -step)));
     this.updated = view.now;
-    const spent = this.cells.update(view, b.radius, (d) => (d >= b.radius ? 0 : treeDensity(d, b)), src, budgetMs);
-    this.near.update(view.eyes, () => this.stands(), [this.cells.changes, this.plain, this.bare, !!this.leaves.vtLeaves.value, b.radius, b.full, b.shadows].join(), {
+    const far = planted(b);
+    const rank = (d: number) => (d >= far ? 0 : treeDensity(d, b));
+    const spent = this.cells.update(view, far, rank, src, budgetMs);
+    this.near.update(view.eyes, () => this.stands(), [this.cells.changes, this.plain, this.bare, !!this.leaves.vtLeaves.value, b.radius, b.solid, b.full, b.shadows].join(), {
       plain: this.plain,
       shadows: b.shadows > 0,
+      seen: b.solid,
       look: (s) => (s === 'broadleaf' && this.bare) || this.plain || !this.leaves.vtLeaves.value ? this.lookOf(s) : this.leafy![s],
       below: (list, d) => visibleCount(list, d, b),
-      rank: (d) => (d >= b.radius ? 0 : treeDensity(d, b)),
+      rank,
     });
     return spent;
   }
@@ -1585,9 +1609,11 @@ export class TreeLayer implements TrunkSource {
   }
 
   private drawCell(cell: TreeCell, near: number): void {
+    // (cards may take over before the shapes of the cells would)
+    const none = this.budget.solid <= LOD_DISTANCE;
     for (const mesh of cell.meshes) {
       const geo = mesh.geometry as InstancedBufferGeometry;
-      geo.instanceCount = visibleCount(cell.planted[mesh.userData.species as Species], near, this.budget);
+      geo.instanceCount = none ? 0 : visibleCount(cell.planted[mesh.userData.species as Species], near, this.budget);
       mesh.visible = geo.instanceCount > 0;
     }
   }

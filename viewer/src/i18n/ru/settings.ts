@@ -277,7 +277,7 @@ export const settings: Messages<typeof en> = {
   'settings.option.surfaces.label': 'Настоящие поверхности',
   'settings.option.surfaces.note': 'фотографии настоящего асфальта, мостовых, травы, штукатурки и черепицы рядом с тобой; только на среднем и высоком; без них быстрее',
   'settings.option.photoLeaves.label': 'Настоящие листья',
-  'settings.option.photoLeaves.note': 'сфотографированные листья, еловые ветки и кора на деревьях рядом; только на среднем и высоком, требует немного времени в парках и лесах',
+  'settings.option.photoLeaves.note': 'сфотографированные листья, еловые ветки и кора на деревьях; только на среднем и высоком, требует немного времени в парках и лесах',
   'settings.option.pavements.label': 'Приподнятые тротуары',
   'settings.option.pavements.note': 'бордюры и тротуары на ступеньку выше улицы рядом с тобой; только на среднем и высоком',
   'settings.option.softShade.label': 'Мягкая тень у стен',

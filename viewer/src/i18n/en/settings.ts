@@ -270,7 +270,7 @@ export const settings = {
   'settings.option.surfaces.label': 'Real surfaces',
   'settings.option.surfaces.note': 'photographs of real asphalt, paving, grass, plaster and roof tiles close to you; medium and high only; faster when off',
   'settings.option.photoLeaves.label': 'Real leaves',
-  'settings.option.photoLeaves.note': 'photographed leaves, fir branches and bark on the trees close to you; medium and high only, costs some time in parks and woods',
+  'settings.option.photoLeaves.note': 'photographed leaves, fir branches and bark on the trees; medium and high only, costs some time in parks and woods',
   'settings.option.pavements.label': 'Raised pavements',
   'settings.option.pavements.note': 'kerbs and pavements a step above the street, close to you; medium and high only',
   'settings.option.softShade.label': 'Soft shade at walls',

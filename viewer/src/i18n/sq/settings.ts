@@ -272,7 +272,7 @@ export const settings: Messages<typeof en> = {
   'settings.option.surfaces.label': 'Sipërfaqe reale',
   'settings.option.surfaces.note': 'fotografi të asfaltit, kalldrëmit, barit, suvasë dhe tjegullave të vërteta pranë teje; vetëm mesatare dhe e lartë; më e shpejtë kur është fikur',
   'settings.option.photoLeaves.label': 'Gjethe të vërteta',
-  'settings.option.photoLeaves.note': 'gjethe, degë bredhi dhe lëvore të fotografuara në pemët pranë teje; vetëm mesatare dhe e lartë, kushton pak kohë në parqe dhe pyje',
+  'settings.option.photoLeaves.note': 'gjethe, degë bredhi dhe lëvore të fotografuara në pemë; vetëm mesatare dhe e lartë, kushton pak kohë në parqe dhe pyje',
   'settings.option.pavements.label': 'Trotuare të ngritura',
   'settings.option.pavements.note': 'bordura dhe trotuare një shkallë mbi rrugë, pranë teje; vetëm mesatare dhe e lartë',
   'settings.option.softShade.label': 'Hije e butë pranë mureve',

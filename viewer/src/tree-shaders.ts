@@ -12,8 +12,10 @@ export const BAND = 0.85;
 export interface TreeUniforms {
   /** The camera of the view that is drawn (`TreeLayer.aim`). */
   vtTreeEye: { value: Vector3 };
-  /** full, radius, card radius (0: none), falloff */
+  /** How the trees thin out with distance (`TreeBudget`): full, radius, card radius (0: none), falloff. */
   vtTreeBudget: { value: Vector4 };
+  /** The 3D trees end here and the cards begin, m (`TreeBudget.solid`). */
+  vtTreeSolidTo: { value: number };
   /** Trees cast shadows within this distance, fading out over its last fifth, m. */
   vtTreeShadow: { value: number };
   /** Seconds, for the wind. */
@@ -28,22 +30,23 @@ export const calm = <U extends TreeUniforms>(u: U): U => ({ ...u, vtTreeTime: { 
 export const DENSITY_GLSL = /* glsl */ `
 uniform vec3 vtTreeEye;
 uniform vec4 vtTreeBudget;
+uniform float vtTreeSolidTo;
 uniform float vtTreeLow;
 float vtTreeDensity(float d) {
   d = max(d, 1.0);
   float near = min(1.0, pow(vtTreeBudget.x / min(d, vtTreeBudget.y), 2.0));
-  if (vtTreeBudget.z <= 0.0) return near * smoothstep(vtTreeBudget.y, vtTreeBudget.y * ${BAND.toFixed(2)}, d);
+  if (vtTreeBudget.z <= 0.0) return near * smoothstep(vtTreeSolidTo, vtTreeSolidTo * ${BAND.toFixed(2)}, d);
   float far = d <= vtTreeBudget.y ? near : near * pow(vtTreeBudget.y / d, vtTreeBudget.w);
   return far * smoothstep(vtTreeBudget.z, vtTreeBudget.z * 0.8, d);
 }
-// the remaining trees grow with distance: 1.4 × at the end of the 3D trees, then as their density falls (the canopy keeps its cover)
+// the remaining trees grow with distance: 1.4 × at the radius of the budget, then as their density falls (the canopy keeps its cover)
 float vtTreeScale(float d) {
   float s = 1.0 + 0.4 * smoothstep(vtTreeBudget.x, vtTreeBudget.y, d);
   return d <= vtTreeBudget.y ? s : s * pow(d / vtTreeBudget.y, 0.5 * vtTreeBudget.w);
 }
-// 3D trees: 1 inside, dithered out over the band before the 3D radius when there are cards
+// 3D trees: 1 inside, dithered out over the band before their end when there are cards
 float vtTreeSolid(float d) {
-  return vtTreeBudget.z > 0.0 ? smoothstep(vtTreeBudget.y, vtTreeBudget.y * ${BAND.toFixed(2)}, d) : 1.0;
+  return vtTreeBudget.z > 0.0 ? smoothstep(vtTreeSolidTo, vtTreeSolidTo * ${BAND.toFixed(2)}, d) : 1.0;
 }
 // the tree's own variation of size and colour, from its turn
 vec3 vtTreeAxes(float r) {
@@ -103,7 +106,7 @@ export const VERTEX_BODY = /* glsl */ `
     float vtGust = sin(vtTreeTime * 1.1 + vtTree.x * 0.05 + vtTree.z * 0.03) + 0.5 * sin(vtTreeTime * 2.3 + vtR * 40.0);
     transformed.xz += vec2(0.0011, 0.0006) * vtLift * vtLift * vtGust * smoothstep(400.0, 150.0, vtD);
     // the cell's fade in (its new ranks only) or out (negative: replaced, the dither inverted so both together cover once)
-    vtSolid = vtPart * vtTreeSolid(vtD) * (vtTree2.y < vtShown ? 1.0 : abs(vtCell.x));
+    vtSolid = vtPart * (vtTree2.y < vtShown ? 1.0 : abs(vtCell.x));
     vtLeave = abs(vtOther - (vtCell.x < 0.0 ? 1.0 : 0.0));
     VT_SHADOW
   }`;
@@ -121,7 +124,12 @@ export const FRAGMENT_BODY = /* glsl */ `
     if (vtNoise > vtSolid) discard;
   }`;
 
-/** In the shadow pass: trees fade out over the last fifth of the shadow distance, and beyond it are collapsed (no fragments). */
+/** On the screen: the cards take over from the 3D trees; what they have taken is collapsed (no fragments). */
+export const SCREEN_BODY = /* glsl */ `
+    vtSolid *= vtTreeSolid(vtD);
+    if (vtSolid <= 0.0) transformed = vec3(0.0);`;
+
+/** In the shadow pass, also where cards stand on the screen: trees fade out over the last fifth of the shadow distance, and beyond it are collapsed. */
 export const SHADOW_BODY = /* glsl */ `
     vtSolid *= smoothstep(vtTreeShadow, vtTreeShadow * 0.8, vtD);
     if (vtSolid <= 0.0) transformed = vec3(0.0);`;

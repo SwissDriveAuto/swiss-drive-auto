@@ -80,7 +80,8 @@ class NearMesh {
   private readonly root: Group;
   private readonly name: string;
   private readonly lod: 0 | 1;
-  /** How many of them are near enough for the near part of the shadow map. */
+  /** How many there are, and how many of them are near enough for the near part of the shadow map. */
+  private all = 0;
   private shading = 0;
 
   constructor(root: Group, name: string, lod: 0 | 1) {
@@ -98,8 +99,8 @@ class NearMesh {
     return this.data;
   }
 
-  /** Draws the first `count` of the list, which stand in `around`; the first `shading` of them near. */
-  show(count: number, shading: number, around: Box3, look: NearLook, shadows: boolean): void {
+  /** Draws the first `count` of the list, which stand in `around`; the first `shading` of them near. On the screen only the first `seen`: the others have cards there, and throw shadows. */
+  show(count: number, seen: number, shading: number, around: Box3, look: NearLook, shadows: boolean): void {
     if (this.look !== look) this.drop();
     if (!count) {
       if (this.mesh) this.mesh.visible = false;
@@ -107,9 +108,10 @@ class NearMesh {
     }
     if (!this.mesh) this.make(look);
     const mesh = this.mesh!;
+    this.all = count;
     this.shading = shading;
     around.expandByScalar(TALLEST).getBoundingSphere(mesh.geometry.boundingSphere!);
-    mesh.geometry.instanceCount = count;
+    mesh.geometry.instanceCount = seen;
     mesh.visible = true;
     mesh.castShadow = shadows;
     this.buffer!.clearUpdateRanges();
@@ -142,13 +144,13 @@ class NearMesh {
     mesh.receiveShadow = true;
     geo.boundingSphere = new Sphere();
     // the near part of the shadow map needs only those that can throw a shadow into it (they come first in the list)
-    let all = 0;
+    let seen = 0;
     mesh.onBeforeShadow = (_renderer, _scene, _camera, shadowCamera: Camera) => {
-      all = geo.instanceCount;
+      seen = geo.instanceCount;
       const { left, right } = shadowCamera as OrthographicCamera;
-      if ((right - left) / 2 < 1.25 * NEAR_SHADOW) geo.instanceCount = Math.min(all, this.shading);
+      geo.instanceCount = (right - left) / 2 < 1.25 * NEAR_SHADOW ? Math.min(this.all, this.shading) : this.all;
     };
-    mesh.onAfterShadow = () => (geo.instanceCount = all);
+    mesh.onAfterShadow = () => (geo.instanceCount = seen);
     this.root.add(mesh);
   }
 
@@ -193,8 +195,9 @@ export class NearTrees<S extends string> {
   /**
    * Gathers the trees of `stands` around `eyes` when a camera has moved or `version` (of what stands there, and how it
    * is drawn) has changed. `below(list, d)`: how many trees of a list, sorted by rank, can be seen at the distance d.
+   * `seen`: farther away than this they only throw shadows, m.
    */
-  update(eyes: readonly Eye[], stands: () => Iterable<Stand<S>>, version: string, o: { plain: boolean; shadows: boolean; look: (s: S) => NearLook; below: (list: Float32Array, d: number) => number; rank: (d: number) => number }): boolean {
+  update(eyes: readonly Eye[], stands: () => Iterable<Stand<S>>, version: string, o: { plain: boolean; shadows: boolean; seen?: number; look: (s: S) => NearLook; below: (list: Float32Array, d: number) => number; rank: (d: number) => number }): boolean {
     if (version === this.key && !this.fading && !this.last.moved(eyes, STEP)) return false;
     this.key = version;
     this.last.take(eyes);
@@ -203,7 +206,10 @@ export class NearTrees<S extends string> {
     const twigs = o.plain ? 0 : TWIG_DISTANCE;
     vtTreeLods.value.set(twigs, LOD_DISTANCE);
     this.fading = false;
-    const all = [...stands()].filter((c) => eyes.some((e) => boxDistance(c.box, e) < LOD_DISTANCE));
+    const seen = (o.seen ?? LOD_DISTANCE) + STEP;
+    /** Those that nobody sees are gathered for their shadows only. */
+    const reach = o.shadows ? LOD_DISTANCE : Math.min(seen, LOD_DISTANCE);
+    const all = [...stands()].filter((c) => eyes.some((e) => boxDistance(c.box, e) < reach));
     for (const c of all) if (c.fade[0] !== 1 || c.fade[1] !== 0) this.fading = true;
     for (const s of this.species) {
       this.n = 0;
@@ -211,8 +217,8 @@ export class NearTrees<S extends string> {
       this.order();
       const { close, middle } = this.meshes[s];
       const look = o.look(s);
-      this.fill(close, 0, twigs, CLOSE, look, o.shadows);
-      this.fill(middle, twigs - LOD_BAND[0], LOD_DISTANCE, MIDDLE, look, o.shadows);
+      this.fill(close, 0, twigs, seen, CLOSE, look, o.shadows);
+      this.fill(middle, twigs - LOD_BAND[0], reach, seen, MIDDLE, look, o.shadows);
     }
     return true;
   }
@@ -259,13 +265,14 @@ export class NearTrees<S extends string> {
     }
   }
 
-  private fill(m: NearMesh, from: number, to: number, kind: number, look: NearLook, shadows: boolean): void {
+  private fill(m: NearMesh, from: number, to: number, seen: number, kind: number, look: NearLook, shadows: boolean): void {
     let count = 0;
     for (const f of this.sorted) if (f.d >= from && f.d < to) count++;
     const data = m.room(count);
     const around = this.around.makeEmpty();
     let k = 0;
     let shading = 0;
+    let shown = 0;
     for (const { list, at, fade, d } of this.sorted) {
       if (d < from || d >= to) continue;
       for (let j = 0; j < OWN; j++) data[k + j] = list[at + j]!;
@@ -275,8 +282,9 @@ export class NearTrees<S extends string> {
       k += FLOATS;
       // (in rings: the first ring beyond ends it)
       if (d < NEAR_SHADOW) shading = k / FLOATS;
+      if (d < seen) shown = k / FLOATS;
     }
-    m.show(count, shading, around, look, shadows);
+    m.show(count, shown, shading, around, look, shadows);
   }
 
   /** What is drawn, by species: how many close by and how many simpler ones. */

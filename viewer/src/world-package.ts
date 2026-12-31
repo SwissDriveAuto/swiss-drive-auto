@@ -100,7 +100,7 @@ import { STREET_REACH, crossingsNear, StreetLife, type Crossing, type StreetGrou
 import { SpeedTableLayer, SpeedTables } from './speed-tables.ts';
 import { readStreetObjects, StreetObjects } from './street-objects.ts';
 import type { TreeSeason } from './settings.ts';
-import { PLANT_MARGIN, TREE_BUDGETS, TreeLayer, type TreeBudget, TrunkCollision, type Box2, type CellRequest, type GroundPiece, type PickedTree, type PlacedTree, type TreeEdits, type TreeSource, type TreeView } from './trees.ts';
+import { PICTURE_BUDGETS, PLANT_MARGIN, TREE_BUDGETS, TreeLayer, type TreeBudget, TrunkCollision, type Box2, type CellRequest, type GroundPiece, type PickedTree, type PlacedTree, type TreeEdits, type TreeSource, type TreeView } from './trees.ts';
 import { Collider } from './collider.ts';
 import { createWallMaterial, type WallMaterial } from './wall-material.ts';
 import { cutWalls, type GoneWalls } from './gone-walls.ts';
@@ -113,6 +113,7 @@ import { highest } from './teleport.ts';
 import { groundReach, shareUnder, type BuildingUnder, type ObjectGround } from './buildings-under.ts';
 import { matchReplaced, type BuildingBox } from './landmarks.ts';
 import { leafPhotos } from './leafy-trees.ts';
+import { takeTreePictures, type TreePictures } from './tree-pictures.ts';
 import type { Graphics } from './lighting.ts';
 import { detailLevel, LOWEST_VIEW, type Quality } from './graphics.ts';
 import { BusyGate, failureOf, failureOfResponse, LoadError, type LoadFailureReason } from './load-failure.ts';
@@ -930,6 +931,8 @@ export class WorldStreamer implements Scenery {
   /** Real leaves (leafy-trees.ts): wanted, asked for, and their photographs once they are there. */
   private leavesWanted = true;
   private leavesAsked = false;
+  /** The trees with them, for the cards of those further away. */
+  private treePictures: TreePictures | undefined;
   private leaves: DataTexture | undefined;
   /** Whether the distant buildings (far boxes) are loaded. */
   farBuildings = true;
@@ -1852,7 +1855,7 @@ export class WorldStreamer implements Scenery {
   private treeBudget(): TreeBudget {
     const q = this.opts.quality();
     const level = detailLevel(this.treeDetail, q, this.opts.graphics.inXr);
-    return TREE_BUDGETS[level === 'off' ? q : level];
+    return (this.cards.likeNear ? PICTURE_BUDGETS : TREE_BUDGETS)[level === 'off' ? q : level];
   }
 
   private get plantsTrees(): boolean {
@@ -1888,10 +1891,21 @@ export class WorldStreamer implements Scenery {
   /** Fetches the photographs of the leaves, when trees with them are first to be seen. */
   private askLeaves(): void {
     this.leavesAsked = true;
-    void leafPhotos().then((t) => {
+    void leafPhotos().then(async (t) => {
       this.leaves = t;
-      if (t && this.leavesWanted && !this.closed) this.trees?.setLeaves(t);
-    });
+      if (!t || this.closed) return;
+      this.trees.setLeaves(t);
+      const shapes = this.trees.leafyShapes!;
+      if (!this.leavesWanted) this.trees.setLeaves(undefined);
+      this.treePictures = await takeTreePictures(this.opts.renderer, t, shapes);
+      if (this.closed) this.freePictures();
+    }).catch((e: unknown) => console.info(`no pictures of the trees: ${e instanceof Error ? e.message : String(e)}`));
+  }
+
+  private freePictures(): void {
+    this.treePictures?.colour.dispose();
+    this.treePictures?.normal.dispose();
+    this.treePictures = undefined;
   }
 
   /** The season the trees show, at once: near trees, far cards and the forest beyond. Their places, sizes and trunks stay. */
@@ -2510,6 +2524,7 @@ export class WorldStreamer implements Scenery {
     this.depthFirst.on = !low;
     this.trees?.setPlain(low);
     if (!low && this.leavesWanted && !this.leavesAsked && this.plantsTrees) this.askLeaves();
+    this.cards?.setPictures(low || !this.leavesWanted ? undefined : this.treePictures);
     followViews(this.views, views, this.viewHeight ?? this.opts.renderer.getDrawingBufferSize(this.size).y, now);
     const { focuses } = this;
     focuses.length = 0;
@@ -3364,6 +3379,7 @@ export class WorldStreamer implements Scenery {
     this.landmarks?.dispose();
     this.trees.dispose();
     this.cards.dispose();
+    this.freePictures();
     this.street.dispose();
     this.speedTableLayer.dispose();
     this.footShade.dispose();

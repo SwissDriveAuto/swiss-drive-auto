@@ -272,7 +272,7 @@ export const settings: Messages<typeof en> = {
   'settings.option.surfaces.label': 'Surfaces réelles',
   'settings.option.surfaces.note': 'des photos d’asphalte, de pavés, d’herbe, de crépi et de tuiles réels près de toi ; moyenne et haute seulement ; plus rapide si c’est désactivé',
   'settings.option.photoLeaves.label': 'Vraies feuilles',
-  'settings.option.photoLeaves.note': 'feuilles, branches de sapin et écorce photographiées sur les arbres proches ; moyenne et haute seulement, coûte un peu de temps dans les parcs et les bois',
+  'settings.option.photoLeaves.note': 'feuilles, branches de sapin et écorce photographiées sur les arbres ; moyenne et haute seulement, coûte un peu de temps dans les parcs et les bois',
   'settings.option.pavements.label': 'Trottoirs surélevés',
   'settings.option.pavements.note': 'des bordures et des trottoirs une marche au-dessus de la rue, près de toi ; moyenne et haute seulement',
   'settings.option.softShade.label': 'Ombre douce au pied des murs',

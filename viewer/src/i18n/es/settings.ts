@@ -272,7 +272,7 @@ export const settings: Messages<typeof en> = {
   'settings.option.surfaces.label': 'Superficies reales',
   'settings.option.surfaces.note': 'fotografías de asfalto, pavimento, hierba, revoque y tejas reales cerca de ti; solo media y alta; más rápido si está desactivado',
   'settings.option.photoLeaves.label': 'Hojas reales',
-  'settings.option.photoLeaves.note': 'hojas, ramas de abeto y corteza fotografiadas en los árboles cercanos; solo media y alta, cuesta algo de tiempo en parques y bosques',
+  'settings.option.photoLeaves.note': 'hojas, ramas de abeto y corteza fotografiadas en los árboles; solo media y alta, cuesta algo de tiempo en parques y bosques',
   'settings.option.pavements.label': 'Aceras elevadas',
   'settings.option.pavements.note': 'bordillos y aceras un escalón por encima de la calle, cerca de ti; solo media y alta',
   'settings.option.softShade.label': 'Sombra suave junto a los muros',

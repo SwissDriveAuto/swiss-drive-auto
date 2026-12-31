@@ -272,7 +272,7 @@ export const settings: Messages<typeof en> = {
   'settings.option.surfaces.label': 'Surfatschas realas',
   'settings.option.surfaces.note': 'fotografias da vias, sulads, erva, mirs e tetgs reals en tia vischinanza; mo mesauna ed auta; pli spert sch’inactiv',
   'settings.option.photoLeaves.label': 'Fegls vairs',
-  'settings.option.photoLeaves.note': 'fegls, roms d’aviez e scorsa fotografads vid ils arbers en tia vischinanza; mo mesauna ed auta, custa in pau temp en parcs e guauds',
+  'settings.option.photoLeaves.note': 'fegls, roms d’aviez e scorsa fotografads vid ils arbers; mo mesauna ed auta, custa in pau temp en parcs e guauds',
   'settings.option.pavements.label': 'Trottuars auzads',
   'settings.option.pavements.note': 'cordons e trottuars in stgalim sur la via, en tia vischinanza; mo mesauna ed auta',
   'settings.option.softShade.label': 'Sumbriva loma sper ils mirs',

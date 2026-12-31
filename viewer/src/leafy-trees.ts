@@ -20,7 +20,7 @@ import { bareCrown, type BranchPoint, type Lobe } from './bare-trees.ts';
 import { SNOW_GLSL } from './ground-material.ts';
 import { hash } from './procedural.ts';
 import { SNOW_UP_GLSL } from './snow-cover.ts';
-import { calm, FACING_LIGHT, FRAGMENT_BODY, FRAGMENT_HEAD, SHADOW_BODY, VERTEX_BODY, VERTEX_HEAD, type TreeUniforms } from './tree-shaders.ts';
+import { calm, FACING_LIGHT, FRAGMENT_BODY, FRAGMENT_HEAD, SCREEN_BODY, SHADOW_BODY, VERTEX_BODY, VERTEX_HEAD, type TreeUniforms } from './tree-shaders.ts';
 
 // ------------------------------------------------------------------ the picture
 
@@ -352,6 +352,8 @@ const COLOURS = {
   bark: 'vec3(0.105, 0.09, 0.072)',
   through: 'vec3(1.3, 1.25, 0.45)',
 } as const;
+/** The colour of the light through a leaf, × that of the leaf. */
+export const THROUGH_LEAVES = COLOURS.through;
 
 const HEAD = /* glsl */ `
 varying vec4 vtLook;
@@ -482,7 +484,7 @@ export function leafyMaterials(uniforms: TreeUniforms & LeafUniforms, fade?: (m:
   material.name = 'trees-leafy';
   material.onBeforeCompile = (shader: WebGLProgramParametersWithUniforms, renderer: WebGLRenderer) => {
     Object.assign(shader.uniforms, uniforms);
-    const body = BODY.replace('VT_CROWN', CROWN).replace('VT_FACING', `\n      vec3 vtTo = normalize(vtTreeEye - transformed + vec3(1e-3, 0.0, 1e-3));${FACE_EYE}`).replace('transformed += (vtSide', `${LOOK}\n      transformed += vtSeen * (vtSide`).replace('VT_LEAF', '').replace('VT_SHADOW', '');
+    const body = BODY.replace('VT_CROWN', CROWN).replace('VT_FACING', `\n      vec3 vtTo = normalize(vtTreeEye - transformed + vec3(1e-3, 0.0, 1e-3));${FACE_EYE}`).replace('transformed += (vtSide', `${LOOK}\n      transformed += vtSeen * (vtSide`).replace('VT_LEAF', '').replace('VT_SHADOW', SCREEN_BODY);
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>\nattribute vec3 color;${VERTEX_HEAD}${HEAD}`)
       .replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\n  vec3 objectNormal0 = color.z > 2.5 ? normalize(vec3(normal.x, 0.75, normal.z)) : objectNormal;\n  objectNormal = vtTurn(objectNormal0, vtTree2.x);')
