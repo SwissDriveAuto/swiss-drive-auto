@@ -6,6 +6,7 @@
  */
 import { BIKE, type Bike } from './bike.ts';
 import { t } from './locale.ts';
+import { hide } from './page-writes.ts';
 
 /** The bar's fill (0…1 of the loop-out angle) and its look for a wheelie angle (rad; negative: a stoppie, shown as none). */
 export function wheelieGauge(angle: number): { fill: number; zone: 'flat' | 'ok' | 'over' } {
@@ -50,7 +51,7 @@ export class WheelieMeter {
   }
 
   update(b: Bike | undefined): void {
-    this.root.hidden = !b;
+    hide(this.root, !b);
     if (!b) return;
     const g = wheelieGauge(b.grounded ? b.wheelie : 0);
     this.fill.style.width = `${(g.fill * 100).toFixed(1)}%`;

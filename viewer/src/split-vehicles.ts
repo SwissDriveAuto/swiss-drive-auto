@@ -11,6 +11,7 @@ import { t } from './locale.ts';
 import { personColour } from './people.ts';
 import { playerLabel, type SplitChoices } from './split-choice.ts';
 import { chooseKeys, Choosing, type ChoosePress } from './split-chooser.ts';
+import { hide } from './page-writes.ts';
 import type { Part } from './split-layout.ts';
 import { choiceRows } from './split-rows.ts';
 import { closeButton, titleRow } from './ui-buttons.ts';
@@ -120,7 +121,7 @@ export function makeSplitVehicles({ container, game, choices, keyLayout, signal 
     /** Per frame, before anybody drives. `taken`: something is over the game and takes the input. */
     update(now: number, taken: boolean, parts: readonly Part[]): void {
       covered = taken;
-      root.hidden = parts.length < 2;
+      hide(root, parts.length < 2);
       for (const box of boxes) {
         const { seat, place, choosing } = box;
         // (one player alone has no box: their vehicle would stand for ever)

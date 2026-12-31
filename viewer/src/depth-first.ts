@@ -8,6 +8,7 @@
  * It only suits materials that draw every pixel of their triangles (no `discard`, no holes).
  */
 import { BufferGeometry, DoubleSide, Mesh, ShaderMaterial, type Material } from 'three';
+import { still } from './still.ts';
 
 /**
  * The companion: a child of the mesh it belongs to, so it shares its place, its visibility and its culling. It always
@@ -19,7 +20,7 @@ class DepthMesh extends Mesh {
     super(undefined, material);
     this.name = 'depth-first';
     this.renderOrder = -1;
-    this.matrixAutoUpdate = false;
+    still(this);
     Object.defineProperty(this, 'geometry', { get: (): BufferGeometry => of.geometry });
   }
 

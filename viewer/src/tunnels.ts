@@ -31,6 +31,7 @@ import { collarCover, goesOn, inCover, joinTubes, meet, openEnd, openingsAlong, 
 import { portalSteps, tubeSteps, tunnelMaterial, tunnelMesh } from './tunnel-mesh.ts';
 import { isFormat } from '../../tools/lib/format-id.ts';
 import { t as tr } from './locale.ts';
+import { still } from './still.ts';
 
 /** Opening boxes the terrain shader tests at once. */
 export const MAX_BOXES = 32;
@@ -182,6 +183,7 @@ export class Tunnels {
     this.network = network;
     this.terrainAt = terrainAt;
     this.root.name = 'tunnels';
+    still(this.root);
   }
 
   /** The portals of the given files (merged); files that fail are skipped. */

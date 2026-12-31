@@ -100,6 +100,7 @@ import { SNOW_UP_GLSL } from './snow-cover.ts';
 import type { CollisionWorld } from './collider.ts';
 import { byte, cellular, fbm, hash, tilingTexture } from './procedural.ts';
 import type { Point3Like } from './tiles.ts';
+import { still } from './still.ts';
 
 export interface TreeBudget {
   /** 3D trees within this distance of the camera, m. */
@@ -1464,6 +1465,7 @@ export class TreeLayer implements TrunkSource {
   /** `fade`: patches the leaf material like the rest of the world (the edge fade of lighting.ts). */
   constructor(fade?: (m: Material) => void) {
     this.root.name = 'trees';
+    still(this.root);
     this.fade = fade;
     this.geometry = { broadleaf: ([0, 1, 2] as const).map(broadleafGeometry), conifer: ([0, 1, 2] as const).map(coniferGeometry) };
     this.material = new MeshLambertMaterial({ vertexColors: true });

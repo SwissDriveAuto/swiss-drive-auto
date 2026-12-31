@@ -10,6 +10,7 @@ import type { BorderLine } from './border-line.ts';
 import type { Person } from './people.ts';
 import { BORDER_STYLE } from './map-tiles.ts';
 import { RoadPicture, type MapRoads } from './minimap-roads.ts';
+import { hide, ShownSize } from './page-writes.ts';
 import { formatDistance } from './route.ts';
 
 /** Where the minimap is centred, which way is up (the yaw: 0 faces north, −z) and how far its edge is, m. */
@@ -91,16 +92,18 @@ export class Minimap {
   readonly canvas: HTMLCanvasElement;
   private readonly ctx: CanvasRenderingContext2D;
   private readonly roads = new RoadPicture();
+  private readonly shown: ShownSize;
   /** The national border, drawn over the roads (a world whose package has it). */
   border: BorderLine | undefined;
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d')!;
+    this.shown = new ShownSize(canvas);
   }
 
   set visible(on: boolean) {
-    this.canvas.hidden = !on;
+    hide(this.canvas, !on);
   }
 
   get visible(): boolean {
@@ -111,7 +114,7 @@ export class Minimap {
     const c = this.ctx;
     const map = this.canvas;
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const css = map.clientWidth || 200;
+    const css = this.shown.now.width || 200;
     if (map.width !== Math.round(css * dpr)) map.width = map.height = Math.round(css * dpr);
     const size = map.width;
     const half = size / 2;

@@ -48,6 +48,7 @@ import { isPad, rampGround, rampLocal, rampPush, rampRise, type Ramp, type RampB
 import { decalGeometry, decalMaterials, decalTexture, drape, LABEL_FAR, LABEL_LIFT, labelHeight, labelSprite } from './start-marker.ts';
 import type { VehicleKind } from './vehicle.ts';
 import type { CompositeWorld } from './world.ts';
+import { still } from './still.ts';
 
 export type { GateLook };
 /** How a gate is shown: racing (next, after, hidden) or designing (all, one selected). */
@@ -388,6 +389,7 @@ export class RaceScene {
     this.root.name = 'races';
     this.gateRoot.name = 'race-gates';
     this.markerRoot.name = 'race-start-markers';
+    for (const layer of [this.root, this.gateRoot, this.markerRoot]) still(layer);
     this.column = new Mesh(columnGeometry(), new MeshBasicMaterial({ color: COLOURS.checkpoint, vertexColors: true, transparent: true, depthWrite: false, side: DoubleSide, fog: false }));
     this.column.renderOrder = 3;
     // taller than a plain beacon column, so the next gate shows from far over roofs and trees

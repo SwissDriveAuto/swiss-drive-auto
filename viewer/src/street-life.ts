@@ -64,6 +64,7 @@ import { kerbMaterial, kerbsAlong, kerbsAround, kerbShape, PAVED, type Kerb, typ
 import { facing, type StreetObjects } from './street-objects.ts';
 import { benchGeometry, coloured, CYCLE, fountainGeometry, furnitureNear, groundHeight, lampGeometry, lightSignals, noFurniture, PHASE, postsOf, shelterGeometry, shineAtNight, signalGeometry, standing, stopGeometry, type Standing, type StreetFurniture } from './street-furniture.ts';
 import type { TrunkSource } from './trees.ts';
+import { still } from './still.ts';
 
 /** How far the cars and the lamps are drawn, m (0: none). Never 0: they collide, in realistic races too. */
 export const STREET_REACH: Record<Quality, number> = { lowest: 80, low: 120, medium: 180, high: 280 };
@@ -879,6 +880,7 @@ export class StreetLife implements TrunkSource {
   /** `fade`: patches the materials like the rest of the world (lighting.ts); `light`: the lamps' light, black by day. */
   constructor(fade?: (m: Material) => void, light: { value: Vector3 } = { value: new Vector3() }) {
     this.root.name = 'street-life';
+    still(this.root);
     const [car, estate, tall] = [parkedCarGeometry('hatchback'), parkedCarGeometry('estate'), parkedCarGeometry('tall')];
     const paint = new MeshPhongMaterial({ vertexColors: true, specular: 0x555555, shininess: 70, name: 'car-paint' });
     const trim = new MeshPhongMaterial({ vertexColors: true, specular: 0x8a9099, shininess: 90, name: 'car-trim' });
@@ -1139,7 +1141,7 @@ export class StreetLife implements TrunkSource {
       });
     circle.dropKerbs();
     if (kerbs.length) {
-      const mesh = (circle.kerbs = new Mesh(kerbShape(kerbs), this.kerbLook));
+      const mesh = (circle.kerbs = still(new Mesh(kerbShape(kerbs), this.kerbLook)));
       mesh.name = 'kerbs';
       mesh.geometry.boundingSphere = sphere;
       mesh.receiveShadow = true;

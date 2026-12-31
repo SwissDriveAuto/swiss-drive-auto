@@ -21,6 +21,7 @@ import { garageGeometry, garageMaterial, garageMesh, type GarageGeometry } from 
 import { goneWalls, type GoneWalls } from './gone-walls.ts';
 import type { NightUniforms } from './headlights.ts';
 import type { WorldPart } from './world.ts';
+import { still } from './still.ts';
 
 /** Edges of openings that the terrain's shader tests, for one garage. */
 export const MAX_EDGES = 96;
@@ -99,6 +100,7 @@ export class Garages implements Underground {
     this.origin = origin;
     this.terrainAt = terrainAt;
     this.root.name = 'garages';
+    still(this.root);
     this.slots = garages.map((garage): Slot => {
       const { toWorld } = frameOf(garage, origin);
       const world = (ring: readonly Vec2[]) => ring.map(([x, y]) => toWorld(x, y));

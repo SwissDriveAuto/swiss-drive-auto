@@ -23,6 +23,7 @@ import type { SettlementFile } from './race-places-at.ts';
 import { t as translate } from './locale.ts';
 import { checkGraph, findRoute, formatDistance, formatDuration, NavGraph, RouteTracker, TURN_ARROWS, turnText, type Route, type TravelMode } from './route.ts';
 import { DrawnRoute } from './road-middle.ts';
+import { hide, writeText } from './page-writes.ts';
 import type { RoadNetwork } from './roadnet.ts';
 
 export interface NavigationHost {
@@ -493,7 +494,7 @@ export class Navigation {
     const r = this.route;
     const t = this.tracker;
     if (!dest || !r || !t) {
-      this.panel.hidden = true;
+      hide(this.panel, true);
       this.ribbon.visible = false;
       return;
     }
@@ -532,16 +533,16 @@ export class Navigation {
     const next = t.next();
     const left = t.remaining;
     const eta = formatDuration((r.seconds * left) / Math.max(1, r.length + r.dest.gap));
-    this.panel.hidden = this.mapOpen || !!this.host.choosing?.();
+    hide(this.panel, this.mapOpen || !!this.host.choosing?.());
     if (next && next.distance < 3000) {
-      this.arrow.textContent = TURN_ARROWS[next.maneuver.kind];
-      this.next.textContent = translate('map.nav.turnIn', { distance: formatDistance(next.distance), turn: turnText(next.maneuver) });
+      writeText(this.arrow, TURN_ARROWS[next.maneuver.kind]);
+      writeText(this.next, translate('map.nav.turnIn', { distance: formatDistance(next.distance), turn: turnText(next.maneuver) }));
     } else {
-      this.arrow.textContent = '↑';
+      writeText(this.arrow, '↑');
       const end = r.length - t.s;
-      this.next.textContent = next ? translate('map.nav.follow', { distance: formatDistance(next.distance) }) : translate(end > 30 ? 'map.nav.destinationIn' : 'map.nav.destinationOffRoad', { distance: formatDistance(left) });
+      writeText(this.next, next ? translate('map.nav.follow', { distance: formatDistance(next.distance) }) : translate(end > 30 ? 'map.nav.destinationIn' : 'map.nav.destinationOffRoad', { distance: formatDistance(left) }));
     }
-    this.rest.textContent = `${this.dest!.label} · ${formatDistance(left)} · ${eta}${t.offset > 30 ? ` · ${translate('map.nav.offRouteBy', { distance: formatDistance(t.offset) })}` : ''}`;
+    writeText(this.rest, `${this.dest!.label} · ${formatDistance(left)} · ${eta}${t.offset > 30 ? ` · ${translate('map.nav.offRouteBy', { distance: formatDistance(t.offset) })}` : ''}`);
   }
 
   /** The ribbon from the player's place on the route over the next few hundred metres (rebuilt every 10 m, and when roads are loaded). */

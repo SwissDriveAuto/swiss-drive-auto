@@ -29,6 +29,7 @@ import { snowOn } from './snow-cover.ts';
 import { shineAtNight } from './street-furniture.ts';
 import type { PlacedLamp } from './street-lights.ts';
 import { CROWN_RADIUS, type PlacedTree } from './trees.ts';
+import { still } from './still.ts';
 
 /** How far from the camera (in plan, from the edge) flat areas, standing parts and painted lines are drawn, m. Farther away a line is much thinner than a pixel and would only flicker. */
 const REACH = { ground: 1500, standing: 450, lines: 500 } as const;
@@ -299,6 +300,7 @@ export class ObjectScene {
   constructor(fade: (m: Material) => void, light = { value: new Vector3() }) {
     this.fade = fade;
     this.root.name = 'placed-objects';
+    still(this.root);
     this.materials = { ground: groundMaterial(), solid: new MeshLambertMaterial({ vertexColors: true, name: 'object-solid' }), net: netMaterial(), leaves: leavesMaterial(), lamp: new MeshLambertMaterial({ vertexColors: true, name: 'object-lamp' }) };
     shineAtNight(this.materials.lamp, light);
     for (const m of [this.materials.ground, this.materials.solid, this.materials.leaves, this.materials.lamp]) snowOn(m);
@@ -599,9 +601,7 @@ export class ObjectScene {
     const mesh = new Mesh(g, this.materials['stretch' in entry.what ? entry.what.parts.material : 'ground']);
     mesh.name = `${entry.type} ${layer}`;
     mesh.position.set(entry.x, 0, entry.z);
-    mesh.updateMatrix();
-    mesh.matrixAutoUpdate = false;
-    mesh.receiveShadow = true;
+    still(mesh).receiveShadow = true;
     if (layer === 'strip') mesh.castShadow = true;
     // before the terrain, which it hides
     else mesh.renderOrder = 9;

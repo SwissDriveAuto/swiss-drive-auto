@@ -11,6 +11,7 @@ import { LastEyes, type Eye } from './eyes.ts';
 import type { Quality } from './graphics.ts';
 import { cellular, hash, tilingTexture } from './procedural.ts';
 import { partsOf, placeOn, RAIL_TOP, sinkAt, spanAt, type Place, type RailNet, type Track } from './rail-paths.ts';
+import { still } from './still.ts';
 
 /** The top of the ballast over the path (the ground at the track), m; the rails' is `RAIL_TOP`. Before a street both come down. */
 export const BALLAST_TOP = 0.2;
@@ -238,6 +239,7 @@ export class RailTracks {
   /** `adopt` gives a material the light, the haze and the snow of the world. */
   constructor(adopt: (m: Material) => void, anisotropy = 1) {
     this.root.name = 'rail-tracks';
+    still(this.root);
     this.bedMat = new MeshLambertMaterial({ map: bedTexture(anisotropy), name: 'rail-beds' });
     for (const m of [this.bedMat, this.deckMat, this.railMat]) adopt(m);
   }
@@ -311,13 +313,11 @@ export class RailTracks {
     const mesh = new Mesh(g, m);
     mesh.position.set(t.x * TILE, 0, t.z * TILE);
     mesh.receiveShadow = true;
-    mesh.updateMatrixWorld();
-    mesh.matrixAutoUpdate = false;
-    return mesh;
+    return still(mesh);
   }
 
   private make(t: TrackTile): void {
-    t.bed = new Group();
+    t.bed = still(new Group());
     const { bed, deck } = bedGeometry(t);
     if (bed) t.bed.add(this.mesh(t, bed, this.bedMat));
     if (deck) {

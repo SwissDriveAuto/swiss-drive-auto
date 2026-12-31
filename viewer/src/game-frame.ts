@@ -33,6 +33,7 @@ import type { Graphics } from './lighting.ts';
 import { t } from './locale.ts';
 import type { LocationHud } from './location-hud.ts';
 import { headingOf, lv95Of } from './location.ts';
+import { hide } from './page-writes.ts';
 import type { SettingsPage } from './settings-page.ts';
 import type { SplitFly } from './split-fly.ts';
 import type { makeSplitGuides } from './split-guides.ts';
@@ -435,7 +436,7 @@ export function makeGameFrame(host: GameFrameHost) {
     game.removals?.update();
     hills.update(worldTime / 1000);
     engineSound.update(dt, everyVehicleHeard());
-    aimEl.hidden = !game.designer?.on || paused;
+    hide(aimEl, !game.designer?.on || paused);
     const worldDt = still ? 0 : dt;
     const pictured = openPicture.light();
     // the headlights of a vehicle are on also where it was left

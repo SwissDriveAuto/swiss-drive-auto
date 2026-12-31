@@ -47,6 +47,7 @@ import { SNOW_GLSL } from './ground-material.ts';
 import { hash } from './procedural.ts';
 import { SNOW_UP_GLSL } from './snow-cover.ts';
 import { BAND, CROWN_LOBES, CellSet, DENSITY_GLSL, STRIDE, TWIG_SNOW, cellSphere, coniferTiers, countBelow, instanceAttributes, leafColour, needleColour, treeDensity, type Box2, type TreeBudget, type TreeCell, type TreeSource, type TreeUniforms, type TreeView } from './trees.ts';
+import { still } from './still.ts';
 
 /** Side of one picture of the atlas, px. */
 export const IMPOSTOR_CELL = 128;
@@ -461,6 +462,7 @@ export class ImpostorLayer {
   /** `uniforms`: the 3D trees' (eye and budget), shared; `fade`: the edge fade of lighting.ts. */
   constructor(uniforms: TreeUniforms, fade?: (m: Material) => void) {
     this.root.name = 'tree-cards';
+    still(this.root);
     this.quad = new InstancedBufferGeometry();
     this.quad.setAttribute('position', new BufferAttribute(new Float32Array([-0.5, -0.5, 0, 0.5, -0.5, 0, 0.5, 0.5, 0, -0.5, 0.5, 0]), 3));
     this.quad.setIndex([0, 1, 2, 0, 2, 3]);

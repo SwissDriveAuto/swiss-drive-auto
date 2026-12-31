@@ -78,6 +78,7 @@ import { gameLocale, saveLanguage, storedLanguage, t, useLocale } from './locale
 import type { Locale } from './i18n.ts';
 import { playingMode, PluginHost, type TeleportTarget } from './plugins.ts';
 import type { SweepItem } from './benchmark-report.ts';
+import { still } from './still.ts';
 
 export { DEFAULT_FEATURES } from './game-options.ts';
 export type { GameFeatures, GameHandle, GameOptions, HouseOptions, LoadingScreen, StartPoint, VisitOptions } from './game-options.ts';
@@ -163,7 +164,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     if (disposed) void renderer.xr.getSession()?.end().catch(() => undefined);
   });
 
-  const scene = new Scene();
+  const scene = still(new Scene());
   // Lights, sky, fog and shadows by graphics quality (O cycles, `visit.quality`); WebXR always gets low (see lighting.ts).
   // the saved quality, unless the visit names one (`?quality=`, in `urlSettings`)
   const graphics = new Graphics(renderer, scene, QUALITIES[startOptions.quality] ?? DEFAULT_QUALITY);

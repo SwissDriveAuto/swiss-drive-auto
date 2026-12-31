@@ -5,6 +5,7 @@
  */
 import { headingOf } from './location.ts';
 import { t, type EngineKey } from './locale.ts';
+import { ShownSize } from './page-writes.ts';
 
 /** Degrees shown across the tape. */
 const SPAN = 120;
@@ -34,11 +35,13 @@ export function tapeMarks(heading: number, span = SPAN): { offset: number; deg: 
 export class Compass {
   private readonly canvas: HTMLCanvasElement;
   private readonly ctx: CanvasRenderingContext2D;
+  private readonly shown: ShownSize;
   private last = NaN;
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d')!;
+    this.shown = new ShownSize(canvas);
   }
 
   set visible(on: boolean) {
@@ -51,8 +54,9 @@ export class Compass {
     const heading = headingDeg(yaw);
     const cv = this.canvas;
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const w = Math.round((cv.clientWidth || 320) * dpr);
-    const h = Math.round((cv.clientHeight || 40) * dpr);
+    const shown = this.shown.now;
+    const w = Math.round((shown.width || 320) * dpr);
+    const h = Math.round((shown.height || 40) * dpr);
     if (cv.width !== w || cv.height !== h) {
       cv.width = w;
       cv.height = h;

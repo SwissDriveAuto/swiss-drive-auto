@@ -31,6 +31,7 @@ The engine's public API is what `viewer/src/engine.ts` exports (the package's `.
 - **New switches for slower computers** (page "Graphics"): "Automatic resolution" (off by default) draws fewer pixels while the game runs slowly and all of them when there is time; "Real surfaces" and "Raised pavements" (on by default) switch the two points above off. The benchmark's sweep measures the last two (`SWEEP_ITEMS`).
 - **The minimap no longer slows the game down in towns.** Its roads are drawn once and then only turned: in the middle of a dense town the game runs four times as fast while one flies (Intel Iris Xe: 5 → 19 frames per second).
 - **The ground draws faster.** Close to the camera it is made of far fewer triangles, and never off by more than a centimetre there.
+- **Less work in every frame.** What stands still is not placed again, the tiles of the map are chosen about ten times a second instead of in every frame (at once after a fast move, a turn or a load), and the displays write to the page only what changed.
 - **Driving through a town no longer stops for a moment every few metres:** what stands along the streets is looked up in small steps.
 - **A teleport with the car to a bridge over a building arrives on the bridge**, with the car. Before, it ended in the air above the building, and the car stayed behind. A building that is higher than the road, for example over a passage, is still seen from above.
 
