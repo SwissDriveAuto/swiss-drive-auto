@@ -188,6 +188,7 @@ export async function boot(): Promise<GameHandle> {
   // `window.vt` lets go of a disposed game, so its scene and data can be freed (unless a newer game has taken its place)
   const debug = handle.debug;
   debug.shownExtraObjects = handle.shownExtraObjects;
+  debug.openGarages = handle.openGarages;
   // the published map's world: its counters, blocks and `preload` (console and test scripts)
   if (published) debug.published = published;
   if (saved) debug.saved = saved;

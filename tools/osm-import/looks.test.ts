@@ -5,27 +5,67 @@ import { buildingNode } from '../map/buildings.ts';
 import { parseMember } from '../map/citygml.ts';
 import { FACADE_UNIT, GRAND_CODE, GRAND_STOREY, unpackStyle } from '../map/facade-style.ts';
 import { addFacades } from '../map/facades.ts';
-import { buildingModel, cityGml, courtyardRoof, facadeOf, isGrand, likelyStoreys, mansardRoof, outlineKind, pitchedRoof, type BuildingModel } from './buildings.ts';
-import { applyLooks, parseLooks } from './looks.ts';
-import type { OsmExtract } from './pbf.ts';
+import { buildingModel, buildings, cityGml, courtyardRoof, eaveHeight, facadeOf, isGrand, likelyStoreys, mansardRoof, outlineKind, pitchedRoof, swissModel, type BuildingModel } from './buildings.ts';
+import { LocalMap } from './features.ts';
+import { applyLooks, parseLooks, usedLooks } from './looks.ts';
+import type { OsmExtract, OsmWay } from './pbf.ts';
 
 type P2 = [number, number];
 const box = (w: number, d: number, e = 0, n = 0): P2[] => [[e, n], [e + w, n], [e + w, n + d], [e, n + d]];
 const file = (...buildings: unknown[]): string => JSON.stringify({ format: 'yourmap-looks', version: 1, buildings });
 const entry = { osm: 'way/12', source: 'a photo', tags: { 'building:colour': '#e6cf98', 'building:levels': '3' } };
 
-test('looks go over the tags of their buildings, and those outside the area are named', () => {
-  const osm = {
-    positions: new Map(),
+test('looks go over the mapped tags, and only exported buildings count as matches', () => {
+  const ring = [1, 2, 3, 4, 1];
+  const osm: OsmExtract = {
+    positions: new Map(box(20, 10).map((p, i) => [i + 1, p])),
     nodes: [],
-    ways: new Map([[12, { id: 12, tags: { building: 'yes', 'building:levels': '1' }, refs: [] }]]),
-    relations: [{ id: 12, tags: { building: 'yes' }, members: [] }],
-  } as OsmExtract;
-  const looks = parseLooks(file(entry, { ...entry, osm: 'relation/99' }));
-  assert.deepEqual(applyLooks(osm, looks), { found: 1, missing: ['relation/99'] });
+    ways: new Map<number, OsmWay>([
+      [12, { id: 12, tags: { building: 'yes', 'building:levels': '1' }, refs: ring }],
+      [13, { id: 13, tags: { highway: 'residential' }, refs: ring.slice(0, 2) }],
+      [14, { id: 14, tags: { building: 'yes' }, refs: ring }],
+    ]),
+    relations: [{ id: 12, tags: { building: 'yes' }, members: [{ type: 'way', ref: 12, role: 'outer' }] }],
+  };
+  const looks = parseLooks(file(entry, ...['way/13', 'way/14', 'relation/99'].map((osm) => ({ ...entry, osm }))));
+  applyLooks(osm, looks);
   assert.deepEqual(osm.ways.get(12)!.tags, { building: 'yes', 'building:levels': '3', 'building:colour': '#e6cf98' });
   // a way and a relation of the same number are two buildings
   assert.deepEqual(osm.relations[0]!.tags, { building: 'yes' });
+  const map = new LocalMap(osm, { id: 'test', fromWgs84: ({ lon, lat }) => ({ e: lon, n: lat }), toWgs84: ({ e, n }) => ({ lon: e, lat: n }) });
+  const { models } = buildings(map, () => 0);
+  assert.deepEqual(usedLooks(looks, models), { found: 2, missing: ['way/13', 'relation/99'] });
+  // The strip can filter out a building. Additional polygons of a match still count as one.
+  assert.deepEqual(usedLooks(looks, [...models.filter((m) => m.id !== 'osm-w14'), { id: 'osm-w12-1' }]), { found: 1, missing: ['way/13', 'way/14', 'relation/99'] });
+});
+
+test('a height override is measured in metres, even when the mapped value would be read as storeys', () => {
+  const way = { id: 12, tags: { building: 'apartments', height: '8' }, refs: [] };
+  const osm: OsmExtract = { positions: new Map(), nodes: [], ways: new Map([[way.id, way]]), relations: [] };
+  assert.deepEqual(eaveHeight(way.tags, 320, 0), { eave: 24.6, estimated: false });
+  applyLooks(osm, parseLooks(file({ ...entry, tags: { height: '8' } })));
+  assert.deepEqual(eaveHeight(way.tags, 320, 0), { eave: 8, estimated: false });
+  for (const model of [buildingModel, swissModel]) {
+    const m = model('osm-w12', { ...way.tags, 'building:levels': '5' }, [box(20, 16)], () => 100)!;
+    assert.equal(Math.max(...m.walls.slice(0, m.standing).flat().map((p) => p[2])), 108);
+    assert.equal(m.estimated, false);
+  }
+});
+
+test('a source wall colour survives CityGML independently of the facade style', () => {
+  const cases = [
+    { building: 'warehouse', height: '12', facade: 'industrial' },
+    { building: 'school', height: '12', facade: 'modern' },
+    { building: 'shed', height: '3' },
+    { building: 'roof', height: '4', facade: 'shed' },
+  ];
+  for (const { building, height, facade } of cases) {
+    for (const model of [buildingModel, swissModel]) {
+      const xml = cityGml([model('osm-w12', { building, height, 'building:colour': '#E6CF98' }, [box(30, 20)], () => 100)!]);
+      const parsed = parseMember(xml.slice(xml.indexOf('<core:cityObjectMember')))!;
+      assert.deepEqual([parsed.facade, parsed.wallColour], [facade, '#e6cf98']);
+    }
+  }
 });
 
 test('a mistake in a file of looks stops the import and says where it is', () => {
@@ -49,6 +89,7 @@ test('palaces and old public buildings are representative, plain and modern ones
     [{ building: 'palace' }, 600, 0, true],
     [{ building: 'yes', historic: 'castle', castle_type: 'manor' }, 600, 0, true],
     [{ building: 'yes', historic: 'castle' }, 600, 0, false],
+    [{ building: 'yes', historic: 'castle', castle_type: 'fortress', heritage: '2', name: 'Palais Muster', architect: 'A. B.', start_date: '1905' }, 600, 1, false],
     [{ building: 'yes', amenity: 'townhall' }, 900, 1, true],
     // the town hall of a village
     [{ building: 'yes', amenity: 'townhall' }, 900, 0, false],
@@ -69,21 +110,25 @@ test('palaces and old public buildings are representative, plain and modern ones
 });
 
 test('the storeys of a representative building go through CityGML to its walls', () => {
-  const model = buildingModel('osm-w1', { building: 'palace', height: '17', 'building:levels': '3', 'building:colour': '#e6cf98' }, [box(40, 20)], () => 100)!;
+  const model = buildingModel('osm-w1', { building: 'palace', height: '22', 'building:levels': '3', 'building:colour': '#e6cf98' }, [box(40, 20)], () => 100)!;
   const xml = cityGml([model]);
   const b = parseMember(xml.slice(xml.indexOf('<core:cityObjectMember')))!;
   assert.deepEqual([b.grand, b.wallColour, b.facade], [3, '#e6cf98', 'town']);
   const wallsOf = () => buildingNode(b, { e0: 0, n0: 0 })!.node.children!.find((c) => c.extras?.kind === 'building-wall')!.mesh!;
   const [walls, plain] = [wallsOf(), wallsOf()];
-  addFacades(b.id, walls, undefined, [230, 207, 152], undefined, b.facade, b.floor, undefined, undefined, b.grand);
+  addFacades(b.id, walls, undefined, [230, 207, 152], undefined, b.facade, b.floor, undefined, undefined, { grand: b.grand, wallColour: !!b.wallColour });
   addFacades(b.id, plain, undefined, [230, 207, 152], undefined, b.facade, b.floor);
   const values = (m: typeof walls, name: string) => m.attributes![name]!.values;
   // a negative length and a storey code of their own, three storeys below the eaves
   assert.ok(Math.min(...Array.from(values(walls, '_FACADE')).filter((_, i) => i % 4 === 3)) <= -40 / FACADE_UNIT + 1);
   const { storey } = unpackStyle(values(walls, '_FACADE_SHAPE')[3]!);
   assert.ok(storey >= GRAND_CODE);
-  assert.equal(Math.floor(17 / (GRAND_STOREY.least + (storey - GRAND_CODE) * GRAND_STOREY.step)), 3);
+  const [flags, spacing] = Array.from(values(walls, '_FACADE_LOOK'));
+  assert.equal(flags, 7, 'three rows and a source wall colour');
+  assert.ok(spacing! * FACADE_UNIT > GRAND_STOREY.least + (storey - GRAND_CODE) * GRAND_STOREY.step);
+  assert.ok(Math.abs(spacing! * FACADE_UNIT - 7.13) < FACADE_UNIT);
   assert.ok(Array.from(values(plain, '_FACADE')).every((v, i) => i % 4 !== 3 || v >= 0));
+  assert.equal(plain.attributes._FACADE_LOOK, undefined);
 });
 
 test('an old tower without a type is a clock tower, one of a fortress or a water works is not', () => {

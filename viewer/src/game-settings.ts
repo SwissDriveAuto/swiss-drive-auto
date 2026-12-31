@@ -362,6 +362,8 @@ export function makeGameSettings(host: GameSettingsHost) {
       if (game.objectScene) game.objectScene.shown = mode === 'free';
       // nor what nobody has reviewed
       if (game.worldPkg.landmarks) game.worldPkg.landmarks.previews = mode === 'free';
+      // (before the vehicle stands at the start: the street is whole there)
+      game.worldPkg.takeGarages();
     }
     for (const { driving } of game.seats) {
       if (!driving) continue;

@@ -11,6 +11,7 @@ import { hash32 } from '../map/colours.ts';
 import { builtShare } from '../map/pavements.ts';
 import { evenRoof } from './even-roof.ts';
 import { inRing, type LocalMap } from './features.ts';
+import { LOOKS_HEIGHT, type BuildingTags } from './looks.ts';
 import { footprint, HEADROOM, isRoof, posts, withoutLanes, type Lane, type Passage } from './passages.ts';
 import type { Tags } from './pbf.ts';
 
@@ -86,7 +87,8 @@ export function isGrand(t: Tags, area: number, urban: number): boolean {
   const year = yearOf(t);
   if ((year ?? 0) >= MODERN_YEAR || (storeys(t['building:levels']) ?? 0) > 6) return false;
   // (a castle can be a fortress: only one that says it is a palace)
-  if ([kind, t.historic, t.castle_type].some((v) => PALACES.has(v ?? ''))) return true;
+  if (kind === 'castle' || t.historic === 'castle' || t.castle_type) return PALACES.has(t.castle_type ?? '');
+  if (PALACES.has(kind) || PALACES.has(t.historic ?? '')) return true;
   if (urban <= 0.4) return false;
   // a small listed house can be anything, also one of timber
   if (area >= 300 && (OLD.has(t.historic ?? '') || t.heritage)) return true;
@@ -149,10 +151,11 @@ export function likelyStoreys(blocks: Iterable<{ tags: Tags; outline: readonly P
 }
 
 /** The height of the eaves over the ground, m, and whether it is an estimate. `urban`: 0 between gardens … 1 in closed streets (see `urbanity`). */
-export function eaveHeight(t: Tags, area: number, seed: number, urban = 0): { eave: number; estimated: boolean } {
+export function eaveHeight(t: BuildingTags, area: number, seed: number, urban = 0): { eave: number; estimated: boolean } {
   const kind = t.building === 'yes' || !t.building ? (t.amenity === 'place_of_worship' ? 'church' : 'yes') : t.building;
   const levels = storeys(t['building:levels']);
   const height = number(t.height);
+  if (height && t[LOOKS_HEIGHT]) return { eave: height, estimated: false };
   // a height under two metres and a half per storey is a storey count in the wrong field
   if (height && height >= 2.5 && !(levels && height < levels * 2.5) && !(kind === 'apartments' && height <= 10)) return { eave: height, estimated: false };
   if (isGrand(t, area, urban)) return { eave: (levels ?? (area < 250 ? 2 : 3)) * GRAND_STOREY + GRAND_MORE, estimated: !levels };
@@ -277,13 +280,21 @@ function isQuad(r: readonly P2[]): boolean {
 const TOWN = ['#e6cf9a', '#e9dcbc', '#dcb98c', '#e3c4ad', '#cfd3bd', '#ece4d3', '#d9a98a', '#c9d2d6', '#e0c27c', '#d8cdb8', '#e8d3c4', '#c8bfa8'];
 const BLOCKS = ['#e4ddcc', '#d9d4c8', '#e6cfa6', '#cdd3d4', '#e2c3a0', '#d5dac4', '#c9c5bb', '#ecdcb4', '#dcbfae', '#c4d0d8'];
 
+const mappedWallColour = (t: Tags): string | undefined => /^#[\da-f]{6}$/i.test(t['building:colour'] ?? '') ? t['building:colour']!.toLowerCase() : undefined;
+type WallLook = Pick<BuildingModel, 'facade' | 'wallColour' | 'grand'>;
+
 /** The wall's material where the tags and the streets around say more than the shape, and its colour. */
-export function facadeOf(t: Tags, area: number, eave: number, urban: number, seed: number): { facade?: FacadeMaterial; wallColour?: string; grand?: number } {
+export function facadeOf(t: Tags, area: number, eave: number, urban: number, seed: number, open = false): WallLook {
+  const mapped = mappedWallColour(t);
+  const look: WallLook = open ? { facade: 'shed' } : facadeStyle(t, area, eave, urban, seed, !!mapped);
+  return mapped ? { ...look, wallColour: mapped } : look;
+}
+
+function facadeStyle(t: Tags, area: number, eave: number, urban: number, seed: number, painted: boolean): WallLook {
   const kind = t.building ?? 'yes';
-  const mapped = /^#[\da-f]{6}$/i.test(t['building:colour'] ?? '') ? t['building:colour']!.toLowerCase() : undefined;
-  const of = (facade: FacadeMaterial, palette: readonly string[]): { facade: FacadeMaterial; wallColour: string } => ({ facade, wallColour: mapped ?? palette[(seed >>> 15) % palette.length]! });
+  const of = (facade: FacadeMaterial, palette: readonly string[]): WallLook => ({ facade, wallColour: palette[(seed >>> 15) % palette.length]! });
   // plaster shows a mapped colour; without one the map build chooses plaster or stone
-  if (outlineKind(t) !== 'Gebaeude') return mapped ? { facade: 'plaster', wallColour: mapped } : {};
+  if (outlineKind(t) !== 'Gebaeude') return painted ? { facade: 'plaster' } : {};
   if (isGrand(t, area, urban) && eave >= 4) return { ...of('town', TOWN), grand: grandStoreys(t, eave) };
   if (SHEDS.has(kind) || area < 30 || eave < 2.6) return {};
   if (SACRED.has(kind) || t.amenity === 'place_of_worship') return of('town', TOWN);
@@ -658,7 +669,7 @@ export function buildingModel(id: string, t: Tags, polygon: Polygon, ground: (e:
     standing = walls.length;
   }
   const wanted = !open && isPitched(t, area, eave, urban);
-  const look: Pick<BuildingModel, 'standing' | 'facade' | 'wallColour' | 'grand' | 'floor'> = open ? { standing, facade: 'shed' } : { standing, ...facadeOf(t, area, eave, urban, seed), floor: base };
+  const look = { standing, ...facadeOf(t, area, eave, urban, seed, open), ...(open ? {} : { floor: base }) };
   const mansard = wanted && t['roof:shape'] === 'mansard' ? overSteps(mansardRoof, outer, holes, z) : undefined;
   if (mansard) return { id, walls, roofs: mansard, roofColour: roofColour(t, true, seed), ...look, estimated };
   const yards = wanted && holes.length ? (look.grand ? overSteps(courtyardRoof, outer, holes, z) : courtyardRoof(outer, holes, z)) : undefined;
@@ -699,8 +710,7 @@ export function swissModel(id: string, t: Tags, polygon: Polygon, ground: (e: nu
   // (a roof on posts has no walls to change)
   const open = passage ? passage.kind === 'roof' : isRoof(t);
   if (!open && !sacred && !model.grand && model.facade && model.facade !== 'industrial' && model.facade !== 'modern') {
-    if (t['building:colour']) {
-      // a material that shows the mapped colour; the map build could choose stone, which hides it
+    if (mappedWallColour(t)) {
       if (model.facade === 'town') model.facade = 'plaster';
     } else {
       delete model.facade;

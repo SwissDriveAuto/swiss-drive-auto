@@ -133,8 +133,10 @@ float vtBox(float x, float a, float b, float w) { return clamp((min(x + 0.5 * w,
 const WALL_VERTEX_HEAD = `
 attribute vec4 vtFacade;
 attribute vec4 vtFacadeShape;
+attribute vec2 vtFacadeLook;
 varying vec4 vtFa;
 varying vec4 vtFs;
+varying vec2 vtFl;
 attribute vec4 vtGroundA;
 attribute vec4 vtGroundB;
 varying vec4 vtGa;
@@ -146,6 +148,7 @@ const WALL_VERTEX_BODY = `
   // per-facade values stay in their integer units: the fragment rounds them, so they are exactly the same over a facade
   vtFa = vec4(vtFacade.xyz * ${f(FACADE_UNIT)}, vtFacade.w);
   vtFs = vtFacadeShape;
+  vtFl = vtFacadeLook;
   vtGa = vtGroundA;
   vtGb = vtGroundB;
   vtTp = vtTops;
@@ -165,6 +168,7 @@ export const WALL_DEPTH = { head: 'attribute vec4 vtFacadeShape;', body: WALL_DE
 const WALL_FRAGMENT_HEAD = `
 varying vec4 vtFa;
 varying vec4 vtFs;
+varying vec2 vtFl;
 varying vec4 vtGa;
 varying vec4 vtGb;
 varying vec4 vtTp;
@@ -265,7 +269,11 @@ const WALL_FRAGMENT_BODY = `
     // so have those of a representative building, whose storey code is one that no church has
     bool grand = rawL < 0.0 && !airport && level > ${f(GRAND_CODE - 0.5)};
     bool church = rawL < 0.0 && !grand;
-    float storey = grand ? ${f(GRAND_STOREY.least)} + (level - ${f(GRAND_CODE)}) * ${f(GRAND_STOREY.step)} : 2.5 + level * 0.07;
+    vec2 look = floor(vtFl + 0.5);
+    float rows = grand ? floor(look.x * 0.5) : 0.0;
+    bool knownColour = mod(look.x, 2.0) > 0.5;
+    float storey = 2.5 + level * 0.07;
+    if (grand) storey = rows > 0.0 ? look.y * ${f(FACADE_UNIT)} : ${f(GRAND_STOREY.least)} + (level - ${f(GRAND_CODE)}) * ${f(GRAND_STOREY.step)};
     float seed = floor(code / 128.0);
     int pick = int(mod(seed, 4.0));
     // the wall is higher than the data says: it has windows up there too (the last value is 1 where the attribute is missing)
@@ -339,15 +347,16 @@ const WALL_FRAGMENT_BODY = `
       base *= mix(0.72, 1.0, smoothstep(0.0, 1.45, v - g));
       grain = vec3(0.95 + 0.1 * tex.g);
     } else if (mat == 1) {
-      base = VT_STONE[pick] * foot;
+      base = (knownColour ? base : VT_STONE[pick]) * foot;
       grain = vec3(mix(1.0, 0.45 + 0.75 * tex.r, church ? detail : fine));
     } else if (mat == 2 || (mat == 5 && pick < 2)) {
-      base = (mat == 2 ? VT_WOOD[pick] : VT_SHED[pick]) * foot;
+      base = (knownColour ? base : mat == 2 ? VT_WOOD[pick] : VT_SHED[pick]) * foot;
       boards = true;
     } else if (mat == 3) {
-      base = VT_INDUSTRIAL[pick] * foot;
+      base = (knownColour ? base : VT_INDUSTRIAL[pick]) * foot;
       if (high) {
-        vec3 second = mix(VT_HALL[int(mod(floor(seed / 12.0), 6.0))] * foot, base, mapColour);
+        vec3 accent = knownColour ? 0.75 * base : VT_HALL[int(mod(floor(seed / 12.0), 6.0))] * foot;
+        vec3 second = mix(accent, base, mapColour);
         // (the walls of swissBUILDINGS3D reach about 3 m into the ground)
         float split = 3.0 + min(4.5, (E - 3.0) * mix(0.3, 0.55, rnd));
         float under = E - ${f(WINDOW_SIZES.hall.below + WINDOW_SIZES.hall.height)};
@@ -367,10 +376,10 @@ const WALL_FRAGMENT_BODY = `
       float rib = 0.96 + 0.04 * sin(u * 25.13);
       grain = vec3(mix(1.0, rib * (1.0 - 0.35 * joint), fine));
     } else if (mat == 4) {
-      base = mix(VT_MODERN_NEAR[pick * 3 + int(mod(floor(seed / 4.0), 3.0))], VT_MODERN[pick], mapColour) * foot;
+      base = (knownColour ? base : mix(VT_MODERN_NEAR[pick * 3 + int(mod(floor(seed / 4.0), 3.0))], VT_MODERN[pick], mapColour)) * foot;
       grain = vec3(0.97 + 0.06 * tex.g);
     } else {
-      base = VT_SHED[pick] * foot;
+      base = (knownColour ? base : VT_SHED[pick]) * foot;
       grain = vec3(0.95 + 0.1 * tex.g);
     }
     if (boards) {
@@ -520,6 +529,8 @@ const WALL_FRAGMENT_BODY = `
     float topAt = min(vtTop(cu - side, L, E, Ur, R), vtTop(cu + side, L, E, Ur, R));
     if (higher) topAt = max(topAt, vtRealTop(tops, L, cu - side, cu + side));
     bool win = n > 0.5 && j >= 0.0 && j < n && wt + ${f(WINDOW_CLEAR)} <= topAt && wb >= gAt + ${f(WINDOW_CLEAR)} && (band ? hallTop > ${f(WINDOW_SIZES.hall.eave)} : true) && vtHash(vec2(j + fkey, k + seed)) >= skip;
+    bool withinRows = rows < 0.5 || k < rows;
+    win = win && withinRows;
     if (church) win = win && tall > 2.4 && wh > ww && !(front && abs(cu - Ur) < 0.5 * (dw + ww) + 0.4);
 
     // a door on the ground: one per facade (halls: gates on their own grid)
@@ -559,15 +570,15 @@ const WALL_FRAGMENT_BODY = `
     if (mat == 7 && E > 5.5) {
       // string courses at the floors, a cornice under the eaves, joints in the ground floor's render
       vec3 trim = mix(base, vec3(0.86, 0.84, 0.79), 0.65);
-      float course = k > 0.5 ? vtBox(v - floorY, -0.14, 0.12, pv) : 0.0;
+      float course = k > 0.5 && withinRows ? vtBox(v - floorY, -0.14, 0.12, pv) : 0.0;
       float edge = vtTop(clamp(u, 0.0, L), L, E, Ur, R) - v;
       cover = max(course, vtBox(edge, 0.0, 0.42, pv));
       col = mix(col, trim, cover);
-      col *= 1.0 - 0.3 * max(vtBox(v - floorY, -0.22, -0.14, pv) * step(0.5, k), vtBox(edge, 0.42, 0.56, pv));
+      col *= 1.0 - 0.3 * max(withinRows ? vtBox(v - floorY, -0.22, -0.14, pv) * step(0.5, k) : 0.0, vtBox(edge, 0.42, 0.56, pv));
       if (k < 0.5) col *= 0.9 - 0.16 * vtBox(fract((v - g) / 0.42), 0.0, 0.07, pv / 0.42);
     }
     // the windows of the top floor of a representative building: often with round tops
-    bool arched = grand && k > 0.5 && h2 > 0.3 && wt + 0.75 * storey > E;
+    bool arched = grand && k > 0.5 && h2 > 0.3 && (rows > 0.0 ? k == rows - 1.0 : wt + 0.75 * storey > E);
     if (grand && L > 3.0) {
       vec3 trim = mix(base, vec3(0.86, 0.84, 0.79), 0.72);
       float edge = vtTop(clamp(u, 0.0, L), L, E, Ur, R) - v;
@@ -1129,6 +1140,8 @@ export function createFacadeMaterials(anisotropy = 1, patch: (m: Material) => vo
       .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n  normal = normalize(normal + vtWallSlope.x * vtTu - vtWallSlope.y * vtTv);')
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>${WALL_REFLECTION}`);
   });
+  // Tiles built without the optional attribute use their original palette and storey code.
+  Object.assign(walls, { defaultAttributeValues: { vtFacadeLook: [0, 0] } });
   const roofs = make('vt-facade-roofs', (shader) => {
     shader.vertexShader = shader.vertexShader.replace('#include <common>', `#include <common>${ROOF_VERTEX_HEAD}`).replace('#include <begin_vertex>', `#include <begin_vertex>${ROOF_VERTEX_BODY}`);
     shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>${ROOF_FRAGMENT_HEAD}`).replace('#include <color_fragment>', `#include <color_fragment>${ROOF_FRAGMENT_BODY}`)
@@ -1155,9 +1168,8 @@ export function createFacadeMaterials(anisotropy = 1, patch: (m: Material) => vo
 }
 
 /**
- * Hands a wall mesh's facade attributes (`_FACADE`, `_FACADE_SHAPE` in the
- * GLB, loaded as `_facade`, `_facade_shape`) to the shader under its own
- * names; false when the tile has none (built before the facades).
+ * Hands a wall mesh's GLB facade attributes to the shader under its own names.
+ * False when the tile was built before the facades.
  */
 export function prepareFacadeGeometry(g: BufferGeometry): boolean {
   const a = g.getAttribute('_facade');
@@ -1165,6 +1177,11 @@ export function prepareFacadeGeometry(g: BufferGeometry): boolean {
   if (!a || !s) return false;
   g.setAttribute('vtFacade', a);
   g.setAttribute('vtFacadeShape', s);
+  const look = g.getAttribute('_facade_look');
+  if (look) {
+    g.setAttribute('vtFacadeLook', look);
+    g.deleteAttribute('_facade_look');
+  }
   g.deleteAttribute('_facade');
   g.deleteAttribute('_facade_shape');
   return true;

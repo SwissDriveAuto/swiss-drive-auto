@@ -8,6 +8,7 @@
  */
 import { formatId } from '../lib/format-id.ts';
 import type { CalmingKind, PointKind } from '../map/world/objects-format.ts';
+import type { ObjectGarage } from './garage-format.ts';
 
 export const OBJECT_FORMAT = formatId('object');
 export const OBJECT_VERSION = 1;
@@ -288,7 +289,9 @@ export interface ObjectFile {
   collision: 'none' | 'box' | 'replaced' | readonly CollisionShape[];
   /** Only for the kind `vehicle`, and necessary there. */
   vehicle?: VehicleType;
+  /** An underground garage. Only for a real landmark or structure with a place in Swiss coordinates and a fixed height. */
+  garage?: ObjectGarage;
   /** Only for a building at a place, when a side of it is made up or gone. */
   reality?: ObjectReality;
 }
-export const OBJECT_FIELDS: readonly string[] = ['format', 'version', 'id', 'kind', 'name', 'size', 'author', 'licence', 'sources', 'real', 'place', 'collision', 'vehicle', 'reality'] satisfies (keyof ObjectFile)[];
+export const OBJECT_FIELDS: readonly string[] = ['format', 'version', 'id', 'kind', 'name', 'size', 'author', 'licence', 'sources', 'real', 'place', 'collision', 'vehicle', 'garage', 'reality'] satisfies (keyof ObjectFile)[];

@@ -17,7 +17,7 @@ import { sha256Hex } from './sha256.ts';
 import type { WorkCredit } from './works-credits.ts';
 
 /** An object at a place. The fields of its `object.json` keep their names; others that it has are ignored. */
-export interface ExtraObject extends Pick<ObjectFile, 'kind' | 'name' | 'size' | 'author' | 'licence' | 'sources' | 'collision' | 'reality'> {
+export interface ExtraObject extends Pick<ObjectFile, 'kind' | 'name' | 'size' | 'author' | 'licence' | 'sources' | 'collision' | 'reality' | 'garage'> {
   /** Of this object at this place: the same model at two places needs two. a to z, 0 to 9 and single dashes. */
   id: string;
   /** Where it stands; only `map: 'lv95'` is shown, others are left out without a note. */

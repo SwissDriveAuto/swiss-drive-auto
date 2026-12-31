@@ -12,7 +12,7 @@ import { readExtraModel } from './extra-object-file.ts';
 import type { ExtraObject } from './extra-objects.ts';
 
 /** What of the object is kept. It never stands in for buildings and stops nobody: it is a preview. */
-export type OwnModel = Pick<ExtraObject, 'kind' | 'name' | 'size' | 'sources'> & Partial<Pick<ExtraObject, 'author' | 'licence' | 'reality'>>;
+export type OwnModel = Pick<ExtraObject, 'kind' | 'name' | 'size' | 'sources'> & Partial<Pick<ExtraObject, 'author' | 'licence' | 'reality' | 'garage'>>;
 
 /** Why a file cannot be shown, for a sentence in the player's language (`edit.own.problem.…`). */
 export type OwnProblem =
@@ -26,6 +26,8 @@ export type OwnFile =
       glb: Uint8Array<ArrayBuffer>;
       /** A GLB alone that is over the limits of a normal object, and within those of a landmark. */
       landmark?: true;
+      /** The place in the file of an object with a garage. */
+      home?: ExtraObject['place'];
     }
   /** `details`: what the check said, in English, for the console. */
   | { problems: OwnProblem[]; details: string[] };
@@ -55,8 +57,10 @@ function readZip(bytes: Uint8Array): OwnFile {
   const glb = files?.get(MODEL_GLB);
   if (object?.kind === 'vehicle' || problems.some((p) => VEHICLE.has(p.rule))) return { problems: [{ why: 'vehicle' }], details: problems.map(detail) };
   if (!object || !glb) return refused(problems, limits);
-  const { kind, name, size, author, licence, sources, reality } = object satisfies ObjectFile;
-  return { object: { kind, name, size, author, licence, sources, ...(reality ? { reality } : {}) }, glb: glb.slice() };
+  const { kind, name, size, author, licence, sources, reality, garage, place } = object satisfies ObjectFile;
+  // (its place counts only with a garage: that one is measured for it)
+  const home = garage && place && { map: place.map, at: place.at, heading: place.heading, ...(place.height === undefined ? {} : { height: place.height }), ...(place.replaces ? { replaces: place.replaces } : {}) };
+  return { object: { kind, name, size, author, licence, sources, ...(reality ? { reality } : {}), ...(garage ? { garage } : {}) }, glb: glb.slice(), ...(home ? { home } : {}) };
 }
 
 function readGlb(name: string, glb: Uint8Array): OwnFile {

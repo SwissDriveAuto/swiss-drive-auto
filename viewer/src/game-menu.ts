@@ -2,7 +2,7 @@
  * The menu button at the top right (three lines), and one in the top line of
  * the map (`addButton`), with the same small menu under it:
  * the plugins' pages in the order they were added, the settings, the credits,
- * a race for both people on the split screen, the split screen for two people, the pause (not on the map), then the plugins' actions. The pages open in the settings page's panel (settings-page.ts
+ * a race for both people on the split screen, the split screen for two people, the pause (not on the map), then the plugins' actions, those with `last` at the end and set apart. Each entry has an icon before its text. The pages open in the settings page's panel (settings-page.ts
  * `openPage`); an action runs once the menu is closed. The menu works with the mouse,
  * the keyboard (arrows, Home, End, Enter, Escape) and the gamepad (d-pad or
  * left stick, A, B), which move the golden mark (box-choice.ts); the viewer's own input is paused while it is open.
@@ -198,36 +198,46 @@ export class GameMenu {
     const pause = this.host.pause?.();
     const split = this.host.split?.();
     const race = this.host.race?.();
+    const all = this.host.actions();
+    const actions = [...all.filter((a) => !a.last), ...all.filter((a) => a.last)];
     this.entries = [
-      ...this.host.pages().map((page) => this.entry(page.title, page.title, this.opens(() => this.host.openPage(page)), page)),
-      this.entry(t('game.settingsButton.label'), t('game.settingsButton.title'), this.opens(() => this.host.openSettings()), 'settings'),
-      this.entry(t('credits.title'), t('credits.open'), this.opens(() => this.host.openCredits()), 'credits'),
+      ...this.host.pages().map((page) => this.entry(page.title, page.title, this.opens(() => this.host.openPage(page)), page, page.icon)),
+      this.entry(t('game.settingsButton.label'), t('game.settingsButton.title'), this.opens(() => this.host.openSettings()), 'settings', 'settings'),
+      this.entry(t('credits.title'), t('credits.open'), this.opens(() => this.host.openCredits()), 'credits', 'info'),
       ...(race ? [this.entry(t('races.together.menu'), t('races.together.menuTip'), () => {
         this.close(false);
         race();
-      }, 'race')] : []),
+      }, 'race', 'flag')] : []),
       ...(split ? [this.entry(t(split.ends ? 'game.split.end' : 'game.split.title'), t(split.ends ? 'game.split.end' : 'game.split.open'), () => {
         this.close(false);
         split.run();
-      }, 'split')] : []),
+      }, 'split', 'splitScreen')] : []),
       ...(pause ? [this.entry(t('game.pause.title'), t('game.pause.open'), () => {
         this.close(false);
         pause();
-      }, 'pause')] : []),
-      ...this.host.actions().map((action) => this.entry(action.title, action.title, () => {
+      }, 'pause', 'pause')] : []),
+      ...actions.map((action) => this.entry(action.title, action.title, () => {
         this.close();
         action.run();
-      }, action)),
+      }, action, action.icon, action.last)),
     ];
     this.root.replaceChildren(...this.entries.map((e) => e.button));
     const same = before ? this.entries.findIndex((e) => e.of === before.of) : 0;
     this.choice.show(this.entries.map((e) => e.button), same >= 0 ? same : at);
   }
 
-  private entry(text: string, title: string, run: () => void, of: Entry['of']): Entry {
+  private entry(text: string, title: string, run: () => void, of: Entry['of'], icon?: string, last = false): Entry {
     const button = document.createElement('button');
     button.type = 'button';
-    button.textContent = text;
+    // (without an icon its place stays empty: all texts begin at one line)
+    const mark = document.createElement('span');
+    mark.className = 'menu-icon';
+    const svg = icon && iconSvg(icon);
+    if (svg) mark.append(svg);
+    const label = document.createElement('span');
+    label.textContent = text;
+    button.append(mark, label);
+    if (last) button.className = 'menu-last';
     button.title = title;
     button.tabIndex = -1;
     button.setAttribute('role', 'menuitem');

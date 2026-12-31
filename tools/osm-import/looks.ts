@@ -28,6 +28,10 @@ const KEYS: Readonly<Record<string, RegExp>> = {
 /** The tags by building: `w<id>` of a way, `r<id>` of a relation. */
 export type Looks = Map<string, Tags>;
 
+/** A height supplied in metres by the looks file, even if the mapped tags suggest otherwise. */
+export const LOOKS_HEIGHT = Symbol('looks height');
+export type BuildingTags = Tags & { [LOOKS_HEIGHT]?: true };
+
 /** Reads a file of looks. What is wrong in it stops the import with the entry's name. */
 export function parseLooks(text: string): Looks {
   const file = JSON.parse(text) as { format?: unknown; version?: unknown; buildings?: unknown };
@@ -56,15 +60,27 @@ export function parseLooks(text: string): Looks {
   return looks;
 }
 
-/** Puts the looks on the buildings of an extract, over their own tags; answers how many it found and which are not in it. */
-export function applyLooks(osm: OsmExtract, looks: Looks): { found: number; missing: string[] } {
-  const missing: string[] = [];
+/** Puts the looks on the extract before the importer selects its buildings. */
+export function applyLooks(osm: OsmExtract, looks: Looks): void {
   const relations = new Map(osm.relations.map((r) => [r.id, r]));
   for (const [key, tags] of looks) {
     const id = Number(key.slice(1));
     const el = key[0] === 'w' ? osm.ways.get(id) : relations.get(id);
-    if (el) el.tags = { ...el.tags, ...tags };
-    else missing.push(`${key[0] === 'w' ? 'way' : 'relation'}/${id}`);
+    if (el) {
+      const merged: BuildingTags = { ...el.tags, ...tags };
+      if (tags.height !== undefined) merged[LOOKS_HEIGHT] = true;
+      el.tags = merged;
+    }
   }
+}
+
+/** Counts overrides used by the exported buildings, once per way or relation even when split into several models. */
+export function usedLooks(looks: Looks, models: readonly { id: string }[]): { found: number; missing: string[] } {
+  const used = new Set<string>();
+  for (const { id } of models) {
+    const [, key] = id.split('-', 2);
+    if (key && looks.has(key)) used.add(key);
+  }
+  const missing = [...looks.keys()].filter((key) => !used.has(key)).map((key) => `${key[0] === 'w' ? 'way' : 'relation'}/${key.slice(1)}`);
   return { found: looks.size - missing.length, missing };
 }

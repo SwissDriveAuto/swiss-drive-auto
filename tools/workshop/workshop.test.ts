@@ -6,6 +6,8 @@ import path from 'node:path';
 import { after, test } from 'node:test';
 import { fileKey } from '../blocks/publish-format.ts';
 import { testFolder } from '../lib/test-folder.ts';
+import { garageKey } from '../object/garage-format.ts';
+import { CASTELLO } from '../object/test-garages.ts';
 import { checkObjectJson } from '../object/object-json.ts';
 import { Findings } from '../object/report.ts';
 import { readObjects, removeObjects } from './folder.ts';
@@ -163,6 +165,23 @@ test('OpenStreetMap as a source stays in the data and in the credits; a place ab
   assert.deepEqual([ids(now), now.notes], [['a-fountain', 'b-tower', 'c-bench', 'd-tower'], []]);
   assert.deepEqual(now.objects.filter(({ object }) => object.sources.some((s) => s.licence === 'ODbL-1.0')).map(({ object }) => [object.id, object.sources, object.place]), [['d-tower', [osm, { use: 'measure', title: 'My photos' }], abroad]]);
   assert.match(now.credits, /Measured with: OpenStreetMap, way 1, OpenStreetMap contributors, ODbL 1\.0 \(.*\), https:\/\/www\.openstreetmap\.org\/copyright\n {2}Measured with: My photos\n/);
+});
+
+test('the garage of an object goes through a release unchanged, with its key; a broken one is left out', async () => {
+  const { site, dir, update } = await setup();
+  const { place, garage } = CASTELLO;
+  const fields = { kind: 'landmark', real: true, collision: 'none' };
+  site.release({ ...OBJECTS, 'd-hall': { fields: { ...fields, garage }, place }, 'e-hall': { fields: { ...fields, garage: { ...garage, ways: [] } }, place } });
+  const now = await update();
+  assert.deepEqual(now.notes.map(({ id, kind }) => [id, kind]), [['e-hall', 'standard']]);
+  for (const { objects } of [now, (await readObjects(dir))!]) {
+    const { object } = objects.find((o) => o.object.id === 'd-hall')!;
+    assert.deepEqual([object.garage, object.place], [garage, place]);
+    assert.equal(garageKey(object), garageKey({ garage, place }));
+  }
+  // only its garage is new: the object has changed
+  site.release({ ...OBJECTS, 'd-hall': { fields: { ...fields, garage: { ...garage, parapet: 1 } }, place } });
+  assert.deepEqual((await update()).changes, { new: [], changed: ['d-hall'], removed: [] });
 });
 
 test('all objects are downloaded, and are there without a connection', async () => {

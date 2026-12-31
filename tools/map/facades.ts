@@ -19,7 +19,7 @@ import type { Mesh } from '../house/mesh.ts';
 import { packAirport, type AirportStyle } from './airport-style.ts';
 import type { Vec2 } from '../house/types.ts';
 import { hash32 } from './colours.ts';
-import { chooseMaterial, CHURCH_WALL, CHURCH_WINDOW_SHARE, churchMaterial, CLOCK, clockRadius, FACADE_UNIT, facadeTone, grandStoreyCode, materialCode, packStyle, storeyCode, type FacadeMaterial, type Rgb } from './facade-style.ts';
+import { chooseMaterial, CHURCH_WALL, CHURCH_WINDOW_SHARE, churchMaterial, CLOCK, clockRadius, FACADE_UNIT, facadeDetails, facadeTone, grandStoreyCode, materialCode, packStyle, storeyCode, type FacadeMaterial, type Rgb } from './facade-style.ts';
 
 /** Facades shorter than this get no windows (the shader also needs room for margins). */
 const MIN_LENGTH = 1.5;
@@ -308,8 +308,9 @@ const roomForClock = (f: Facade): boolean => f.length >= 2 && f.eave - Math.max(
  * `airport`: the walls that have the look of an airport, and the origin of the mesh; the
  * tone from afar stays that of the building without them. `grand`: the storeys of a representative
  * building, which gets tall windows, pilasters and a cornice (a church stays one).
+ * `wallColour` indicates the source supplied the wall colour.
  */
-export function addFacades(id: string, walls: Mesh, roofs: Mesh | undefined, plaster: Rgb, roof?: Rgb, known?: FacadeMaterial, floor?: number, church?: { towers: readonly (readonly Vec2[])[]; clock: boolean }, airport?: { look: FacadeLook; origin: { e0: number; n0: number } }, grand?: number): BuildingFacades {
+export function addFacades(id: string, walls: Mesh, roofs: Mesh | undefined, plaster: Rgb, roof?: Rgb, known?: FacadeMaterial, floor?: number, church?: { towers: readonly (readonly Vec2[])[]; clock: boolean }, airport?: { look: FacadeLook; origin: { e0: number; n0: number } }, { grand, wallColour }: { grand?: number | undefined; wallColour?: boolean } = {}): BuildingFacades {
   const { facades, base, eave } = findFacades(walls, floor, church ? CHURCH_LOW : 0);
   const h = hash32(`facade:${id}`);
   const seed = h & 255;
@@ -366,5 +367,14 @@ export function addFacades(id: string, walls: Mesh, roofs: Mesh | undefined, pla
   }
   walls.attributes._FACADE = { size: 4, type: 'int16', values: a };
   walls.attributes._FACADE_SHAPE = { size: 4, type: 'int16', values: s };
-  return { material, style, tone: facadeTone(material, seed, plaster, church && CHURCH_WINDOW_SHARE), facades: facades.filter((f) => f.length >= MIN_LENGTH).length, clocks: clocks.size };
+  if (grand || wallColour) {
+    const [flags, height] = facadeDetails(eave, church ? undefined : grand, wallColour);
+    const values = new Array<number>(count * 2);
+    for (let i = 0; i < values.length; i += 2) {
+      values[i] = flags;
+      values[i + 1] = height;
+    }
+    walls.attributes._FACADE_LOOK = { size: 2, type: 'int16', values };
+  }
+  return { material, style, tone: facadeTone(material, seed, plaster, church && CHURCH_WINDOW_SHARE, wallColour), facades: facades.filter((f) => f.length >= MIN_LENGTH).length, clocks: clocks.size };
 }

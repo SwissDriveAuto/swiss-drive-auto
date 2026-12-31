@@ -6,14 +6,12 @@
 import { BufferAttribute, BufferGeometry, DoubleSide, Mesh, MeshBasicMaterial, ShapeUtils, Vector2, Vector4 } from 'three';
 import type { Vec2 } from '../../tools/house/types.ts';
 import {
-  ARC_STEP, arc, areaOf, clip, flightsOf, frameOf, LANDING, onCircle, openLength, ringOf, roundOpening, SLAB, spiralOf, stairFrame, STREET,
+  ARC_STEP, arc, areaOf, clip, flightsOf, frameOf, LANDING, MAX_LAMPS, onCircle, openLength, ringOf, roundOpening, SLAB, spiralOf, stairFrame, STREET,
   type Garage, type GarageFloor, type PlaceRow, type RoundRamp, type Stair, type StraightRamp,
 } from './garage.ts';
 import { HEADLIGHTS_GLSL, nightUniforms, type NightUniforms } from './headlights.ts';
 import { still } from './still.ts';
 
-/** Rows of lamps that a garage can have. */
-const MAX_LAMPS = 4;
 /** A lamp every so many metres along x, and its length. */
 const LAMP_EVERY = 6;
 const LAMP_LENGTH = 3;
@@ -236,6 +234,12 @@ function parapet(b: Builder, a: Vec2, c: Vec2, height: number, ground: (x: numbe
 
 // ---------------------------------------------------------------- ramps
 
+/**
+ * A strip of floor under the joint between a ramp and a hall, m: so far to each side, and so little below both. The numbers of the two
+ * may differ by a few centimetres, and the corners of two arcs do not meet: without it, a wheel falls through the gap.
+ */
+const SILL = { half: 0.06, below: 0.003 };
+
 function straightRamp(b: Builder, g: Garage, r: StraightRamp, at: (depth: number) => number, ground: (x: number, y: number) => number): void {
   const f = g.floors[r.floor]!;
   const { open, length, depthAt } = openLength(r, f);
@@ -263,6 +267,8 @@ function straightRamp(b: Builder, g: Garage, r: StraightRamp, at: (depth: number
       parapet(b, d, e, g.parapet, ground);
     }
   }
+  const sill = at(f.depth) - SILL.below;
+  b.sheet([point(length - SILL.half, -half), point(length + SILL.half, -half), point(length + SILL.half, half), point(length - SILL.half, half)], [], () => sill, true, COLOURS.ramp, KIND.plain, HALL);
   // the end of the opening: the street's edge
   if (open < length) {
     const [p, q] = [point(open, -half), point(open, half)];
@@ -331,6 +337,13 @@ function roundRamp(b: Builder, g: Garage, r: RoundRamp, at: (depth: number) => n
       // (the flat part at the ground has one ceiling with the street)
       if (s + 360 < spiral.end) b.sheet(cell, [], (x, y) => (t <= r.top[1] + 1 ? cover : Math.min(heightOf(x, y) - SLAB, s < r.top[1] + 30 ? cover : Infinity)), false, COLOURS.ceiling, KIND.boards, { sky: 0.15, lamp: 0.45 });
     }
+    spiral.landings.forEach(([l0, l1], n) => {
+      if (t <= l0 || s >= l1) return;
+      const floor = at(g.floors[n]!.depth);
+      // (so far also in the middle of a step, where a straight line is nearer)
+      const [inside, beyond] = [r.outside - SILL.half, (r.outside + SILL.half) / Math.cos((ARC_STEP / 2) * (Math.PI / 180))];
+      b.sheet([point(inside, s), point(beyond, s), point(beyond, t), point(inside, t)], [], (x, y) => Math.min(floor, heightOf(x, y)) - SILL.below, true, COLOURS.ramp, KIND.plain, HALL);
+    });
     // the low wall between the lanes, not where they cross
     const middle = (s + t) / 2;
     const free = [r.top[1] + 27 >= middle, ...spiral.landings.map(([l0, l1]) => middle > l0 - 8 && middle < l1 + 5)].some(Boolean);

@@ -230,6 +230,12 @@ export interface GameHandle {
   openPicture(picture: Blob | PictureRecipe): Promise<OpenPictureResult>;
   /** The extra objects (`extraObjects`) that are drawn now, the nearest first: for credits of the host's own. */
   shownExtraObjects(): readonly ExtraObject[];
+  /**
+   * The underground garages that are open now. With `which`, only these may be open from now on: `'all'` (as at the start), or
+   * those with one of these ids (of the object, or of a `Garage` in `garages`) or keys (`garageKey`). Before the map is loaded
+   * it counts too. One closes only when nobody is in it, so it can be in the answer for a while.
+   */
+  openGarages(which?: 'all' | readonly string[]): readonly { id: string; key?: string }[];
   /** The console and test handle (the local app puts it on `window.vt`); its members are not a stable API. */
   readonly debug: Record<string, unknown>;
   /**

@@ -107,7 +107,9 @@ A test starts with the default settings if it says nothing else. After a test, s
 | D32 | Make a race over a dirt road, a narrow path, a square and a car park. Drive it with the car, the motorbike and the go-kart. Leave the path onto the grass once. | All of it is as fast as a road and fun to drive, also with the go-kart. You can stay on the path at speed. Only the grass slows you down. |
 | D33 | Stand on a free, flat place and press G. Drive over the hill slowly, then fast, from several sides, also with the motorbike and the go-kart. | You see the hill at once, by day and at night. You feel the boost, each jump is high and fun, and it feels the same from every side. The landing is soft. |
 | D34 | Put a hill in front of you and press I (left on the D-pad) before each jump, five times. | Each strength feels clearly different, and the text on the screen says which one it is. The strongest is wild, but the vehicle lands without a crash. |
-| D35 | Start with a browser that has never played (a private window). Drive the car, look at it from all sides in the sun and in the shade, brake, and switch on "Evening sun" and "Night" in the settings, "World". | It is the red "Ghepardo". The sky and the houses show in its paint, one can see the driver through the glass, and the gaps and wheel arches are dark. The lights behind glow when it brakes. No part flickers. |
+| D35 | Jump onto roofs in a town, for example from a strong hill (G) or a slope: a flat one, and one with a ridge. Land low on the slope and drive over the ridge, then land close to the ridge. Do it with the car and the go-kart. | It is fun. After a run up the slope you jump at the ridge, else you slide on and fall over the edge. You see the vehicle well all the time, also in the fall beside the house. You never get stuck. |
+| D36 | Get out of the vehicle on a flat and on a steep roof, in the middle and at the edge. | You stand on the roof beside the vehicle. |
+| D39 | Start with a browser that has never played (a private window). Drive the car, look at it from all sides in the sun and in the shade, brake, and switch on "Evening sun" and "Night" in the settings, "World". | It is the red "Ghepardo". The sky and the houses show in its paint, one can see the driver through the glass, and the gaps and wheel arches are dark. The lights behind glow when it brakes. No part flickers. |
 
 ## B: Motorbike
 
@@ -124,6 +126,7 @@ A test starts with the default settings if it says nothing else. After a test, s
 | B9 | With the "Lucertola", press X and ride. | The view over the bars is good to ride with. |
 | B10 | Choose the red motorbike and look at the rider from all sides. Switch "Xmas Edition" on and off. | The helmet looks like one of a real race, without a face. The Santa hat comes and goes at once, sits well and moves in the wind. |
 | B11 | Do D21 with the motorbike. | It jumps a little higher than the car. The jump looks right for the size of the bump. |
+| B12 | Do D35 with the motorbike. Hold its nose along the roof with Q and E before you land. | You can land without a crash after a little practice. After a crash you stand up on the roof again. |
 
 ## M: Map and routes
 
@@ -252,7 +255,7 @@ Use the quality "High", if the test says nothing else.
 | L14 | With a map that has aerial images: press Y two times. | Roads and houses fit the picture on the ground. |
 | L15 | On a slow or old computer: use "Lowest" and drive through a town. | You can drive well. The game does not stop for moments. |
 | L16 | On a map built with this version: look at a church and at a chapel, from near and from 300 m. | Both look like churches: tall windows, no shutters. The houses beside them look like houses. |
-| L17 | Fly around a church tower. Look at its clocks by day and at night. | A clock is below the roof and whole. No roof or wall hides a part of it. |
+| L17 | Fly around a church tower over 30 m tall. Look at its clocks by day and at night. Look down the shaft below the belfry. | Each clock is whole and sits below the roof. The ledges and slit windows look in proportion to the tower. |
 | L18 | Walk along a flat street and a steep one with many houses. Look at the foot of the walls. | Doors stand on the ground or on a step, at sensible places. No window is cut. |
 | L19 | Drive the same streets fast, with the quality "High" and then "Lowest". Watch the houses ahead. | The fronts far down a street have windows too. Doors and windows do not jump or flicker when you come near. |
 | L20 | Drive a road over a pass higher than 1,900 m. Then drive in a wide valley and look at the farthest mountains. | There are clouds all the way up. The sky does not change suddenly. Far mountains are blue and a little darker than the sky. |
@@ -261,7 +264,7 @@ Use the quality "High", if the test says nothing else.
 | L24 | Drive through a commercial area with high halls, by day and at night. | The halls look like halls and differ from each other. No high wall is one empty surface. The colours are quiet, and nothing changes suddenly when you come near. |
 | L25 | Drive through a street of modern blocks. Come back to one of them. | Neighbours differ in colour, windows or loggias, and the colours look natural. The same block looks the same again. |
 | L26 | Walk through a town with houses of different heights. Look at large walls, also behind lower parts of a house. | Most large walls have windows. Only a few side walls are empty, as in reality. No window is cut by a roof. |
-| L27 | On a map made with `npm run osm:import`: walk around a palace or an old town hall, near and from 300 m, by day and at night. | It looks like an old public building: tall windows, pilasters, a cornice. No window is cut. Its neighbours look like houses. |
+| L27 | On a map made with `npm run osm:import`, walk around a palace or an old town hall, near and from 300 m, by day and at night. Look at a building with a wall colour set in `--looks` from near and far. | The old public building has tall windows, pilasters and a cornice. Its storeys look well spaced, and no window is cut. The supplied wall colour looks consistent as you move away. |
 | L28 | Quality "High", in a town on a sunny day: walk along a street. Look at the asphalt, a manhole cover, the pavement, a lawn, old walls and a roof, from near and from 100 m. | They look like real ones and catch the sun. From afar no pattern repeats. Most houses are clean, a few old ones have stains or bricks. |
 | L29 | In the same street: look at the kerbs, also around a junction and at a crossing. Drive over them. | The pavement stands a little above the street, without gaps, and reaches up to the houses. A row of setts lies along the kerb. No kerb lies across a street. The car rolls over it. |
 | L30 | Settings, "Graphics": switch "Real surfaces" and "Raised pavements" off and on again. | Each change shows at once or after a moment. Without them the street still looks good. |
@@ -381,6 +384,7 @@ Choose places that you know. Compare with the real road or with an official map.
 | J93 | Open the game with `?garages=lugano-piazza-castello` and drive down the round ramp to both floors. Park, and drive out on the inner lane. | You find the way without help. The camera shows the car all the time, and nothing stops it in the lanes. |
 | J94 | In the same garage, get out, walk up the stairs and look from the square down into the ramp. Do it at night too. | You see no sky and no grass in the hole. The light looks like that of a garage, by day and by night. |
 | J95 | Open the garage of J93 on a map with walls beside the roads. Drive in from the street, then look at the ends of the walls nearby. | No wall of the map stands in the way in. The other walls are whole, and their ends are closed. |
+| J96 | Drop the zip of an object with a garage on the game ([how to write one](make-an-object.md#an-underground-garage)). Close the tool with Escape, and drive in. Then remove the object while you stand in the hall, and walk out. | The game takes you to its place. The ramp fits the street and the hall its building. The garage closes only after you have left it. |
 
 A map built some time ago does not have the newest roads. Build its roads again first: [Rebuild some layers](../tools/blocks/README.md#rebuild-some-layers).
 

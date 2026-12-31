@@ -174,9 +174,9 @@ npm run osm:import -- --osm <file.osm.pbf> --center <lat,lon> --size 16 --looks 
 }
 ```
 
-- **`osm`:** `way/<id>` or `relation/<id>`, as in the address of the building on openstreetmap.org. The import names those that are not in the area.
+- **`osm`:** `way/<id>` or `relation/<id>`, as in the address of the building on openstreetmap.org. The import names the IDs that produced no exported building, including those left out of a border strip.
 - **`source`** is needed: where the facts come from. Use your own photos or openly licensed ones, not Google Street View ([AGENTS.md](../../AGENTS.md), section 3).
-- **`tags`:** `building:colour` and `roof:colour` (`#rrggbb`), `building:levels`, `height` (of the walls, m), `roof:shape`, `historic`, `tower:type`. They win over the mapped tags. Any other tag stops the import, so a typing mistake shows.
+- **`tags`:** `building:colour` and `roof:colour` (`#rrggbb`), `building:levels`, `height` (of the walls, always in metres), `roof:shape`, `historic`, `tower:type`. They win over the mapped tags. The wall colour applies with any facade material. Any other tag stops the import, so a typing mistake shows.
 - `name` and `note` are for people. The tool does not read them.
 - A fact that you know from your own look at the building helps everybody in OpenStreetMap itself. Then the file does not need it.
 

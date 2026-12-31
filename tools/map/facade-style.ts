@@ -17,6 +17,8 @@
  *   linearly from E at both ends to R at Ur (a rectangle when R = E, a gable,
  *   or a mono-pitch when Ur is at an end). L = 0 marks a wall without facade
  *   (too small, sloped, or not a plain wall).
+ * - Optional `_FACADE_LOOK` (int16 vec2) = (storey count × 2 plus one
+ *   when there is a source wall colour, representative storey height in FACADE_UNIT).
  *
  * A wall of a church or chapel has its length negated: L < 0 (one unit where a
  * house has 0). Its material is plaster or stone, and it has no storeys: the
@@ -157,6 +159,13 @@ export function grandStoreyCode(eave: number, storeys: number): number {
   return Math.max(GRAND_CODE, Math.min(15, GRAND_CODE + Math.floor((h - GRAND_STOREY.least) / GRAND_STOREY.step + 1e-6)));
 }
 
+/** The optional facade details, with room for a source wall colour and a representative building's exact storey count. */
+export function facadeDetails(eave: number, grand = 0, wallColour = false): [number, number] {
+  const rows = Math.min(16383, Math.max(0, Math.round(grand)));
+  const height = rows ? Math.max(1, Math.floor((eave - FLOOR0 - STOREY_EXTRA) / (rows * FACADE_UNIT) + 1e-6)) : 0;
+  return [rows * 2 + Number(wallColour), height];
+}
+
 /** Packs a style: material (3 bits), storey code (4 bits), seed (8 bits): fits an int16. */
 export const packStyle = (material: number, storey: number, seed: number): number => (material & 7) | ((storey & 15) << 3) | ((seed & 255) << 7);
 export const unpackStyle = (code: number): { material: number; storey: number; seed: number } => ({ material: code & 7, storey: (code >> 3) & 15, seed: (code >> 7) & 255 });
@@ -193,14 +202,15 @@ export const WINDOW_MARGIN = { least: 0.5, beyond: 0.3 } as const;
  * facade and the lowest ground line, m above the building's base. A negative length, as in the data, is that of a church,
  * which has none, or of a representative building. (Which windows the seed then leaves out or lights only the shader knows.)
  */
-export function roomForWindows(code: number, length: number, eave: number, ridge: number, ground: number): boolean {
+export function roomForWindows(code: number, length: number, eave: number, ridge: number, ground: number, details?: readonly [number, number]): boolean {
   const { material, storey, seed } = unpackStyle(code);
   const name = FACADE_MATERIALS[material]!;
   const grand = length < 0 && storey >= GRAND_CODE;
   // churches, sheds, and the barns among the wooden houses
   if ((length < 0 && !grand) || name === 'shed' || (name === 'wood' && seed % 4 === 0)) return false;
   length = Math.abs(length);
-  const high = grand ? grandStoreyHeight(storey) : storeyHeight(storey);
+  const rows = grand && details ? Math.floor(details[0] / 2) : 0;
+  const high = grand ? rows && details ? details[1] * FACADE_UNIT : grandStoreyHeight(storey) : storeyHeight(storey);
   const tall = name === 'town' && eave > TOWN_TALL && !grand;
   const size = grand ? { width: GRAND_WINDOW.width, height: Math.min(GRAND_WINDOW.height * high, GRAND_WINDOW.most), sill: GRAND_WINDOW.sill * high } : name === 'industrial' ? WINDOW_SIZES.hall : tall ? WINDOW_SIZES.townTall : WINDOW_SIZES[name];
   const margin = Math.max(WINDOW_MARGIN.least, size.width / 2 + WINDOW_MARGIN.beyond);
@@ -212,7 +222,7 @@ export function roomForWindows(code: number, length: number, eave: number, ridge
   };
   if ('below' in size) return eave > size.eave && fits(eave - size.below - size.height, size.height);
   if (tall && fits(FLOOR0 + WINDOW_SIZES.shop.sill, WINDOW_SIZES.shop.height)) return true;
-  for (let floor = FLOOR0, k = 0; floor < Math.max(eave, ridge); k++) {
+  for (let floor = FLOOR0, k = 0; floor < Math.max(eave, ridge) && (!rows || k < rows); k++) {
     if (fits(floor + size.sill + (k ? 0 : GROUND_SILL), size.height)) return true;
     floor += high + (k ? 0 : STOREY_EXTRA);
   }
@@ -281,7 +291,7 @@ export function baseColour(material: FacadeMaterial, seed: number, plaster: Rgb)
 export const churchMaterial = (altitude: number, r: number): FacadeMaterial => (r < (altitude > 700 ? 0.25 : 0.12) ? 'stone' : 'plaster');
 
 /** The average tone of a facade from afar (sRGB): its base colour mixed with the share `k` of the windows, in linear light as the shader does. */
-export function facadeTone(material: FacadeMaterial, seed: number, plaster: Rgb, k = WINDOW_SHARE[material]): Rgb {
-  const base = baseColour(material, seed, plaster);
+export function facadeTone(material: FacadeMaterial, seed: number, plaster: Rgb, k = WINDOW_SHARE[material], wallColour = false): Rgb {
+  const base = wallColour ? plaster : baseColour(material, seed, plaster);
   return base.map((v, i) => Math.round(toSrgb(toLinear(v) * (1 - k) + toLinear(WINDOW_AVERAGE[i]!) * k))) as Rgb;
 }

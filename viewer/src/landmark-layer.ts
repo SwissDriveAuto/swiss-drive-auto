@@ -20,13 +20,17 @@
 import { Box3, Group, Mesh, MeshLambertMaterial, Vector3 } from 'three';
 import { isSlug } from '../../tools/lib/slug.ts';
 import { HEIGHTS, isCollisionShape, KINDS, LV95, MAX_SHAPES, type ClearedPlace, type CollisionShape, type ObjectFile, type ObjectPlace } from '../../tools/object/standard.ts';
+import { garageKey } from '../../tools/object/garage-format.ts';
 import type { SeenObject } from './arrive-beside.ts';
 import { insideModel } from './building-plans.ts';
 import type { ObjectGround } from './buildings-under.ts';
+import type { CollisionWorld } from './collider.ts';
 import { LastEyes, nearestEye, type Eye } from './eyes.ts';
 import { fetchExtraModel, ObjectAreas, type CheckedObject, type ExtraObject, type ExtraObjects, type PluginObject } from './extra-objects.ts';
+import type { ObjectsGarage } from './garages.ts';
 import { FOOT, LandmarkSolid, onShapes, shapesGeometry, turnOf } from './landmark-solid.ts';
 import { inWorld, type BuildingBox } from './landmarks.ts';
+import { garageOf } from './object-garage.ts';
 import { fetchModel, listModels, messageOf, modelFolder, patiently, type ModelSource } from './model-folder.ts';
 import { CompositeWorld, type WorldPart } from './world.ts';
 
@@ -115,7 +119,7 @@ interface Item extends LandmarkEntry {
   /** Loads its model and where it stands. */
   read(signal: AbortSignal): Promise<{ place: ObjectPlace; root: Group; cost?: ModelCost }>;
   /** An extra object: its entry, its area, the most it can cost, and what it costs (once it was read). */
-  extra?: { entry: PluginObject; area: string; most: ModelCost; cost?: ModelCost; /** The plain buildings that it stands for. */ replaces: readonly BuildingBox[]; /** The place that it covers: another one after each move. */ ground: ObjectGround };
+  extra?: { entry: PluginObject; area: string; most: ModelCost; cost?: ModelCost; /** The plain buildings that it stands for. */ replaces: readonly BuildingBox[]; /** The place that it covers: another one after each move. */ ground: ObjectGround; /** Where it was given, before the player moves it. */ given?: ExtraObject['place'] };
   /** Undefined: far away. `failed` stays. */
   state?: 'failed' | AbortController | Landmark;
   /** It replaces nothing: the height 0 of its model in the world; undefined: there is no ground yet. */
@@ -149,6 +153,10 @@ export interface LandmarkLayerOptions {
   adopt(root: Group): Promise<void>;
   /** Forgets it and frees its geometries, materials and textures. */
   release(root: Group): void;
+  /** What is solid here stops nobody who is in a garage below it. */
+  above?(world: CollisionWorld): CollisionWorld;
+  /** Extra objects with a garage came or went (`garages`). */
+  onGarages?(): void;
   /** The list is there: what is gone from the map (`buildings`, `clearsPitch`) is known from now on. */
   onList?(): void;
   log?(message: string): void;
@@ -182,6 +190,9 @@ export class LandmarkLayer {
   /** The extra objects within the budget, and for which distance and which places of the eyes they were chosen. */
   private chosen: { items: ReadonlySet<Item>; near: number } | undefined;
   private readonly chosenFor = new LastEyes();
+  /** The extra objects that have a garage, and these garages, by entry. */
+  private withGarage: readonly Item[] = [];
+  private readonly made = new WeakMap<PluginObject, ObjectsGarage>();
   private readonly closed = new AbortController();
   private readonly o: LandmarkLayerOptions;
 
@@ -220,7 +231,10 @@ export class LandmarkLayer {
     const { collision, reach: r, x, z } = item;
     if (!collision) return undefined;
     // (its height is that of the ground, which comes later)
-    return { name: partOf(item.id), box: { min: { x: x - r, y: -1e9, z: z - r }, max: { x: x + r, y: 1e9, z: z + r } }, make: () => new LandmarkSolid(shapesGeometry(collision, x, z, item.heading!), () => (this.covered(item) ? undefined : item.base())) };
+    return { name: partOf(item.id), box: { min: { x: x - r, y: -1e9, z: z - r }, max: { x: x + r, y: 1e9, z: z + r } }, make: () => {
+      const solid = new LandmarkSolid(shapesGeometry(collision, x, z, item.heading!), () => (this.covered(item) ? undefined : item.base()));
+      return this.o.above?.(solid) ?? solid;
+    } };
   }
 
   private addExtras(area: string, objects: readonly CheckedObject[]): void {
@@ -239,13 +253,14 @@ export class LandmarkLayer {
       items.push({
         ...listed, ...this.standing(listed),
         read: (signal) => readExtra(entry, signal),
-        extra: { entry, area, most: { objects: 1, triangles, parts: materials, pixels: images * imageSide ** 2 }, replaces: (place.replaces ?? []).map((r) => inWorld(r, this.o.origin)), ground: this.groundOf(entry) },
+        extra: { entry, area, most: { objects: 1, triangles, parts: materials, pixels: images * imageSide ** 2 }, replaces: (place.replaces ?? []).map((r) => inWorld(r, this.o.origin)), ground: this.groundOf(entry), given: place },
         loose: !!place.replaces && place.height === undefined,
         ...(this.failed.has(id) ? { state: 'failed' } : {}),
       });
     }
     this.items = [...this.items, ...items];
     this.chosen = undefined;
+    this.findGarages();
     // one part for the whole area: who is far away asks only once
     const parts = items.flatMap((i) => this.solidPart(i) ?? []);
     if (!parts.length) return;
@@ -276,6 +291,7 @@ export class LandmarkLayer {
         next.delete(item.id);
         this.renewReplaces(item, entry);
         this.putOwn(item, entry);
+        item.extra.given = entry.place;
         return true;
       }
       this.forget(item);
@@ -284,6 +300,28 @@ export class LandmarkLayer {
     this.addExtras(OWN, [...next.values()].map((entry) => ({ entry })));
     this.standIns = this.items.filter((i) => i.extra?.area === OWN && i.extra.entry.insteadOf !== undefined);
     this.hiders = this.items.filter((i) => i.extra?.area === OWN && i.extra.entry.hidesBuildings && !i.extra.replaces.length);
+  }
+
+  private findGarages(): void {
+    const had = this.withGarage.length;
+    this.withGarage = this.items.filter((i) => i.extra?.entry.garage);
+    if (had || this.withGarage.length) this.o.onGarages?.();
+  }
+
+  /**
+   * The garages that are there now: of the extra objects of the host from the moment that they are in the list, as what is
+   * solid of them, and of the player's own ones while they are drawn. One that is being moved has none.
+   */
+  garages(): readonly ObjectsGarage[] {
+    if (!this.withGarage.length) return NONE;
+    return this.withGarage.flatMap((item) => {
+      const { entry, area, given } = item.extra!;
+      const moves = area === OWN && !!given && !samePlace(given, entry.place);
+      if (!entry.garage || moves || entry.place.height === undefined || this.hidden(item) || (area === OWN && !(isModel(item.state) && item.state.root.visible))) return [];
+      let made = this.made.get(entry);
+      if (!made) this.made.set(entry, (made = { id: item.id, key: garageKey(entry)!, garage: garageOf(item.id, entry.garage, entry.place) }));
+      return [made];
+    });
   }
 
   /** Whether an object of the player's own is drawn in the place of this extra object, or is about to be again: then it is neither drawn nor solid. */
@@ -331,9 +369,10 @@ export class LandmarkLayer {
   moveOwn(id: string, place: ExtraObject['place']): boolean {
     const item = this.items.find((i) => i.id === id && i.extra?.area === OWN);
     if (!item) return false;
-    const { entry, replaces } = item.extra!;
-    // (one in the place of buildings keeps its height, one on free ground takes that of the ground)
-    this.putOwn(item, { ...entry, place: { ...(replaces.length && entry.place.height !== undefined ? { height: entry.place.height } : {}), ...place } });
+    const { entry, replaces, given } = item.extra!;
+    // (one in the place of buildings keeps its height, one on free ground takes that of the ground; where it was given, it is as it was)
+    const back = given && samePlace(given, place) ? given.height : replaces.length ? entry.place.height : undefined;
+    this.putOwn(item, { ...entry, place: { ...(back === undefined ? {} : { height: back }), ...place } });
     return true;
   }
 
@@ -382,6 +421,7 @@ export class LandmarkLayer {
     for (const item of this.items) if (item.extra?.area === area) this.forget(item);
     this.items = this.items.filter((i) => i.extra?.area !== area);
     this.chosen = undefined;
+    this.findGarages();
     this.o.world.remove(partOf(areaPart(area)));
   }
 
@@ -739,6 +779,10 @@ export class LandmarkLayer {
     this.root.removeFromParent();
   }
 }
+
+const NONE: readonly ObjectsGarage[] = [];
+/** The same place, as near as the tool that moves an object keeps it. */
+const samePlace = (a: ExtraObject['place'], b: ExtraObject['place']): boolean => Math.hypot(a.at[0] - b.at[0], a.at[1] - b.at[1]) < 0.005 && Math.abs(((a.heading - b.heading + 540) % 360) - 180) < 0.02;
 
 /** See `Landmark.rank`. */
 function rankOf({ extra }: Item): number {

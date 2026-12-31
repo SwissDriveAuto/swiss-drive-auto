@@ -9,22 +9,21 @@
  * - **Which ground:** a garage lies under the terrain, so a place has several floors. The highest one that the wheels or the
  *   feet can reach from where they are counts.
  *
- * A map without garages has none of this: no patch of a material, no collision part, no test per wheel.
+ * - **Coming and going:** the garages of objects (`want`) open and close while the game runs. None opens under somebody who
+ *   stands where its hole will be, and none closes around somebody: it waits until they are gone.
  */
 import { DoubleSide, Group, Ray, Vector3, Vector4, type Material, type MeshBasicMaterial, type Mesh } from 'three';
 import type { OpeningBox } from '../../tools/map/tunnels.ts';
 import type { Vec2 } from '../../tools/house/types.ts';
 import { Collider, type CollisionWorld } from './collider.ts';
 import { nearestEye, type Eye } from './eyes.ts';
-import { frameOf, insideRings, openingsOf, ringOf, type Garage } from './garage.ts';
+import { frameOf, insideRings, MAX_EDGES, openingsOf, ringOf, type Garage } from './garage.ts';
 import { garageGeometry, garageMaterial, garageMesh, type GarageGeometry } from './garage-mesh.ts';
 import { goneWalls, type GoneWalls } from './gone-walls.ts';
 import type { NightUniforms } from './headlights.ts';
 import type { WorldPart } from './world.ts';
 import { still } from './still.ts';
 
-/** Edges of openings that the terrain's shader tests, for one garage. */
-export const MAX_EDGES = 96;
 /** The ground is open and the rooms are drawn this near to a camera, m. */
 export const GARAGE_RADIUS = 700;
 /** The ground around the openings is looked at again after so many updates; a change of more than this builds the garage again, m. */
@@ -38,6 +37,9 @@ const BODY = 1.2;
 const BELOW = 1.2;
 /** In an opening, something is in the garage from this depth, m. */
 const IN_HOLE = 0.3;
+/** An opening comes or goes only when nobody is on it, up to this far beside it (a car is long) and over it, m. */
+const NEAR_HOLE = 3;
+const OVER_HOLE = 3;
 /** Nothing grows this near to an opening, m. */
 const ROOTS = 1.5;
 
@@ -50,7 +52,18 @@ interface Built {
   ground: number[];
 }
 
+/** A garage that comes with an object. */
+export interface ObjectsGarage {
+  /** Of the object. */
+  id: string;
+  /** `garageKey`: one with the same key is the same garage and stays open. */
+  key: string;
+  garage: Garage;
+}
+
 interface Slot {
+  /** Of a garage that comes with an object. */
+  key?: string;
   garage: Garage;
   /** Its middle and how far it reaches, world x/z. */
   x: number;
@@ -83,11 +96,28 @@ export interface Underground {
 const boundsOf = (points: readonly Vec2[]) => ({
   minX: Math.min(...points.map((p) => p[0])), maxX: Math.max(...points.map((p) => p[0])), minZ: Math.min(...points.map((p) => p[1])), maxZ: Math.max(...points.map((p) => p[1])),
 });
+type Area = Pick<Slot['box'], 'minX' | 'maxX' | 'minZ' | 'maxZ'>;
+const meet = (a: Area, b: Area): boolean => a.minX < b.maxX && b.minX < a.maxX && a.minZ < b.maxZ && b.minZ < a.maxZ;
 const within = (b: { minX: number; maxX: number; minZ: number; maxZ: number }, x: number, z: number, by = 0): boolean => x >= b.minX - by && x <= b.maxX + by && z >= b.minZ - by && z <= b.maxZ + by;
 
 export class Garages implements Underground {
   readonly root = new Group();
-  private readonly slots: Slot[];
+  private slots: Slot[] = [];
+  /** Those of the host, which are always there, and those of the objects. */
+  private readonly fixed: readonly Garage[];
+  private wanted: readonly ObjectsGarage[] = [];
+  private allowed: 'all' | readonly string[] = 'all';
+  /** Something opens or closes, or waits for somebody to leave. */
+  private due = false;
+  /** Those that cannot be built: told once. */
+  private readonly bad = new Set<string>();
+  private readonly night: NightUniforms | undefined;
+  /** Those that wait to open. */
+  private waiting: { key: string | undefined; slot: Slot }[] = [];
+  /** Where people are, with their vehicles: at their feet or wheels. */
+  people: (() => readonly { x: number; y: number; z: number }[]) | undefined;
+  /** Garages came or went within this box: the walls and the plants of the map there change. */
+  onChange: ((box: { minX: number; maxX: number; minZ: number; maxZ: number }) => void) | undefined;
   private readonly origin: { e0: number; n0: number };
   private readonly terrainAt: (x: number, z: number) => number | undefined;
   private open: (Slot | undefined)[] = [];
@@ -101,8 +131,13 @@ export class Garages implements Underground {
     this.terrainAt = terrainAt;
     this.root.name = 'garages';
     still(this.root);
-    this.slots = garages.map((garage): Slot => {
-      const { toWorld } = frameOf(garage, origin);
+    this.fixed = garages;
+    this.night = night;
+    this.slots = garages.map((garage) => this.slotOf(garage));
+  }
+
+  private slotOf(garage: Garage): Slot {
+      const { toWorld } = frameOf(garage, this.origin);
       const world = (ring: readonly Vec2[]) => ring.map(([x, y]) => toWorld(x, y));
       const openings = openingsOf(garage).map(world);
       const edges = openings.flat().length;
@@ -110,10 +145,97 @@ export class Garages implements Underground {
       const box = boundsOf([...openings.flat(), ...garage.floors.flatMap((f) => world(ringOf(f.outline)))]);
       const lamps = garage.floors.flatMap((f) => (f.lamps ?? []).map((y) => [y, garage.height - f.depth + f.clear] as const));
       return {
-        garage, openings, material: garageMaterial(lamps, night), age: 0, hole: boundsOf(openings.flat()),
+        garage, openings, material: garageMaterial(lamps, this.night), age: 0, hole: boundsOf(openings.flat()),
         x: (box.minX + box.maxX) / 2, z: (box.minZ + box.maxZ) / 2,
         box: { ...box, minY: garage.height - Math.max(...garage.floors.map((f) => f.depth)) - 1 },
       };
+  }
+
+  // ---------------------------------------------------------------- coming and going
+
+  /** The garages of the objects that are there now. */
+  want(list: readonly ObjectsGarage[]): void {
+    if (list.length === this.wanted.length && list.every((g, i) => g.key === this.wanted[i]!.key && g.id === this.wanted[i]!.id)) {
+      if (this.due) this.settle();
+      return;
+    }
+    this.wanted = list;
+    this.settle();
+  }
+
+  /** Which garages may be open: all, or those with these ids or keys. */
+  allow(which: 'all' | readonly string[]): void {
+    this.allowed = which;
+    this.settle();
+  }
+
+  /** The garages that are open now. */
+  get list(): { id: string; key?: string }[] {
+    return this.slots.map(({ garage, key }) => ({ id: garage.id, ...(key === undefined ? {} : { key }) }));
+  }
+
+  private settle(): void {
+    const { allowed } = this;
+    const may = (id: string, key?: string): boolean => allowed === 'all' || allowed.includes(id) || (key !== undefined && allowed.includes(key));
+    const wanted = [...this.fixed.map((garage) => ({ garage, key: undefined })), ...this.wanted].filter(({ garage, key }) => may(garage.id, key) && !this.bad.has(key ?? garage.id));
+    const isIt = (s: Slot, w: { garage: Garage; key: string | undefined }): boolean => (w.key === undefined ? s.garage === w.garage : s.key === w.key);
+    this.due = false;
+    const boxes: ReturnType<Garages['wallsBox']>[] = [];
+    for (const s of this.slots) {
+      if (wanted.some((w) => isIt(s, w))) continue;
+      if (this.busy(s, true)) this.due = true;
+      else {
+        this.slots = this.slots.filter((o) => o !== s);
+        this.open = this.open.map((o) => (o === s ? undefined : o));
+        this.drop(s);
+        s.material.dispose();
+        boxes.push(this.wallsBox(s));
+      }
+    }
+    const waited = this.waiting;
+    this.waiting = [];
+    for (const w of wanted) {
+      const there = this.slots.find((s) => isIt(s, w));
+      if (there) {
+        // (the same garage of another object now: a new version of it)
+        there.garage = w.garage;
+        continue;
+      }
+      let s: Slot;
+      try {
+        s = waited.find((o) => (w.key === undefined ? o.slot.garage === w.garage : o.key === w.key))?.slot ?? this.slotOf(w.garage);
+      } catch (err) {
+        this.bad.add(w.key ?? w.garage.id);
+        console.warn(`garages: "${w.garage.id}" stays closed: ${err instanceof Error ? err.message : String(err)}`);
+        continue;
+      }
+      // (two in the same place: the first one, until it has gone)
+      if (this.slots.some((o) => meet(o.box, s.box)) || this.busy(s, false)) {
+        this.waiting.push({ key: w.key, slot: s });
+        this.due = true;
+        continue;
+      }
+      if (w.key !== undefined) s.key = w.key;
+      this.slots = [...this.slots, s];
+      boxes.push(this.wallsBox(s));
+    }
+    for (const { slot } of waited) if (!this.slots.includes(slot) && !this.waiting.some((o) => o.slot === slot)) slot.material.dispose();
+    for (const box of boxes) this.onChange?.(box);
+  }
+
+  /** The garage with all areas where it takes walls away. */
+  private wallsBox({ garage, box }: Slot): { minX: number; maxX: number; minZ: number; maxZ: number } {
+    const { toWorld } = frameOf(garage, this.origin);
+    return boundsOf([[box.minX, box.minZ], [box.maxX, box.maxZ], ...(garage.noWalls ?? []).flat().map(([x, y]) => toWorld(x, y))]);
+  }
+
+  /** Whether somebody is where the ground opens or closes, or (`inside`) in the garage. */
+  private busy(s: Slot, inside: boolean): boolean {
+    return (this.people?.() ?? []).some(({ x, y, z }) => {
+      if (!within(s.box, x, z, NEAR_HOLE) || y < s.box.minY - 1) return false;
+      const open = within(s.hole, x, z, NEAR_HOLE) && [[0, 0], [NEAR_HOLE, 0], [-NEAR_HOLE, 0], [0, NEAR_HOLE], [0, -NEAR_HOLE]].some(([dx, dz]) => insideRings(s.openings, x + dx!, z + dz!));
+      if (this.under(s, x, y, z)) return inside;
+      return open && y < s.garage.height + OVER_HOLE;
     });
   }
 
@@ -237,21 +359,30 @@ export class Garages implements Underground {
 
   // ---------------------------------------------------------------- people and vehicles
 
-  /** The collision parts, one for each garage. */
-  parts(): WorldPart[] {
-    return this.slots.map((s) => ({
+  /** The collision part of all garages. */
+  part(): WorldPart {
+    return {
       name: 'garages',
-      box: { min: { x: s.box.minX - 1, y: s.box.minY, z: s.box.minZ - 1 }, max: { x: s.box.maxX + 1, y: s.garage.height + 5, z: s.box.maxZ + 1 } },
+      box: { min: { x: -1e9, y: -1e9, z: -1e9 }, max: { x: 1e9, y: 1e9, z: 1e9 } },
       make: (): CollisionWorld => ({
-        groundAt: (x, z, fromY, depth) => this.built(s)?.floors.groundAt(x, z, fromY, depth),
+        groundAt: (x, z, fromY, depth, normal) => this.at(x, z)?.built!.floors.groundAt(x, z, fromY, depth, normal),
         pushOut: (bottom, top, radius, includeVertical) => {
-          const b = this.built(s);
+          const b = this.at(bottom.x, bottom.z)?.built;
           const push = b?.walls.pushOut(bottom, top, radius);
           // a head that comes up to a ceiling
           return push ?? (includeVertical && b?.floors.pushOut(bottom, top, radius, true) ? { x: 0, z: 0 } : undefined);
         },
       }),
-    }));
+    };
+  }
+
+  /** The same solid things, but they stop nobody who is in a garage: what stands above it reaches down into the rooms. */
+  above(world: CollisionWorld): CollisionWorld {
+    return {
+      groundAt: (x, z, fromY, depth, normal) => world.groundAt(x, z, fromY, depth, normal),
+      pushOut: (bottom, top, radius, includeVertical) => (this.holds(bottom.x, bottom.y, bottom.z) ? undefined : world.pushOut(bottom, top, radius, includeVertical)),
+      ...(world.blocks ? { blocks: (from, to) => world.blocks!(from, to) } : {}),
+    };
   }
 
   /** Where the walls of the map are gone: over the openings, and where a garage says so. */
@@ -275,8 +406,8 @@ export class Garages implements Underground {
     const surface = open ? undefined : top;
     const floor = s.built!.floors.groundAt(x, z, y + REACH, y + REACH - s.box.minY + 1);
     if (surface !== undefined && surface <= y + REACH) return floor === undefined ? surface : Math.max(surface, floor);
-    // (a wheel behind a wall, in the rock: as high as the others)
-    return floor ?? (surface !== undefined && y < surface - BELOW ? y : top);
+    // (a wheel behind a wall, in the rock: as high as the others; also under an opening, never up to the street)
+    return floor ?? (top !== undefined && y < top - BELOW ? y : top);
   }
 
   ceilingAt(x: number, z: number, y: number): number | undefined {
@@ -290,9 +421,13 @@ export class Garages implements Underground {
   holds(x: number, y: number, z: number): boolean {
     const s = this.at(x, z);
     if (!s || y < s.box.minY) return false;
+    return this.under(s, x, y, z) && s.built!.floors.groundAt(x, z, y + REACH, REACH + 4) !== undefined;
+  }
+
+  /** Whether this place is below the ground, or down in an opening. */
+  private under(s: Slot, x: number, y: number, z: number): boolean {
     // (the ground of the map sinks into a ramp that is really there)
-    const top = within(s.hole, x, z) && insideRings(s.openings, x, z) ? s.garage.height - IN_HOLE : (this.terrainAt(x, z) ?? -Infinity) - BELOW;
-    return y < top && s.built!.floors.groundAt(x, z, y + REACH, REACH + 4) !== undefined;
+    return y < (within(s.hole, x, z) && insideRings(s.openings, x, z) ? s.garage.height - IN_HOLE : (this.terrainAt(x, z) ?? -Infinity) - BELOW);
   }
 
   push(x: number, y: number, z: number, radius: number): { x: number; z: number } | undefined {
@@ -342,6 +477,7 @@ export class Garages implements Underground {
   }
 
   dispose(): void {
+    for (const { slot } of this.waiting) slot.material.dispose();
     for (const s of this.slots) {
       this.drop(s);
       s.material.dispose();
