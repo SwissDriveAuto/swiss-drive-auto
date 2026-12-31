@@ -38,6 +38,7 @@ const COLOURS = { steel: [0.2, 0.215, 0.21], insulator: [0.1, 0.045, 0.03], foot
 
 /** What is where beside the tracks. */
 export interface LineSource {
+  /** Undefined only while the land there is still to come: where nothing may stand there is no room (`clear` 0). */
   ground(x: number, z: number): StreetGround | undefined;
   terrain(x: number, z: number): number | undefined;
 }
@@ -271,8 +272,10 @@ export class OverheadLines {
   private readonly poleMat = new MeshPhongMaterial({ vertexColors: true, specular: 0x202020, shininess: 30, name: 'overhead-poles' });
   private readonly wireMat = wireMaterial(this.far);
   private readonly last = new LastEyes();
-  private pending = false;
-  private again = 0;
+  /** When to look for tiles again although nobody moved, ms: at once while there are more to make, else when the land beside one may have come. */
+  private again = Infinity;
+  /** The tiles whose land was not known, and when to try each again, ms. */
+  private readonly later = new WeakMap<TrackTile, number>();
 
   /** `adopt` gives a material the light, the haze and the snow of the world. */
   constructor(adopt: (m: Material) => void) {
@@ -297,12 +300,13 @@ export class OverheadLines {
     if (!this.tiles.size) return;
     const reach = on ? REACH[quality] : 0;
     const now = performance.now();
-    if (this.far.value === reach && !this.last.moved(eyes, REFRESH) && !(this.pending && now >= this.again)) return;
+    if (this.far.value === reach && !this.last.moved(eyes, REFRESH) && now < this.again) return;
     this.last.take(eyes);
     this.far.value = reach;
     for (const t of [...this.shown.keys()]) if (!reach || nearestTo(t, eyes) > reach + 60) this.drop(t);
     let next: TrackTile | undefined;
     let best = Infinity;
+    this.again = Infinity;
     const r = Math.ceil(reach / TILE);
     if (reach)
       for (const eye of eyes) {
@@ -312,11 +316,16 @@ export class OverheadLines {
             const t = this.tiles.get(`${x},${z}`);
             if (!t || (this.shown.has(t) && !t.stale)) continue;
             const d = nearestTo(t, eyes);
-            if (d <= reach && d < best) [next, best] = [t, d];
+            if (d > reach) continue;
+            // (one that waits for its land does not hold up the others)
+            const wait = this.later.get(t) ?? 0;
+            if (wait > now) this.again = Math.min(this.again, wait);
+            else if (d < best) [next, best] = [t, d];
           }
       }
-    this.pending = !!next;
-    if (next && !this.make(next, src)) this.again = now + LATER;
+    if (!next) return;
+    this.again = now;
+    if (!this.make(next, src)) this.later.set(next, now + LATER);
   }
 
   /** Whether the lines of the tile stand now (the land beside its tracks is known). */

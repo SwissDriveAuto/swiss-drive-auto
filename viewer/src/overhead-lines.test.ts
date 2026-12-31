@@ -76,13 +76,55 @@ test('tracks side by side share their poles', () => {
   assert.ok(Math.abs(across - (16.6 - 20 - 0.35)) < 0.1, `an arm reaches over the second track: ${across}`);
 });
 
-test('the lines stand near the camera at medium and high, once the land is known, and go with the switch', () => {
+test('a tile whose land is still to come does not hold up the others, and is tried again', (t) => {
+  let now = 1000;
+  t.mock.method(performance, 'now', () => now);
+  // 700 m of track in three tiles; the first 256 m wait
+  const path: RailPath = { points: [0, 40000, 2000, 70000, 40000, 2000], kind: 'main', spans: [[0, 700, 'street']], switches: [] };
+  const lines = new OverheadLines(() => {});
+  lines.grow(new RailNet([{ format: RAILS_FORMAT, version: RAILS_VERSION, x0: 0, z0: 0, paths: [path], stations: [] } as unknown as RailsFile]));
+  assert.equal(lines.count.tiles, 3);
+  let asked = 0;
+  let come = false;
+  const src: LineSource = { ground: (x, z) => (x >= 256 || come ? land(23, 30).ground(x, z) : (asked++, undefined)), terrain: () => 400 };
+  const eye = [{ x: 200, z: 20 }];
+  const frames = (n: number): void => {
+    for (let i = 0; i < n; i++) lines.update(eye, 'high', src);
+  };
+  frames(5);
+  assert.equal(lines.count.shown, 1, 'the second tile (the third is too far away)');
+  assert.equal(asked, 1);
+  come = true;
+  frames(5);
+  assert.equal(lines.count.shown, 1, 'not in every frame');
+  now += 500;
+  frames(1);
+  assert.equal(lines.count.shown, 2);
+  // now there is nothing left to look for
+  const [ground, before] = [t.mock.method(src, 'ground'), lines.root.children.length];
+  now += 5000;
+  frames(5);
+  assert.deepEqual([ground.mock.callCount(), lines.root.children.length], [0, before]);
+  lines.dispose();
+});
+
+test('the wire goes on without a pole where nothing may stand', () => {
+  const n = net(20);
+  const tile = [...trackTiles(n).values()].find((t) => t.x === 0)!;
+  const { poles, wires } = lineGeometry(tile, piecesOf(n), { ground: () => ({ paved: 0, clear: 0 }), terrain: () => 400 })!;
+  assert.ok(!poles && wires);
+});
+
+test('the lines stand near the camera at medium and high, once the land is known, and go with the switch', (t) => {
+  let now = 1000;
+  t.mock.method(performance, 'now', () => now);
   const lines = new OverheadLines(() => {});
   lines.grow(net(20, 16.6));
   assert.equal(lines.count.tiles, 1);
   const eye = [{ x: 50, z: 50 }];
   lines.update(eye, 'high', { ground: () => undefined, terrain: () => undefined });
   assert.equal(lines.count.shown, 0);
+  now += 500;
   lines.update([{ x: 90, z: 50 }], 'high', land(23, 30));
   assert.equal(lines.count.shown, 1);
   const kinds = lines.root.children[0]!.children.map((m) => ((m as Mesh).material as { name: string }).name);

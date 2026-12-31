@@ -127,7 +127,7 @@ import { createRoadMaterials, prepareRoadMesh } from './road-material.ts';
 import { checkRoadLines, RoadNetwork, type Extent } from './roadnet.ts';
 import { insideRing, islandPosts, Islands, type IslandPosts, type Ring } from './roundabouts.ts';
 import { checkRails, RailNet } from './rail-paths.ts';
-import { OverheadLines } from './overhead-lines.ts';
+import { OverheadLines, type LineSource } from './overhead-lines.ts';
 import { BALLAST_HALF, RailTracks } from './rail-tracks.ts';
 import { Trains } from './trains.ts';
 import type { TerrainCut } from './terrain-cut.ts';
@@ -878,6 +878,8 @@ export class WorldStreamer implements Scenery {
   private season: TreeSeason = 'summer';
   private readonly street: StreetLife;
   private readonly streetSource: StreetSource;
+  /** The same land for the overhead lines, which have to know whether it is still to come. */
+  private readonly lineSource: LineSource;
   private readonly speedTables: SpeedTables;
   private readonly speedTableLayer: SpeedTableLayer;
   /** The street lamps' light for each view; by day a view that came has none yet. */
@@ -1049,6 +1051,7 @@ export class WorldStreamer implements Scenery {
     this.root.add(this.speedTableLayer.root);
     this.addLights();
     this.streetSource = { roads: this.network, ground: (x, z) => this.streetGround(x, z), terrain: (x, z) => this.terrainHeightAt(x, z), wallFrom: (x, y, z, dx, dz, most) => this.wallFrom(x, y, z, dx, dz, most), mapped: this.streetObjects, yellowAt: inSwitzerland(m.origin, projectionOf(m)), origin: m.origin, version: () => this.loadVersion + this.linesVersion + this.crossingsVersion + this.wallsVersion, detail: () => this.groundLook?.detailB };
+    this.lineSource = { ground: (x, z) => this.streetGround(x, z) ?? (this.coverKnownAt(x, z) ? { paved: 0, clear: 0 } : undefined), terrain: this.streetSource.terrain };
     this.footShade = new FootShade(opts.graphics.sunlight);
     this.root.add(this.footShade.mesh);
     this.grass = new Grass(plant);
@@ -2598,7 +2601,7 @@ export class WorldStreamer implements Scenery {
     this.tunnels?.update(this.views, needed ? COVERED_BUDGET_MS : TUNNEL_BUILD_MS);
     this.garages?.update(this.views);
     this.tracks?.update(this.views, this.opts.quality());
-    this.overhead?.update(this.views, this.opts.quality(), this.streetSource, this.obstaclesStand && this.streetDetails);
+    this.overhead?.update(this.views, this.opts.quality(), this.lineSource, this.obstaclesStand && this.streetDetails);
     this.takePlacedTrees();
     if (this.plantsTrees) {
       const tb = this.treeBudget();
