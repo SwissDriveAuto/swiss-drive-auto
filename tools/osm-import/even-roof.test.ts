@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { signedArea } from '../lib/geometry.ts';
-import { pitchedRoof, roofStructures } from './buildings.ts';
+import { buildingModel, pitchedRoof, roofStructures } from './buildings.ts';
 import { evenRoof } from './even-roof.ts';
 import { inRing } from './features.ts';
 
@@ -85,6 +85,18 @@ test('the way round a courtyard has a ridge, and a wide roof is cut off flat', (
   // two wings that are too wide end in two flat parts
   const u = checked([[[0, 0], [40, 0], [40, 40], [24, 40], [24, 6], [16, 6], [16, 40], [0, 40]]], 0.5, 3);
   assert.equal(u.filter((f) => f[0]!.every((p) => p[2] > 12.99)).length, 2);
+});
+
+test('a roof with two skewed courtyards falls back when its faces escape the footprint', () => {
+  const box = (x: number, y: number, w: number, h: number): P2[] => [[x, y], [x + w, y], [x + w, y + h], [x, y + h]];
+  const turn = 1.27935;
+  const cm = (v: number): number => Math.round(v * 100) / 100;
+  const rotated = ([x, y]: P2): P2 => [cm(x * Math.cos(turn) - y * Math.sin(turn)), cm(x * Math.sin(turn) + y * Math.cos(turn))];
+  const rings = [box(0, 0, 48, 64), box(44, 47, 3, 13).reverse(), box(34, 54, 6, 8).reverse()].map((r) => r.map(rotated));
+  assert.equal(evenRoof(rings, 10, Math.tan(33 * Math.PI / 180), 5.5), undefined);
+  const model = buildingModel('osm-r5', { building: 'yes', height: '10', 'roof:shape': 'hipped' }, rings, () => 0)!;
+  const outer = rings[0]!;
+  for (const [x, y] of model.roofs.flat(2)) assert.ok(inRing([x, y], outer) || wallDistance([x, y], [outer]) < 1e-6, `${x}, ${y}`);
 });
 
 test('a narrow strip on the top closes to a ridge, and no edge runs out and back beside itself', () => {

@@ -13,6 +13,7 @@ import { signedArea } from '../lib/geometry.ts';
 
 type P2 = readonly [number, number];
 type P3 = [number, number, number];
+type Ring = readonly (P2 | P3)[];
 
 /** What lies nearer than this is one point, m. */
 const EPS = 1e-3;
@@ -260,7 +261,7 @@ export function evenRoof(rings: readonly (readonly P2[])[], z: number, pitch: nu
   const outer = tops.filter((r) => planArea(r) > 0).map((r) => [r]);
   for (const hole of tops) {
     if (planArea(hole) > 0) continue;
-    const round = outer.length === 1 ? outer[0] : outer.find(([r]) => inside(hole[0]!, r!));
+    const round = outer.find(([r]) => ringWithin(hole, [r!]));
     if (!round) return undefined;
     round.push(hole);
   }
@@ -268,15 +269,55 @@ export function evenRoof(rings: readonly (readonly P2[])[], z: number, pitch: nu
 
   const covered = faces.reduce((s, f) => s + f.reduce((a, r) => a + planArea(r), 0), 0);
   const plan = rings.reduce((s, r) => s + signedArea(r), 0);
-  const right = Math.abs(covered - plan) < 0.1 + 0.002 * plan && faces.every((f) => planArea(f[0]!) > 0 && f.flat(2).every(Number.isFinite));
+  const right = Math.abs(covered - plan) < 0.1 + 0.002 * plan && faces.every((f) =>
+    planArea(f[0]!) > 0 && f.flat(2).every(Number.isFinite) && f.every((r) => ringWithin(r, rings)) &&
+    // A face can enclose an entire courtyard without any edge crossing its wall.
+    rings.slice(1).every((hole) => hole.every((p) => ringSide(p, f[0]!) !== 1 || f.slice(1).some((r) => ringSide(p, r) >= 0))));
   return right ? faces : undefined;
 }
 
-function inside(p: P3, ring: readonly P3[]): boolean {
+/** 1 inside, 0 within EPS of the boundary, -1 outside. */
+function ringSide(p: P2 | P3, ring: Ring): number {
   let odd = false;
   for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
     const [a, b] = [ring[i]!, ring[j]!];
-    if (a[1] > p[1] !== b[1] > p[1] && p[0] < ((b[0] - a[0]) * (p[1] - a[1])) / (b[1] - a[1]) + a[0]) odd = !odd;
+    const [dx, dy] = [b[0] - a[0], b[1] - a[1]];
+    const [x, y] = [p[0] - a[0], p[1] - a[1]];
+    const length = Math.hypot(dx, dy);
+    const along = x * dx + y * dy;
+    if (length > 0 && Math.abs(x * dy - y * dx) <= EPS * length && along >= -EPS * length && along <= length * (length + EPS)) return 0;
+    if (a[1] > p[1] !== b[1] > p[1] && x < dx * y / dy) odd = !odd;
   }
-  return odd;
+  return odd ? 1 : -1;
+}
+
+/** Every edge stays in the polygon, including its boundary. Between wall intersections one midpoint suffices. */
+function ringWithin(ring: Ring, [outer, ...holes]: readonly Ring[]): boolean {
+  if (!outer) return false;
+  const covered = (p: P2 | P3): boolean => ringSide(p, outer) >= 0 && holes.every((h) => ringSide(p, h) <= 0);
+  if (!ring.every(covered)) return false;
+  for (let i = 0; i < ring.length; i++) {
+    const [a, b] = [ring[i]!, ring[(i + 1) % ring.length]!];
+    const [dx, dy] = [b[0] - a[0], b[1] - a[1]];
+    const length = Math.hypot(dx, dy);
+    const cuts = [0, 1];
+    for (const wall of [outer, ...holes])
+      for (let j = 0; j < wall.length; j++) {
+        const [c, d] = [wall[j]!, wall[(j + 1) % wall.length]!];
+        const [wx, wy] = [d[0] - c[0], d[1] - c[1]];
+        const det = dx * wy - dy * wx;
+        if (Math.abs(det) < 1e-10) continue;
+        const [x, y] = [c[0] - a[0], c[1] - a[1]];
+        const along = (x * dy - y * dx) / det;
+        const t = (x * wy - y * wx) / det;
+        if (t > 0 && t < 1 && along >= -1e-9 && along <= 1 + 1e-9) cuts.push(t);
+      }
+    cuts.sort((x, y) => x - y);
+    for (let j = 1; j < cuts.length; j++) {
+      const [from, to] = [cuts[j - 1]!, cuts[j]!];
+      const mid = (from + to) / 2;
+      if ((to - from) * length > EPS && !covered([a[0] + dx * mid, a[1] + dy * mid])) return false;
+    }
+  }
+  return true;
 }
