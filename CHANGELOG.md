@@ -8,6 +8,7 @@ The engine's public API is what `viewer/src/engine.ts` exports (the package's `.
 
 - **An object can bring an underground garage, as numbers.** `object.json` has the new optional field `garage` ([how to write it](docs/make-an-object.md#an-underground-garage)). The check explains each mistake (rule `garage`), a release keeps the field, and `garageKey(object)` gives a key that is the same as long as the garage is the same. New in `./tools/object-check`: `garageKey`, `GARAGE_LIMITS` and the type `ObjectGarage`. The game opens the garage with its object and closes it again, but never around somebody ([viewer/ENGINE.md](viewer/ENGINE.md#garages-of-objects)). `handle.openGarages()` says which garages are open and which may be, and plugins have `objects.heightAt`. `ExtraObject` has the optional `garage` too, and it is checked. An engine from before shows the object without its garage.
 - **A garage can have ramps from floor to floor.** The new optional list `ramps` of the field `garage` ([how to write it](docs/make-an-object.md#an-underground-garage)) puts a straight ramp inside the halls, with its hole and low walls. The key of a garage without it stays the same. An older version of the check refuses a garage with it.
+- **A garage can have a level way in.** The new shape `level` in `ways` is a road at the height of a hall: at the side of a hill, or below a building. Where the ground of the map is lower than the ceiling, the hall has a plain roof and walls. An older version refuses the shape.
 
 ### Better and corrected
 

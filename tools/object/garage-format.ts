@@ -52,6 +52,16 @@ export interface StraightWay {
   floor: number;
 }
 
+/** A road as high as the floor of a hall, from the open ground at the side of a hill (or in front of a building) to the edge of the floor. It is open to the sky. */
+export interface LevelWay {
+  shape: 'level';
+  from: Point;
+  to: Point;
+  width: number;
+  /** Its number in `floors`; the first is 0. */
+  floor: number;
+}
+
 /** Two lanes on one spiral in a disc beside the halls, down against the clock, from the ground to each floor in turn. */
 export interface RoundWay {
   shape: 'round';
@@ -71,8 +81,8 @@ export interface RoundWay {
 }
 
 /** A way in for vehicles. New shapes come here. */
-export type GarageWay = StraightWay | RoundWay;
-export const WAY_SHAPES = ['straight', 'round'] as const satisfies readonly GarageWay['shape'][];
+export type GarageWay = StraightWay | LevelWay | RoundWay;
+export const WAY_SHAPES = ['straight', 'level', 'round'] as const satisfies readonly GarageWay['shape'][];
 
 /** A straight ramp inside the halls, from the floor above `floor` down to it: it lies in both halls, and the game makes the hole and the low walls around it. */
 export interface FloorRamp {
@@ -122,6 +132,8 @@ export const GARAGE_LIMITS = {
   roundLane: 3,
   /** The middle of the inner lane of a round ramp from the middle of the ramp, m: a car of the game turns on 4 m with its wheels at the end. */
   innerRadius: 5,
+  /** The shortest level way in, m: it goes from the height of the real ground to that of the hall. */
+  level: 3,
   /** The free height, m: the body of a car reaches up to 2.1 m in the game, and stops under a lower door. Above 6 m it is a mistake. */
   clear: [2.1, 6],
   /** The free height at the foot of a straight ramp, m, and how much more for its slope: the car still points down there, and hits the edge of the street in front of it (measured with a car in the game). */

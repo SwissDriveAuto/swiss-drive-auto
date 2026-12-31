@@ -43,6 +43,18 @@ export interface StraightRamp {
   floor: number;
 }
 
+/**
+ * A level way in, as wide as a road: from the open ground beside a hill to the edge of a hall that lies behind it. Its floor is as high as
+ * that of the hall, and it is open to the sky: the ground of the map goes away over it, up to the wall over the door.
+ */
+export interface LevelWay {
+  kind: 'level';
+  from: Vec2;
+  to: Vec2;
+  width: number;
+  floor: number;
+}
+
 /** A straight ramp inside the halls, from the floor above down to `floor`: it lies in both, with a hole between them and low walls (`RAIL`) around it. */
 export interface InnerRamp {
   /** On the floor above, and on `floor`. */
@@ -98,7 +110,7 @@ export interface Garage {
   /** The ground there, m above sea level. */
   height: number;
   floors: readonly GarageFloor[];
-  ramps: readonly (StraightRamp | RoundRamp)[];
+  ramps: readonly (StraightRamp | LevelWay | RoundRamp)[];
   inner?: readonly InnerRamp[];
   stairs?: readonly Stair[];
   /**
@@ -114,6 +126,8 @@ export interface Garage {
 export const ARC_STEP = 5;
 /** The ceiling over a ramp and the floor of the turn above it are this thick, m. */
 export const SLAB = 0.3;
+/** Where the ground of the map is lower than the ceiling of a hall with a level way in, the hall has a roof, so thick: a little less than `SLAB`, never in the floor above. */
+export const ROOF = 0.28;
 /** The street over a garage is this thick, m. */
 export const STREET = 0.5;
 /** The low walls around a ramp inside the halls, m: they stand beside its width. */
@@ -250,6 +264,9 @@ export function flightsOf(s: Stair, floors: readonly GarageFloor[]): Flight[] {
   });
 }
 
+/** Whether the ground of the map can be lower than the ceilings: it comes down to a hall, at least to one. */
+export const hasLevelWay = (g: Garage): boolean => g.ramps.some((r) => r.kind === 'level');
+
 /** What is open to the sky, in the garage's frame: rings that do not overlap. */
 export function openingsOf(g: Garage): Vec2[][] {
   const rings: Vec2[][] = [];
@@ -257,7 +274,8 @@ export function openingsOf(g: Garage): Vec2[][] {
     if (r.kind === 'round') {
       rings.push(roundOpening(r).hole);
     } else {
-      const { open, length } = openLength(r, g.floors[r.floor]!);
+      const { open: end, length } = openLength(r, g.floors[r.floor]!);
+      const open = r.kind === 'level' ? length : end;
       const [ux, uy] = [(r.to[0] - r.from[0]) / length, (r.to[1] - r.from[1]) / length];
       const [nx, ny] = [(-uy * r.width) / 2, (ux * r.width) / 2];
       const [ex, ey] = [r.from[0] + ux * open, r.from[1] + uy * open];

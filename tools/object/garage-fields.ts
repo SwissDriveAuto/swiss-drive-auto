@@ -76,10 +76,10 @@ export function checkFields(garage: unknown, bad: Bad): boolean {
 
   const floors = Array.isArray(g.floors) ? g.floors.length : 0;
   list(g.ways, 'ways', 1, MAX.ways, (w, where) => {
-    if (w.shape === 'straight') {
+    if (w.shape === 'straight' || w.shape === 'level') {
       known(w, `${where}.`, ['shape', 'from', 'to', 'width', 'floor']);
       line(w, where);
-      num(w.width, `${where}.width`, [MAX.lane, 30], 'the width of the ramp in metres');
+      num(w.width, `${where}.width`, [MAX.lane, 30], `the width of the ${w.shape === 'level' ? 'way in' : 'ramp'} in metres`);
       if (!isWhole(w.floor, 0, floors - 1)) no(`${where}.floor`, 'there is no such floor', `Write the number of its floor in "floors": 0 for the first${floors > 1 ? `, up to ${floors - 1}` : ''}.`);
     } else if (w.shape === 'round') {
       known(w, `${where}.`, ['shape', 'around', 'core', 'divider', 'outside', 'top', 'landing', 'street', 'rim']);

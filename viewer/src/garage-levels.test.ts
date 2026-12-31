@@ -3,8 +3,9 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Vector3 } from 'three';
 import type { ObjectGarage } from '../../tools/object/garage-format.ts';
+import { checkGarage } from '../../tools/object/garage.ts';
 import type { ObjectPlace } from '../../tools/object/standard.ts';
-import { TWO_HALLS } from '../../tools/object/test-garages.ts';
+import { LEVELS, MARKET, TWO_HALLS } from '../../tools/object/test-garages.ts';
 import type { Vec2 } from '../../tools/house/types.ts';
 import { Driving } from './drive.ts';
 import { frameOf, insideRings, openingsOf, ringOf, type Garage } from './garage.ts';
@@ -108,7 +109,7 @@ function onRamp({ from, to, width }: { from: Vec2; to: Vec2; width: number }, x:
 }
 
 /** From each of these places one sees out only through an opening. `leaves`: where a line of sight that meets nothing may go. */
-function closed(s: Scene, from: readonly Spot[], leaves: (x: number, y: number) => boolean = () => false): void {
+function closed(s: Scene, from: readonly Spot[], leaves: (x: number, y: number, dx: number, dy: number) => boolean = () => false): void {
   const openings = openingsOf(s.g);
   s.garages.hidesTerrain(...s.toWorld(...openings[0]![0]!));
   const out: string[] = [];
@@ -121,7 +122,7 @@ function closed(s: Scene, from: readonly Spot[], leaves: (x: number, y: number) 
       if (s.garages.sight(new Vector3(wx, h, wz), new Vector3(tx, h + tilt * 300, tz)) < 1) continue;
       const far = tilt > 0 ? (s.g.height - h) / tilt : 0;
       if (tilt > 0 && insideRings(openings, x + dx * far, y + dy * far)) continue;
-      if (leaves(dx, dy)) continue;
+      if (leaves(x, y, dx, dy)) continue;
       out.push(`${[x, y, depth].map((v) => v.toFixed(1))} +${eye}, ${turn}° ${tilt}`);
     }
   }
@@ -185,4 +186,106 @@ test('from two halls with a ramp between them one sees out only through an openi
   const all = [...spots(s.g), ...onIt];
   assert.ok(all.length > 100);
   closed(s, all);
+});
+
+// ---------------------------------------------------------------- a level way in
+
+test('the garages of these tests pass the check', () => {
+  for (const { garage, place } of [TWO_HALLS, HILL_HALLS]) {
+    const found: string[] = [];
+    checkGarage({ kind: 'landmark', real: true, collision: 'none', place, garage }, (_rule, field, problem) => found.push(`${field}: ${problem}`));
+    assert.deepEqual(found, []);
+  }
+});
+
+/** The car park of the market behind the wall of a hill, with a second hall below it: x goes out to the open ground at 30, and the floor of the first hall is 10 m deep. */
+const HILL_HALLS = {
+  ...MARKET,
+  garage: {
+    ...MARKET.garage,
+    floors: [MARKET.garage.floors[0]!, { ...MARKET.garage.floors[0]!, depth: 3, clear: 2.4, rows: [] }],
+    ramps: [{ from: [16, -8], to: [-8, -8], width: 4, floor: 1 }],
+  },
+} as const;
+/** The open ground is a little lower than the hall. Behind the edge of the hall the hill goes up, all at once or slowly: then the first metres of the hall lie higher than the ground. */
+const hill = (slope: number): Ground => (x) => Math.min(0, -10.15 + Math.max(0, 30.5 - x) * slope);
+/** A building on flat ground, with its cars below it. */
+const flat: Ground = () => -10.05;
+const GROUNDS: readonly (readonly [string, Ground])[] = [['a steep hill', hill(20)], ['a slope', hill(0.35)], ['flat ground under a building', flat]];
+/** Whether one looks out through the door. */
+const throughDoor = (s: Scene) => (x: number, y: number, dx: number, dy: number): boolean => s.g.ramps.some((r) => {
+  if (r.kind !== 'level' || dx <= 0) return false;
+  const at = y + ((r.to[0] - x) / dx) * dy;
+  return Math.abs(at - r.to[1]) < r.width / 2 + 0.05;
+});
+
+for (const [name, ground] of GROUNDS) test(`a level way in at ${name}: a car drives in, down to the second hall, and out`, () => {
+  const s = scene(HILL_HALLS, ground);
+  const into: Vec2[] = [[44, 12], [38, 12], [30, 12], [24, 11], [21, 8], [16, 8]];
+  const deepest = drive(s, [...into, [-8, 8], [-16, 8]]);
+  assert.ok(Math.abs(deepest - 13) < 0.03, `${deepest}`);
+  drive(s, [[-16, 8], [-8, 8], [16, 8], [21, 8.5], [30, 12], [38, 12], [46, 12]], 13);
+  const { x, z } = s.d.car.position;
+  assert.ok(Math.abs(s.d.car.position.y - s.terrain(x, z)) < 0.05);
+});
+
+for (const [name, ground] of GROUNDS) test(`a level way in at ${name}: one sees out only through the door`, () => {
+  const s = scene(HILL_HALLS, ground);
+  const all = spots(s.g);
+  assert.ok(all.length > 150);
+  closed(s, all, throughDoor(s));
+});
+
+for (const [name, ground] of GROUNDS) test(`a level way in at ${name}: a person walks in, and on the roof of what stands out of the ground`, () => {
+  const s = scene(HILL_HALLS, ground);
+  const walker = new Walker(s.world);
+  const [x, z] = s.toWorld(44, 12);
+  s.garages.hidesTerrain(...s.toWorld(34, 12));
+  walker.teleport(x, s.terrain(x, z) + 0.05, z);
+  assert.ok(Math.abs(walk(s, walker, [[38, 12], [30, 12], [27, 12], [27, -2], [20, -2]]) - 10) < 0.02);
+  // everywhere in the hall its floor carries, and over it the hill or the roof
+  for (let hx = 28.8; hx > -29; hx -= 2.3) for (const hy of [-2, 2]) {
+    const [wx, wz] = s.toWorld(hx, hy);
+    const [floor, terrain] = [s.g.height - 10, s.terrain(wx, wz)];
+    const roof = Math.max(terrain, floor + 2.15 + 0.28);
+    assert.ok(Math.abs(s.garages.groundAt(wx, wz, floor, terrain)! - floor) < 0.01, `in the hall at ${hx}`);
+    assert.ok(Math.abs(s.garages.groundAt(wx, wz, roof + 0.1, terrain)! - roof) < 0.01, `over the hall at ${hx}: ${s.garages.groundAt(wx, wz, roof + 0.1, terrain)! - floor}`);
+    assert.ok(s.garages.holds(wx, floor, wz) && !s.garages.holds(wx, roof, wz), `${hx}`);
+    assert.equal(s.garages.hidesTerrain(wx, wz), terrain < floor + 2.43, `${hx}`);
+  }
+  // beside the door a wall stops from both sides
+  for (const wy of [5, 17]) for (const wx of [29.7, 30.3]) if (wx < 30 || ground(wx, wy) < -9) {
+    const [px, pz] = s.toWorld(wx, wy);
+    assert.ok(s.garages.push(px, s.g.height - 10, pz, 0.95), `${wx} ${wy}`);
+  }
+});
+
+test('the example of the guide with a level way in can be driven', () => {
+  const s = scene(LEVELS, (x) => Math.min(0.2, -6 + Math.max(0, 31 - x) * 2));
+  assert.ok(Math.abs(drive(s, [[46, 0], [38, 0], [30, 0], [25, -1.5], [19, -5.5], [13, -6], [-9, -6], [-17, -6]]) - 9) < 0.03);
+  drive(s, [[-17, -6], [-9, -6], [13, -6], [18, -5.5], [30, 0], [38, 0], [46, 0]], 9);
+  closed(s, spots(s.g), throughDoor(s));
+});
+
+test('the ground beside a hall with a corner cut out stays there, also when it is as low as its floor', () => {
+  const s = scene({ ...MARKET, garage: { ...MARKET.garage, floors: [{ ...MARKET.garage.floors[0]!, rows: [], outline: [[-30, -20], [30, -20], [30, 0], [10, 0], [10, 20], [-30, 20]] }] } }, hill(0.35));
+  const [x, z] = s.toWorld(20, -10);
+  assert.equal(s.garages.hidesTerrain(x, z), false);
+  s.garages.update([{ x, z }]);
+  s.garages.aim(0);
+  // what the shader does with a point
+  const { vtHall, vtHallN, vtHallWall } = s.garages.rooms;
+  const discards = (px: number, py: number, height: number): boolean => {
+    const [wx, wz] = s.toWorld(px, py);
+    return vtHall.value.slice(0, vtHallN.value).some((h) => height > h.x && height < h.y && insideRings([vtHallWall.value.slice(h.z, h.w).map((e): Vec2 => [e.x, e.y])], wx, wz));
+  };
+  const low = s.g.height - 9;
+  assert.equal(vtHallN.value, 1);
+  assert.ok(discards(20, 10, low) && discards(0, -10, low));
+  assert.ok(!discards(20, -10, low) && !discards(0, -10, low + 3));
+  // a garage without a level way in keeps its box
+  const other = scene(TWO_HALLS);
+  other.garages.update([{ x: 0, z: 0 }]);
+  other.garages.aim(0);
+  assert.equal(other.garages.rooms.vtHallN.value, 0);
 });

@@ -6,7 +6,7 @@ import type { ObjectPlace } from './standard.ts';
 
 /** The first JSON block after this heading of the guide. */
 const guide = readFileSync(path.resolve(import.meta.dirname, '../../docs/make-an-object.md'), 'utf8');
-const example = guide.slice(guide.indexOf('\n## An underground garage\n')).match(/```json\n([\s\S]*?)```/)![1]!;
+const [example, levels] = [...guide.slice(guide.indexOf('\n## An underground garage\n')).matchAll(/```json\n([\s\S]*?)```/g)].map((m) => m[1]!);
 export const EXAMPLE = JSON.parse(`{${example}}`) as { kind: 'landmark'; real: true; place: ObjectPlace; collision: 'none'; garage: ObjectGarage };
 
 const CASTELLO_HALL: Omit<ObjectGarageFloor, 'depth'> = {
@@ -40,6 +40,9 @@ export const CASTELLO: { place: ObjectPlace & { height: number }; garage: Object
   },
 };
 
+/** The second one: a level way in, and a ramp between two halls. */
+export const LEVELS = { ...EXAMPLE, ...(JSON.parse(`{${levels}}`) as { garage: ObjectGarage }) };
+
 /** A made-up garage with two halls, a ramp from the ground to the first one, and a ramp from there to the second one. */
 export const TWO_HALLS: { place: ObjectPlace & { height: number }; garage: ObjectGarage } = {
   place: { map: 'lv95', at: [2600000, 1200000], heading: 180, height: 500 },
@@ -64,8 +67,7 @@ export const TWO_HALLS: { place: ObjectPlace & { height: number }; garage: Objec
 /**
  * A supermarket with its car park below it, after a real one, at an invented place: one drives in level from the open car
  * park at its side, at 290.5 m, and nothing goes down. The way in, this height and the free height are real, the outline and
- * the rows are invented. The ground of the map over it is 10 m higher. No version knows a level way in yet, and its fields
- * are only a guess: this shows that the other fields have room for it, and what happens until then.
+ * the rows are invented. The ground of the map over it is 10 m higher.
  */
 export const LEVEL_WAY = { shape: 'level', from: [38, -12], to: [30, -12], width: 6, floor: 0 } as const;
 export const MARKET: { place: ObjectPlace & { height: number }; garage: ObjectGarage } = {
@@ -85,6 +87,6 @@ export const MARKET: { place: ObjectPlace & { height: number }; garage: ObjectGa
         ],
       },
     ],
-    ways: [],
+    ways: [LEVEL_WAY],
   },
 };

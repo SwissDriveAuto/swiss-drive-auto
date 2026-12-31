@@ -6,8 +6,8 @@
 import { BufferAttribute, BufferGeometry, DoubleSide, Mesh, MeshBasicMaterial, ShapeUtils, Vector2, Vector4 } from 'three';
 import type { Vec2 } from '../../tools/house/types.ts';
 import {
-  ARC_STEP, arc, areaOf, clip, dropOf, flightsOf, frameOf, LANDING, MAX_LAMPS, onCircle, openLength, RAIL, ringOf, roundOpening, SLAB, spiralOf, stairFrame, STREET,
-  type Garage, type GarageFloor, type InnerRamp, type PlaceRow, type RoundRamp, type Stair, type StraightRamp,
+  ARC_STEP, arc, areaOf, clip, dropOf, flightsOf, frameOf, hasLevelWay, LANDING, MAX_LAMPS, onCircle, openLength, RAIL, ringOf, ROOF, roundOpening, SLAB, spiralOf, stairFrame, STREET,
+  type Garage, type GarageFloor, type InnerRamp, type LevelWay, type PlaceRow, type RoundRamp, type Stair, type StraightRamp,
 } from './garage.ts';
 import { HEADLIGHTS_GLSL, nightUniforms, type NightUniforms } from './headlights.ts';
 
@@ -23,6 +23,8 @@ const RISER = 0.17;
 /** The ramp follows the real ground on this many degrees of the spiral, or metres of a straight ramp, and leaves it slowly. */
 const JOIN = 20;
 const JOIN_STRAIGHT = 4;
+/** Beside a level way in there is a low wall from this height of the ground on, m. */
+const LOW_EDGE = 0.5;
 
 type Colour = readonly [number, number, number];
 const COLOURS = {
@@ -126,6 +128,7 @@ export function garageGeometry(g: Garage, origin: { e0: number; n0: number }, gr
   g.floors.forEach((f, i) => hall(b, g, f, i, at));
   for (const r of g.ramps) {
     if (r.kind === 'round') roundRamp(b, g, r, at, ground);
+    else if (r.kind === 'level') levelWay(b, g, r, at, ground);
     else straightRamp(b, g, r, at, ground);
   }
   for (const r of g.inner ?? []) innerRamp(b, g, r, at);
@@ -156,6 +159,7 @@ function hall(b: Builder, g: Garage, f: GarageFloor, index: number, at: (depth: 
     const q = ring[(i + 1) % ring.length]!;
     for (const [s, t] of closedParts(g, index, p, q)) b.wall(mix(p, q, s), mix(p, q, t), low, high, COLOURS.concrete, HALL);
   });
+  if (hasLevelWay(g)) shell(b, g, ring, [...cores, ...above], index, low, high + ROOF);
   for (const row of f.rows ?? []) places(b, row, low, high);
   for (const y of f.lamps ?? []) {
     const xs = ring.map((p) => p[0]);
@@ -169,6 +173,24 @@ function hall(b: Builder, g: Garage, f: GarageFloor, index: number, at: (depth: 
       b.face('paint', [[x1, y1, h], [x0, y1, h], [x0, y1, high], [x1, y1, high]], COLOURS.lamp, KIND.lamp, HALL);
     }
   }
+}
+
+/** The outside of a hall, for where the ground of the map is lower than its ceiling: a roof and walls. */
+function shell(b: Builder, g: Garage, ring: readonly Vec2[], holes: readonly (readonly Vec2[])[], index: number, low: number, roof: number): void {
+  const day: Light = { sky: 0.9, lamp: 0 };
+  const skin = 0.03;
+  b.sheet(ring, holes, () => roof, true, COLOURS.concrete, KIND.plain, day);
+  ring.forEach((p, i) => {
+    const q = ring[(i + 1) % ring.length]!;
+    const length = Math.hypot(q[0] - p[0], q[1] - p[1]);
+    // (against the clock: the hall is on the left)
+    const out = ([x, y]: Vec2): Vec2 => [x + ((q[1] - p[1]) / length) * skin, y - ((q[0] - p[0]) / length) * skin];
+    for (const [s, t] of closedParts(g, index, p, q)) {
+      const [a, c] = [mix(p, q, s), mix(p, q, t)];
+      b.wall(out(c), out(a), low - 0.5, roof, COLOURS.concrete, day);
+      b.face('walls', [[...a, roof], [...out(a), roof], [...out(c), roof], [...c, roof]], COLOURS.concrete, KIND.plain, day);
+    }
+  });
 }
 
 const mix = (p: Vec2, q: Vec2, t: number): Vec2 => [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t];
@@ -280,6 +302,41 @@ function straightRamp(b: Builder, g: Garage, r: StraightRamp, at: (depth: number
     b.wall(p, q, ceiling, [ground(...p), ground(...q)], COLOURS.concrete, { sky: 0.6, lamp: 0 });
     parapet(b, p, q, g.parapet, ground, undefined, 0.05);
   }
+}
+
+/** The floor from the open ground to a hall, the walls beside it where the ground is higher, and the wall over the door. */
+function levelWay(b: Builder, g: Garage, r: LevelWay, at: (depth: number) => number, ground: (x: number, y: number) => number): void {
+  const f = g.floors[r.floor]!;
+  const length = Math.hypot(r.to[0] - r.from[0], r.to[1] - r.from[1]);
+  const point = along(r, length);
+  const [low, ceiling] = [at(f.depth), at(f.depth - f.clear)];
+  const half = r.width / 2;
+  // from the real ground to the height of the hall, level again before the door
+  const h = (s: number, left: number): number => {
+    const w = Math.min(1, s / (length - 1));
+    return (1 - w) * ground(...point(0, left)) + w * low;
+  };
+  const day: Light = { sky: 0.9, lamp: 0 };
+  const cuts = [...new Set([...Array.from({ length: Math.ceil(length) }, (_, i) => i), length - 1, length])].sort((x, y) => x - y);
+  for (let i = 0; i + 1 < cuts.length; i++) {
+    const [s, t] = [cuts[i]!, cuts[i + 1]!];
+    // (in two halves: the ground is not level from one side to the other)
+    for (const [l0, l1] of [[-half, 0], [0, half]] as const)
+      b.face('floors', [[...point(s, l0), h(s, l0)], [...point(t, l0), h(t, l0)], [...point(t, l1), h(t, l1)], [...point(s, l1), h(s, l1)]], COLOURS.ramp, KIND.plain, day);
+    for (const [left, p, q] of [[-half, s, t], [half, t, s]] as const) {
+      const [a, c] = [point(p, left), point(q, left)];
+      const [ga, gc, ha, hc] = [ground(...a), ground(...c), h(p, left), h(q, left)];
+      b.wall(a, c, [Math.min(ga, ha), Math.min(gc, hc)], [Math.max(ga, ha), Math.max(gc, hc)], COLOURS.concrete, day);
+      // (nobody falls from less, and one gets in and out beside the road)
+      if (Math.max(ga - ha, gc - hc) > LOW_EDGE) parapet(b, a, c, g.parapet, ground);
+    }
+  }
+  const sill = low - SILL.below;
+  b.sheet([point(length - SILL.half, -half), point(length + SILL.half, -half), point(length + SILL.half, half), point(length - SILL.half, half)], [], () => sill, true, COLOURS.ramp, KIND.plain, HALL);
+  const [p, q] = [point(length, -half), point(length, half)];
+  const over = [p, q].map((c) => Math.max(ceiling + ROOF, ground(...c))) as [number, number];
+  b.wall(p, q, ceiling, over, COLOURS.concrete, day);
+  if (Math.max(ground(...p), ground(...q)) > ceiling + ROOF) parapet(b, p, q, g.parapet, (x, y) => Math.max(ceiling + ROOF, ground(x, y)), undefined, 0.05);
 }
 
 /** The hole over a ramp inside the halls. */

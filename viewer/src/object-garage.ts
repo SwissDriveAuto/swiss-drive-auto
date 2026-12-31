@@ -35,8 +35,8 @@ export function garageOf(id: string, g: ObjectGarage, place: Pick<ObjectPlace, '
       ...(f.rows ? { rows: f.rows.map((r) => ({ from: flip(r.from), to: flip(r.to), count: r.count, depth: r.length, ...(r.pillarEvery ? { pillarEvery: r.pillarEvery } : {}) })) } : {}),
     })),
     ramps: g.ways.map((w) =>
-      w.shape === 'straight'
-        ? { kind: 'straight', from: flip(w.from), to: flip(w.to), width: w.width, floor: w.floor }
+      w.shape !== 'round'
+        ? { kind: w.shape, from: flip(w.from), to: flip(w.to), width: w.width, floor: w.floor }
         : {
             kind: 'round', around: flip(w.around), core: w.core, divider: w.divider, outside: w.outside, top: [...w.top], landing: [...w.landing],
             ...(w.street ? { street: { from: flip(w.street.from), to: flip(w.street.to) } } : {}),
