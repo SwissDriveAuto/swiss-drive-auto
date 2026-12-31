@@ -436,6 +436,7 @@ You need a map with a railway station and the layer `rails`. A map block that yo
 | T14 | Look at a train through a house, and at one far away. | There is no label. |
 | T15 | Open the settings (hold Menu on a gamepad), page "World", and switch off "Speed while you ride a train". Ride a train, then drive a car. Reload the page. | There is no speed on the train, also on the split screen. The car still shows it. The game remembers it. |
 | T16 | Walk and drive along a street with a tram, in a map from OpenStreetMap (import and build an older one again). Go across the tracks. | The rails lie in the paving, in two narrow strips of concrete, with a bright top. There is no bank of stones. You feel no step. |
+| T17 | Quality "High", in the same street: look up at the wires over the tracks, by day and at night, and drive along under them. Then switch "Street details" off and on. | There is a wire over each track, and poles beside the road hold it. No pole stands on a road, on a track or in a house. The wires do not flicker while you drive. The switch takes them away and brings them back. |
 
 ## X: Across the Swiss border
 

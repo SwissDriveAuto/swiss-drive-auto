@@ -280,7 +280,7 @@ export const settings: Messages<typeof en> = {
   'settings.option.pavements.label': 'Trotuare înălțate',
   'settings.option.pavements.note': 'borduri și trotuare cu o treaptă deasupra străzii, în apropierea ta; doar la medie și ridicată',
   'settings.option.streetDetails.label': 'Detalii pe străzi',
-  'settings.option.streetDetails.note': 'indicatoare rutiere, capace de canal și coșuri de gunoi în localități (la medie și ridicată) și mașini parcate cu toate detaliile în apropierea ta',
+  'settings.option.streetDetails.note': 'indicatoare rutiere, capace de canal, coșuri de gunoi și firele de contact ale tramvaielor în localități (la medie și ridicată) și mașini parcate cu toate detaliile în apropierea ta',
   'settings.option.softShade.label': 'Umbră moale la ziduri',
   'settings.option.softShade.note': 'pământul este mai întunecat la baza clădirilor, ca ele să stea pe el; doar la medie și ridicată',
   'settings.option.sky.label': 'Nori și ceață',

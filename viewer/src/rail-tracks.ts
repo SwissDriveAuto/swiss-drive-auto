@@ -18,7 +18,8 @@ import { still } from './still.ts';
 /** The top of the ballast over the path (the ground at the track), m; the rails' is `RAIL_TOP`. Before a street both come down. */
 export const BALLAST_TOP = 0.2;
 
-const TILE = 256;
+/** The side of a tile, m. */
+export const TILE = 256;
 const REFRESH = 16;
 /** The side of the texture of the beds, and the time in one frame for drawing it, ms. */
 const BED_TEXELS = 512;
@@ -56,7 +57,7 @@ interface Part {
   on: 'bridge' | 'street' | undefined;
 }
 
-interface TrackTile {
+export interface TrackTile {
   x: number;
   z: number;
   parts: Part[];
@@ -67,7 +68,7 @@ interface TrackTile {
 }
 
 /** The parts of the tracks outside the tunnels, by tile; `first`: only of the tracks from this one on, added to `tiles`. */
-export function trackTiles(net: RailNet, tiles = new Map<string, TrackTile>(), first = 0): Map<string, TrackTile> {
+export function trackTiles(net: Pick<RailNet, 'tracks'>, tiles = new Map<string, TrackTile>(), first = 0): Map<string, TrackTile> {
   const p: Place = { x: 0, y: 0, z: 0, dx: 0, dz: 0, slope: 0 };
   for (const track of net.tracks.slice(first)) {
     for (const [a, b] of partsOf(track)) {
@@ -224,7 +225,7 @@ function bedTexture(anisotropy: number): DataTexture {
 /** Distance in plan from a point to a tile. */
 const distanceTo = (t: TrackTile, x: number, z: number): number => Math.hypot(Math.max(t.x * TILE - x, 0, x - (t.x + 1) * TILE), Math.max(t.z * TILE - z, 0, z - (t.z + 1) * TILE));
 /** The same from the nearest eye. */
-const nearestTo = (t: TrackTile, eyes: readonly Eye[]): number => {
+export const nearestTo = (t: TrackTile, eyes: readonly Eye[]): number => {
   let d = Infinity;
   for (let i = 0; i < eyes.length; i++) d = Math.min(d, distanceTo(t, eyes[i]!.x, eyes[i]!.z));
   return d;

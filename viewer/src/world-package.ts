@@ -128,6 +128,7 @@ import { createRoadMaterials, prepareRoadMesh } from './road-material.ts';
 import { checkRoadLines, RoadNetwork, type Extent } from './roadnet.ts';
 import { insideRing, islandPosts, Islands, type IslandPosts, type Ring } from './roundabouts.ts';
 import { checkRails, RailNet } from './rail-paths.ts';
+import { OverheadLines } from './overhead-lines.ts';
 import { BALLAST_HALF, RailTracks } from './rail-tracks.ts';
 import { Trains } from './trains.ts';
 import type { TerrainCut } from './terrain-cut.ts';
@@ -756,6 +757,8 @@ export class WorldStreamer implements Scenery {
   /** The railway tracks, in packages that have them, once their files are read. */
   rails: RailNet | undefined;
   private tracks: RailTracks | undefined;
+  /** The wires over the tracks of trams, and their poles. */
+  private overhead: OverheadLines | undefined;
   /** The trains on them (`Trains.enabled` switches them off). */
   readonly trains: Trains;
   private readonly railFiles = new Map<string, RailsFile | undefined>();
@@ -1174,11 +1177,13 @@ export class WorldStreamer implements Scenery {
     ).then(() => {
       if (this.closed) return;
       if (!this.tracks) {
-        this.tracks = new RailTracks((m) => {
+        const adopt = (m: Material): void => {
           this.opts.graphics.snowOn(m);
           this.opts.graphics.fadeAtEdge(m);
-        }, this.opts.renderer.capabilities.getMaxAnisotropy());
-        this.root.add(this.tracks.root, this.trains.root);
+        };
+        this.tracks = new RailTracks(adopt, this.opts.renderer.capabilities.getMaxAnisotropy());
+        this.overhead = new OverheadLines(adopt);
+        this.root.add(this.tracks.root, this.overhead.root, this.trains.root);
       }
       this.rails ??= new RailNet([]);
       for (const f of fresh) {
@@ -1191,6 +1196,7 @@ export class WorldStreamer implements Scenery {
         }
       }
       this.tracks.grow(this.rails);
+      this.overhead?.grow(this.rails);
       this.trains.setNet(this.rails);
       // the grass and the vines keep off the ballast
       this.groundChanged();
@@ -2570,6 +2576,7 @@ export class WorldStreamer implements Scenery {
     this.tunnels?.update(this.views, needed ? COVERED_BUDGET_MS : TUNNEL_BUILD_MS);
     this.garages?.update(this.views);
     this.tracks?.update(this.views, this.opts.quality());
+    this.overhead?.update(this.views, this.opts.quality(), this.streetSource, this.obstaclesStand && this.streetDetails);
     this.takePlacedTrees();
     if (this.plantsTrees) {
       const tb = this.treeBudget();
@@ -3420,6 +3427,7 @@ export class WorldStreamer implements Scenery {
     this.tunnels?.dispose();
     this.garages?.dispose();
     this.tracks?.dispose();
+    this.overhead?.dispose();
     this.trains.dispose();
     this.groundLook?.detailA.dispose();
     this.groundLook?.detailB.dispose();

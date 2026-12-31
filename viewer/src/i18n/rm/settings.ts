@@ -276,7 +276,7 @@ export const settings: Messages<typeof en> = {
   'settings.option.pavements.label': 'Trottuars auzads',
   'settings.option.pavements.note': 'cordons e trottuars in stgalim sur la via, en tia vischinanza; mo mesauna ed auta',
   'settings.option.streetDetails.label': 'Detagls en las vias',
-  'settings.option.streetDetails.note': 'signals da traffic, cuvertgels da chanalisaziun e sadellas da rument en ils lieus (mesauna ed auta), ed autos parcads cun tut ils detagls en tia vischinanza',
+  'settings.option.streetDetails.note': 'signals da traffic, cuvertgels da chanalisaziun, sadellas da rument e lingias da contact dals trams en ils lieus (mesauna ed auta), ed autos parcads cun tut ils detagls en tia vischinanza',
   'settings.option.softShade.label': 'Sumbriva loma sper ils mirs',
   'settings.option.softShade.note': 'il terren è pli stgir al pe dals edifizis, uschia ch’els stattan sin el; mo mesauna ed auta',
   'settings.option.sky.label': 'Nivels e brentina',

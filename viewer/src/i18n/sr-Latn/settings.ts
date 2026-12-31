@@ -280,7 +280,7 @@ export const settings: Messages<typeof en> = {
   'settings.option.pavements.label': 'Izdignuti trotoari',
   'settings.option.pavements.note': 'ivičnjaci i trotoari za stepenik iznad ulice, blizu tebe; samo srednji i visok',
   'settings.option.streetDetails.label': 'Detalji na ulicama',
-  'settings.option.streetDetails.note': 'saobraćajni znakovi, poklopci šahtova i kante za otpatke u naseljima (srednji i visok), i parkirani automobili sa svim detaljima blizu tebe',
+  'settings.option.streetDetails.note': 'saobraćajni znakovi, poklopci šahtova, kante za otpatke i kontaktna mreža tramvaja u naseljima (srednji i visok), i parkirani automobili sa svim detaljima blizu tebe',
   'settings.option.softShade.label': 'Meka senka uz zidove',
   'settings.option.softShade.note': 'tlo je tamnije u podnožju zgrada, tako da one stoje na njemu; samo srednji i visok',
   'settings.option.sky.label': 'Oblaci i izmaglica',

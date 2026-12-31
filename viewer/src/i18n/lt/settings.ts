@@ -281,7 +281,7 @@ export const settings: Messages<typeof en> = {
   'settings.option.pavements.label': 'Pakelti šaligatviai',
   'settings.option.pavements.note': 'bordiūrai ir šaligatviai laipteliu aukščiau gatvės, netoli tavęs; tik vidutinė ir aukšta',
   'settings.option.streetDetails.label': 'Gatvių detalės',
-  'settings.option.streetDetails.note': 'kelio ženklai, šulinių dangčiai ir šiukšliadėžės gyvenvietėse (vidutinė ir aukšta), o netoli tavęs stovintys automobiliai su visomis detalėmis',
+  'settings.option.streetDetails.note': 'kelio ženklai, šulinių dangčiai, šiukšliadėžės ir tramvajų kontaktinis tinklas gyvenvietėse (vidutinė ir aukšta), o netoli tavęs stovintys automobiliai su visomis detalėmis',
   'settings.option.softShade.label': 'Švelnus šešėlis prie sienų',
   'settings.option.softShade.note': 'žemė prie pastatų apačios tamsesnė, kad jie ant jos stovėtų; tik vidutinė ir aukšta',
   'settings.option.sky.label': 'Debesys ir migla',

@@ -276,7 +276,7 @@ export const settings: Messages<typeof en> = {
   'settings.option.pavements.label': 'Aceras elevadas',
   'settings.option.pavements.note': 'bordillos y aceras un escalón por encima de la calle, cerca de ti; solo media y alta',
   'settings.option.streetDetails.label': 'Detalles en las calles',
-  'settings.option.streetDetails.note': 'señales de tráfico, tapas de alcantarilla y papeleras en las localidades (media y alta), y coches aparcados con todo detalle cerca de ti',
+  'settings.option.streetDetails.note': 'señales de tráfico, tapas de alcantarilla, papeleras y catenarias de los tranvías en las localidades (media y alta), y coches aparcados con todo detalle cerca de ti',
   'settings.option.softShade.label': 'Sombra suave junto a los muros',
   'settings.option.softShade.note': 'el suelo es más oscuro al pie de los edificios, para que se apoyen en él; solo media y alta',
   'settings.option.sky.label': 'Nubes y neblina',

@@ -276,7 +276,7 @@ export const settings: Messages<typeof en> = {
   'settings.option.pavements.label': 'Passeios elevados',
   'settings.option.pavements.note': 'lancis e passeios um degrau acima da rua, perto de ti; só média e alta',
   'settings.option.streetDetails.label': 'Detalhes nas ruas',
-  'settings.option.streetDetails.note': 'sinais de trânsito, tampas de esgoto e papeleiras nas localidades (média e alta), e carros estacionados com todos os detalhes perto de ti',
+  'settings.option.streetDetails.note': 'sinais de trânsito, tampas de esgoto, papeleiras e catenárias dos elétricos nas localidades (média e alta), e carros estacionados com todos os detalhes perto de ti',
   'settings.option.softShade.label': 'Sombra suave junto às paredes',
   'settings.option.softShade.note': 'o chão é mais escuro na base dos edifícios, para que assentem nele; só média e alta',
   'settings.option.sky.label': 'Nuvens e neblina',
