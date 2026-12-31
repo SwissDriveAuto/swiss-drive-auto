@@ -2,6 +2,22 @@
 
 The engine's public API is what `viewer/src/engine.ts` exports (the package's `./engine` entry) plus the stylesheets exported next to it; see [viewer/ENGINE.md](viewer/ENGINE.md). Versions follow the `version` in `package.json`. While it is 0.x, a minor version (0.1 → 0.2) may break hosts and a patch version (0.1.0 → 0.1.1) does not. Every breaking change is listed here with what a host has to change.
 
+## Unreleased
+
+### What a host must do
+
+Nothing. `RACE_RULES_VERSION` stays 1, and old times and ghosts stay as they are. A race can now have a shorter way over the roofs; all its gates must be passed as before.
+
+### New for players
+
+- **Vehicles land on roofs.** A car, a motorbike or a go-kart that comes from above lands on a roof, drives on it, and falls over the edge, in free driving and in races. A roof grips like a road. It throws a vehicle only as a hill does: after a few metres up on a slope, at the top. From the street, buildings stop vehicles as before.
+- Who gets out on a roof stands on the roof. After a crash on a roof the motorbike stands up there again. The reset key (U) goes to the nearest road, as everywhere.
+- A vehicle between two walls that stand closer together than it is wide is no longer pushed through one of them.
+
+### New for hosts
+
+- A vehicle waits for the buildings within 40 m of it, as it waits for the terrain and the roads: it never stands inside a building that loads a moment later, and nobody falls through a roof that is not there yet. A teleport into a dense town can take a little longer.
+
 ## 0.5.0 — 2026-12-31
 
 A little hill to jump from, trains that one can get on from everywhere, objects from the whole world, and made-up or former buildings. Everything here is compared with 0.4.0.
