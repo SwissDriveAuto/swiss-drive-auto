@@ -5,9 +5,13 @@
  * The middle of the vehicle decides: one look straight down finds the surface under it, and the vehicle stands on the
  * plane of that surface. So a wheel over the edge, over a gap or in a chimney does not lift or drop it, and a step
  * costs one query. On the ground beside the buildings nothing is asked at all.
+ *
+ * A roof throws a vehicle only as a hill does: it drove up on the slope for a few metres (`ROOF.run`) and the roof ends or
+ * turns down at the top. In every other case it stays on the roof as long as that goes on, and falls over the edge.
  */
 import { Vector3 } from 'three';
 import type { CollisionWorld } from './collider.ts';
+import type { TakeOff } from './take-off.ts';
 
 export const ROOF = {
   /** A roof goes on where it rises by at most this much in one step, m (at most 0.3 m of way: a slope of 60 degrees), or by as much as the body passes over. */
@@ -18,6 +22,9 @@ export const ROOF = {
   sight: 3,
   /** A surface this far beside the plane of the last step is a step (a seam between two roofs), m. */
   step: 0.2,
+  /** So far a vehicle must have driven up on a roof before the top of it throws it, m; and how steep that must be, rise over run (5 degrees). */
+  run: 2.5,
+  slope: 0.087,
   /** Speed away from the building that a vehicle has at least when its middle leaves the roof, m/s: its tail must be out before it is below the edge. */
   slide: 3,
   /** How far around the middle the roof is looked for, to know where the building is, m. */
@@ -50,6 +57,7 @@ interface Body {
   vz: number;
   vy: number;
   grounded: boolean;
+  hit: boolean;
 }
 
 const heightOn = (r: RoofPlane, x: number, z: number): number => r.height + r.alongX * (x - r.x) + r.alongZ * (z - r.z);
@@ -58,16 +66,30 @@ const heightOn = (r: RoofPlane, x: number, z: number): number => r.height + r.al
 export class RoofRide {
   /** The vehicle stands on a roof. */
   carried = false;
+  /** How far the vehicle has driven up on the roof, without a step or a flat part in between, m. */
+  private run = 0;
+  /** The roof of the last step ended here, or goes on lower by a step. */
+  private ended = false;
   /** The roof under the middle at the last step: it carries the vehicle, or the vehicle is over it in the air. */
   private under: RoofPlane | undefined;
   private readonly normal = new Vector3();
   private readonly roofs: Pick<CollisionWorld, 'groundAt'> | undefined;
   /** How far above the wheels the body begins, m: a roof edge below it does not stop the body, so the roof takes the vehicle. */
   private readonly bodyLow: number;
+  /** How far the body reaches from its middle, m. */
+  private readonly front: number;
+  private readonly side: number;
 
-  constructor(roofs: Pick<CollisionWorld, 'groundAt'> | undefined, bodyLow: number) {
+  constructor(roofs: Pick<CollisionWorld, 'groundAt'> | undefined, body: { bodyLow: number; bodyRadius: number; bodyCircles: readonly number[] }) {
     this.roofs = roofs;
-    this.bodyLow = bodyLow;
+    this.bodyLow = body.bodyLow;
+    this.front = Math.max(...body.bodyCircles) + body.bodyRadius;
+    this.side = body.bodyRadius;
+  }
+
+  /** The height of the roof under the vehicle, which stands on it or is close over it; undefined: there is none. */
+  get height(): number | undefined {
+    return this.under?.height;
   }
 
   /** The vehicle is put somewhere, at about height `y`: on the roof there, if it is over the `ground`. */
@@ -76,6 +98,7 @@ export class RoofRide {
     // (the floor of a building at the height of the street is none)
     if (this.under && ground !== undefined && this.under.height < ground + 0.5) this.under = undefined;
     this.carried = !!this.under;
+    this.run = 0;
     return this.under && this.groundOn(this.under, v, false);
   }
 
@@ -92,14 +115,44 @@ export class RoofRide {
     const down = v.grounded ? ROOF.down : ROOF.sight + Math.max(0, -v.vy * dt);
     const last = this.under;
     let now = this.planeAt(x, z, y + up, up + down);
+    // (over a gap that is too narrow to fall into, or when it touches the walls in one)
+    if (!now && ((last && y - last.height < this.bodyLow) || (v.hit && !v.grounded))) now = this.across(v, y + up, up + down);
     if (now && now.height < ground) now = undefined;
     this.under = now;
+    this.ended = !now;
     if (!now) {
       if (last && y - last.height < this.bodyLow && last.height - ground > this.bodyLow) this.slideOff(v, last);
       return undefined;
     }
-    const step = !!last && now.height - heightOn(last, x, z) > ROOF.step && heightOn(now, last.x, last.z) - last.height > ROOF.step;
+    // (a ridge or a valley is none: there the two planes meet)
+    const higher = last ? now.height - heightOn(last, x, z) : 0;
+    const later = last ? heightOn(now, last.x, last.z) - last.height : 0;
+    const step = Math.min(higher, later) > ROOF.step;
+    this.ended = Math.max(higher, later) < -ROOF.step;
     return this.groundOn(now, v, step);
+  }
+
+  /** Off the roof in this step? The vertical speed to leave it with, or undefined: the vehicle stays on it. As `TakeOff.leaves`, by the rule above, in races too. */
+  leaves(v: Body, takeOff: TakeOff, ground: number, dt: number, gravity: number, groundIn: (t: number, y: number) => number | undefined): number | undefined {
+    const thrown = this.run >= ROOF.run;
+    if (!this.ended && !thrown) return undefined;
+    // (right after a landing too)
+    takeOff.release();
+    const vy = takeOff.leaves(v.position.y, Math.hypot(v.vx, v.vz), ground, dt, gravity, groundIn);
+    return vy === undefined || thrown ? vy : Math.min(vy, 0);
+  }
+
+  /** The vehicle stays on the roof for this step of `dt` s: the vertical speed that its slope gives. A step in the roof gives none. */
+  follow(v: Body, r: RoofGround, dt: number): number {
+    const vy = this.under ? this.under.alongX * v.vx + this.under.alongZ * v.vz : 0;
+    const speed = Math.hypot(v.vx, v.vz);
+    this.run = !r.step && vy > ROOF.slope * speed ? this.run + speed * dt : 0;
+    return vy;
+  }
+
+  /** The vehicle came down on the roof: what it drove before counts no more. */
+  land(): void {
+    this.run = 0;
   }
 
   /** The height of the roof at (x, z) for something at height `y`: where a vehicle on a roof flies to, its rider falls, or its driver gets out. */
@@ -114,6 +167,22 @@ export class RoofRide {
     const n = this.normal.set(0, 1, 0);
     const height = this.roofs?.groundAt(x, z, fromY, depth, n);
     return height === undefined ? undefined : { x, z, height, alongX: -n.x / n.y, alongZ: -n.z / n.y };
+  }
+
+  /** A gap between two roofs that is narrower than the body where that lies over it: the plane from one edge to the other. */
+  private across(v: Body, fromY: number, depth: number): RoofPlane | undefined {
+    const { x, z } = v.position;
+    const [sin, cos] = [Math.sin(v.yaw), Math.cos(v.yaw)];
+    for (const [f, s] of [[1, 0], [0, 1], [0.7, 0.7], [0.7, -0.7]] as const) {
+      const dx = -sin * f * this.front + cos * s * this.side;
+      const dz = -cos * f * this.front - sin * s * this.side;
+      const a = this.roofs!.groundAt(x + dx, z + dz, fromY, depth);
+      const b = a === undefined ? undefined : this.roofs!.groundAt(x - dx, z - dz, fromY, depth);
+      if (a === undefined || b === undefined) continue;
+      const rise = (a - b) / (2 * (dx * dx + dz * dz));
+      return { x, z, height: (a + b) / 2, alongX: rise * dx, alongZ: rise * dz };
+    }
+    return undefined;
   }
 
   private groundOn(r: RoofPlane, v: Body, step: boolean): RoofGround {

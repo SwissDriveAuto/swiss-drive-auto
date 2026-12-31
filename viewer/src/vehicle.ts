@@ -37,7 +37,7 @@ import { Vector3 } from 'three';
 import type { Level } from './roadnet.ts';
 import { CAR, KART, onSlope, steepness, SURFACES, type Drift, type DriveSpecs, type Surface, type SurfaceGrip, type VehicleKind } from './car-specs.ts';
 import type { CollisionWorld } from './collider.ts';
-import { RoofRide } from './roofs.ts';
+import { RoofRide, type RoofGround } from './roofs.ts';
 import { StepMotion } from './step-motion.ts';
 import { TakeOff } from './take-off.ts';
 
@@ -55,7 +55,7 @@ export interface VehicleEnv {
   /** Soft walls evaluated at wheel height, below the building probes: bridge rails, and a race's ramp sides and backs. */
   railPush?(x: number, y: number, z: number, radius: number, dx: number, dz: number): { x: number; z: number } | undefined;
   /** Buildings and other obstacles, as for the walker. */
-  obstacles?: Pick<CollisionWorld, 'pushOut'>;
+  obstacles?: Pick<CollisionWorld, 'pushOut' | 'blocks'>;
   /** The buildings again, for a vehicle that lands on their roofs (roofs.ts); absent: no roof carries one. */
   roofs?: Pick<CollisionWorld, 'groundAt'>;
 }
@@ -229,7 +229,7 @@ export class Vehicle implements DriveVehicle {
     this.env = env;
     this.kind = kind;
     this.specs = kind === 'kart' ? KART : CAR;
-    this.roof = new RoofRide(env.roofs, this.specs.bodyLow);
+    this.roof = new RoofRide(env.roofs, this.specs);
     this.motion = new StepMotion<Vehicle>(this);
   }
 
@@ -413,8 +413,7 @@ export class Vehicle implements DriveVehicle {
       return;
     }
     const roof = this.roof.step(this, dt, g.height);
-    if (this.roof.carried && !roof) this.takeOff.release();
-    this.vertical(dt, roof ?? g);
+    this.vertical(dt, roof ?? g, roof);
     this.roof.carried = !!roof && this.grounded;
   }
 
@@ -446,15 +445,18 @@ export class Vehicle implements DriveVehicle {
     };
   }
 
-  private vertical(dt: number, g: { height: number; pitch: number; roll: number }): void {
+  private vertical(dt: number, g: { height: number; pitch: number; roll: number }, roof: RoofGround | undefined): void {
     const p = this.position;
+    const groundIn = (t: number, y: number) => this.roof.heightAt(p.x + this.vx * t, y, p.z + this.vz * t) ?? this.wheelGround(y, p.x + this.vx * t, p.z + this.vz * t)?.height;
     if (this.grounded) {
-      const vy = this.raceRules
+      const vy = this.roof.carried
+        ? this.roof.leaves(this, this.takeOff, g.height, dt, CAR.gravity, groundIn)
+        : this.raceRules
         ? // the ground falls away faster than the wheels can follow
           (g.height - p.y) / dt < this.vy - (CAR.gravity + this.specs.suspension) * dt && g.height < p.y - 0.02
           ? this.vy
           : undefined
-        : this.takeOff.leaves(p.y, Math.hypot(this.vx, this.vz), g.height, dt, CAR.gravity, (t, y) => this.roof.heightAt(p.x + this.vx * t, y, p.z + this.vz * t) ?? this.wheelGround(y, p.x + this.vx * t, p.z + this.vz * t)?.height);
+        : this.takeOff.leaves(p.y, Math.hypot(this.vx, this.vz), g.height, dt, CAR.gravity, groundIn);
       if (vy !== undefined) {
         // airborne
         this.grounded = false;
@@ -462,7 +464,7 @@ export class Vehicle implements DriveVehicle {
         this.vy -= CAR.gravity * dt;
         p.y += this.vy * dt;
       } else {
-        this.vy = groundFollow(g.height - p.y, dt, this.speed, this.vy);
+        this.vy = roof ? this.roof.follow(this, roof, dt) : groundFollow(g.height - p.y, dt, this.speed, this.vy);
         p.y = g.height;
         this.takeOff.follow(this.vy, Math.hypot(this.vx, this.vz), dt);
         this.settle(dt, g, this.snug ? 100 : 15);
@@ -478,6 +480,7 @@ export class Vehicle implements DriveVehicle {
       this.vy = 0;
       this.grounded = true;
       this.takeOff.reset();
+      this.roof.land();
       this.settle(dt, g, 25);
       if (landsTooFast(this.airTime, this.vx, this.vz, this.topSpeed)) {
         this.vx = this.vz = 0;
@@ -522,6 +525,9 @@ export function underRoof(v: Pick<DriveVehicle, 'position' | 'vy' | 'level'>, en
   v.vy = Math.min(v.vy, 0);
 }
 
+/** Walls that push a body further than this in one step may have pushed it through one of them, m. */
+const WEDGED = 0.3;
+
 /** Resolve the vehicle's overlapping body circles each fixed substep, before sampling wheels.
  * `rise`: how much the roof under the vehicle rises to a circle, which is lifted by it.
  * Returns the normal impact speed for the rider's crash check. */
@@ -537,6 +543,7 @@ export function collideBody(
   const fx = -Math.sin(vehicle.yaw);
   const fz = -Math.cos(vehicle.yaw);
   let obstacleHit = false;
+  const [mx, mz] = [p.x, p.z];
   let nx = 0;
   let nz = 0;
   for (let iter = 0; iter < 3; iter++) {
@@ -561,6 +568,15 @@ export function collideBody(
   const len = Math.hypot(nx, nz);
   if (len < 1e-9) return 0;
   vehicle.hit = true;
+  if (obstacleHit && Math.hypot(p.x - mx, p.z - mz) > WEDGED && world?.blocks?.(bottom.set(ox, top.y, oz), top.set(p.x, top.y, p.z))) {
+    // between two walls closer than the body they push it through one of them: it moves on between them, never through
+    [p.x, p.z] = [mx, mz];
+    if (world.blocks(bottom, top.set(mx, top.y, mz))) {
+      [p.x, p.z] = [ox, oz];
+      vehicle.vx = vehicle.vz = 0;
+    }
+    return 0;
+  }
   nx /= len;
   nz /= len;
   const vn = vehicle.vx * nx + vehicle.vz * nz;

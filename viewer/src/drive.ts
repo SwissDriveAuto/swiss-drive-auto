@@ -28,7 +28,7 @@ export interface DriveWorld {
   /** Terrain height at (x, z), undefined outside the map. */
   terrainHeightAt(x: number, z: number): number | undefined;
   /** Buildings and the house (and tree trunks). */
-  obstacles: Pick<CollisionWorld, 'pushOut'>;
+  obstacles: Pick<CollisionWorld, 'pushOut' | 'blocks'>;
   /** The buildings and the house whose roofs carry a vehicle that lands on them (roofs.ts); absent: none does. */
   roofs?: Pick<CollisionWorld, 'groundAt'>;
   /** What the chase camera stops short of (default `obstacles`): thin trunks are left out, so the camera does not jump behind every tree. */
@@ -78,6 +78,11 @@ const CAMERA_WALL = 0.3;
 export const AIR_CAMERA = { after: 0.3, elevMax: 1.45, follow: 0.8, pullBack: 0.6, fullHeight: 40, blendIn: 2, blendOut: 4 } as const;
 /** How far the chase camera looks down over the vehicle on the ground, rad. */
 const CHASE_ELEV_MAX = 1.2;
+
+/** A surface of a building this far over the ground is a roof for who gets into a vehicle there, m; lower ones are stairs and terraces. */
+const ROOF_LOW = 2.5;
+/** On a roof one gets into the vehicle that stands within this distance, m. */
+const ROOF_NEAR = 40;
 
 export class Driving {
   readonly world: DriveWorld;
@@ -349,7 +354,7 @@ export class Driving {
   enter(walker: Walker, yaw: number, back?: { x: number; y: number; z: number; yaw: number }): string | undefined {
     const p = walker.position;
     if (back) this.placeBack(back.x, back.y, back.z, back.yaw);
-    else if (!this.enterBelow(p, yaw) && !this.placeOnRoad(p.x, p.z, yaw, p.y)) return t('game.drive.noRoad', { m: ROAD_REACH });
+    else if (!this.enterBelow(p, yaw) && !this.enterOnRoof(p, yaw) && !this.placeOnRoad(p.x, p.z, yaw, p.y)) return t('game.drive.noRoad', { m: ROAD_REACH });
     this.active = true;
     // the walker rides along on the ground (not flying), and is out of the car walking
     walker.fly = false;
@@ -371,6 +376,18 @@ export class Driving {
     if (this.placed && below.holds(v.position.x, v.position.y, v.position.z)) return true;
     v.place(x, z, yaw, y + 0.3);
     return !below.push(x, y, z, CAR.width / 2 + 0.3);
+  }
+
+  /** Nor is anybody brought down from a roof: into the vehicle that stands on one near by, or it comes up here when there is room. */
+  private enterOnRoof({ x, y, z }: Vector3, yaw: number): boolean {
+    const roof = this.world.roofs?.groundAt(x, z, y + 0.5, 1);
+    const ground = this.world.terrainHeightAt(x, z);
+    if (roof === undefined || ground === undefined || roof < ground + ROOF_LOW) return false;
+    const v = this.vehicle;
+    if (this.placed && v.roof.carried && Math.hypot(v.position.x - x, v.position.z - z) < ROOF_NEAR) return true;
+    v.place(x, z, yaw, roof);
+    this.probeLow.set(x, v.position.y + CAR.bodyLow + CAR.bodyRadius, z);
+    return v.roof.carried && !this.world.obstacles.pushOut(this.probeLow, this.probeLow, CAR.bodyRadius);
   }
 
   /** Back on foot beside the car (the first free side: right, left, behind, front), walking. Returns the view yaw. */
@@ -518,7 +535,7 @@ export class Driving {
     this.airLook += ((jumping ? 1 : 0) - this.airLook) * (1 - Math.exp(-(jumping ? A.blendIn : A.blendOut) * dt));
     const air = this.airLook;
     const fall = Math.max(0, -Math.atan2(v.vy, Math.max(1, Math.hypot(v.vx, v.vz))));
-    const under = air > 0 ? this.groundAt(p.x, p.z, p.y, v.level, true) : undefined;
+    const under = air > 0 ? this.vehicle.roof.height ?? this.groundAt(p.x, p.z, p.y, v.level, true) : undefined;
     const height = under === undefined ? 0 : Math.max(0, p.y - under);
     this.airHeight += (height - this.airHeight) * (1 - Math.exp(-A.blendOut * dt));
     const distance = CHASE.distance * (1 + air * A.pullBack * Math.min(1, this.airHeight / A.fullHeight));

@@ -231,7 +231,7 @@ export class Bike implements DriveVehicle {
 
   constructor(env: VehicleEnv) {
     this.env = env;
-    this.roof = new RoofRide(env.roofs, BIKE.bodyLow);
+    this.roof = new RoofRide(env.roofs, BIKE);
     this.motion = new StepMotion<Bike>(this, ['groundPitch', 'wheelie', 'compress']);
   }
 
@@ -427,8 +427,7 @@ export class Bike implements DriveVehicle {
       return;
     }
     const roof = this.roof.step(this, dt, g.height);
-    if (this.roof.carried && !roof) this.takeOff.release();
-    this.vertical(dt, roof ? onRoof(roof) : g);
+    this.vertical(dt, roof ? { ...roof, steep: 0 } : g, roof);
     this.roof.carried = !!roof && this.grounded;
   }
 
@@ -507,14 +506,17 @@ export class Bike implements DriveVehicle {
     return right === undefined || left === undefined ? 0 : Math.atan2(right - left, BIKE.wheelbase);
   }
 
-  private vertical(dt: number, g: { height: number; pitch: number; steep: number }): void {
+  private vertical(dt: number, g: { height: number; pitch: number; steep: number }, roof: RoofGround | undefined): void {
     const p = this.position;
+    const groundIn = (t: number, y: number) => this.roof.heightAt(p.x + this.vx * t, y, p.z + this.vz * t) ?? this.wheelGround(y, p.x + this.vx * t, p.z + this.vz * t)?.height;
     if (this.grounded) {
-      const vy = this.raceRules
+      const vy = this.roof.carried
+        ? this.roof.leaves(this, this.takeOff, g.height, dt, BIKE.airGravity, groundIn)
+        : this.raceRules
         ? (g.height - p.y) / dt < this.vy - (CAR.gravity + BIKE.suspension) * dt && g.height < p.y - 0.02
           ? Math.max(this.vy, this.kick)
           : undefined
-        : this.takeOff.leaves(p.y, Math.hypot(this.vx, this.vz), g.height, dt, BIKE.airGravity, (t, y) => this.roof.heightAt(p.x + this.vx * t, y, p.z + this.vz * t) ?? this.wheelGround(y, p.x + this.vx * t, p.z + this.vz * t)?.height);
+        : this.takeOff.leaves(p.y, Math.hypot(this.vx, this.vz), g.height, dt, BIKE.airGravity, groundIn);
       if (vy !== undefined) {
         // off a crest or a lip
         this.leaveGround();
@@ -524,8 +526,8 @@ export class Bike implements DriveVehicle {
         p.y += this.vy * dt;
       } else {
         // up a step (steeper than a slope at a wheel) the bike is put onto it and keeps its own vertical speed; up a slope or a bank it takes the ground's
-        this.vy = g.steep > BIKE.stepGrade ? Math.min(this.vy, 0) : Math.max(-30, Math.min(30, (g.height - p.y) / dt));
-        this.kick = Math.max(this.vy, this.kick - BIKE.kickDecay * dt, 0);
+        this.vy = roof ? this.roof.follow(this, roof, dt) : g.steep > BIKE.stepGrade ? Math.min(this.vy, 0) : Math.max(-30, Math.min(30, (g.height - p.y) / dt));
+        this.kick = roof ? 0 : Math.max(this.vy, this.kick - BIKE.kickDecay * dt, 0);
         p.y = g.height;
         this.takeOff.follow(this.vy, Math.hypot(this.vx, this.vz), dt);
         this.groundPitch += (g.pitch - this.groundPitch) * Math.min(1, dt * (this.snug ? 100 : 20));
@@ -549,6 +551,7 @@ export class Bike implements DriveVehicle {
     this.vy = 0;
     this.grounded = true;
     this.takeOff.reset();
+    this.roof.land();
     const L = BIKE.landing;
     const rel = wrapAngle(this.pitch - g.pitch);
     const speed = Math.hypot(this.vx, this.vz);
@@ -662,9 +665,6 @@ export class Bike implements DriveVehicle {
     }
   }
 }
-
-/** A roof as the bike's wheels feel it: only a step between two roofs is too steep to throw the bike. */
-const onRoof = (r: RoofGround) => ({ height: r.height, pitch: r.pitch, steep: r.step ? Infinity : 0 });
 
 /** The chase camera for the bike: closer and lower than the car's. */
 export const BIKE_CHASE = { distance: 5.2, height: 2.0, lookHeight: 1.05, follow: 6 } as const;

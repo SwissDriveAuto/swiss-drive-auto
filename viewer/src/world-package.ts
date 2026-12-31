@@ -350,6 +350,8 @@ const FLYER = { times: 2, later: 1500 } as const;
 const DRIVE_LINES_REACH = 100;
 /** So must the tiles of the walls this near: every racer meets the same ones, m. */
 const DRIVE_WALLS_REACH = 60;
+/** … and for the buildings this near, on whose roofs it can land, m. */
+const DRIVE_BUILDINGS_REACH = 40;
 /** The walls are drawn as far as the roads, but no farther than this, m: beyond, they are a pixel high. */
 const WALLS_RADIUS = 800;
 /**
@@ -2429,6 +2431,8 @@ export class WorldStreamer implements Scenery {
     // the walls that stop it there
     for (const t of this.wallTiles)
       if (nearestDistanceXz(t.box, focuses) <= DRIVE_WALLS_REACH) wanted.set(`walls:${t.id}`, { kind: 'walls', id: t.id, file: t.file, box: t.box, priority: this.onlyFlyer(t.box, DRIVE_WALLS_REACH) ? FLYER.later : 0, bytes: 0 });
+    for (const t of this.buildingTiles)
+      if (nearestDistanceXz(t.box, focuses) <= DRIVE_BUILDINGS_REACH && !wanted.has(`buildings:${t.id}`)) wanted.set(`buildings:${t.id}`, { kind: 'buildings', id: t.id, file: t.file, box: t.box, priority: this.onlyFlyer(t.box, DRIVE_BUILDINGS_REACH) ? FLYER.later : 0, bytes: 0 });
     // what is mapped beside all of them, and a little beyond
     for (const t of selectLayer(this.objectTiles, focuses, LINES_RADIUS + OBJECTS_MARGIN, HYSTERESIS, (id) => loaded(`objects:${id}`)))
       wanted.set(`objects:${t.id}`, { kind: 'objects', id: t.id, file: t.file, box: t.box, priority: this.nearness(t.box) * 0.5, bytes: 0 });
@@ -3361,7 +3365,7 @@ export class WorldStreamer implements Scenery {
   /**
    * Whether a vehicle may drive at (x, z): the terrain under it is loaded at the level the roads are fitted to (or the
    * finest built there, if coarser), and so are the road centrelines near it (the driving surface, bridge decks,
-   * tunnels) and the walls beside them, in a race the land cover too, and in a realistic one for a while (`OBJECTS_WAIT_MS`) the mapped street objects. A file that is missing or broken for good
+   * tunnels), the walls beside them and the buildings close to it (it can land on a roof, and must not stand inside one that comes later), in a race the land cover too, and in a realistic one for a while (`OBJECTS_WAIT_MS`) the mapped street objects. A file that is missing or broken for good
    * is not waited for. The lists of the landmarks and the extra objects are waited for too, as long as they are tried. Outside the package's tiles there is nothing to wait for. `seat`: whose vehicle asks (each waits for itself).
    */
   drivableAt(x: number, z: number, seat = 0): DriveData {
@@ -3402,6 +3406,11 @@ export class WorldStreamer implements Scenery {
     for (const wt of this.wallTiles) {
       if (boxDistanceXz(wt.box, x, z) > DRIVE_WALLS_REACH) continue;
       const key = `walls:${wt.id}`;
+      if (has(key) && this.isLost(key)) data.lost.push(key);
+    }
+    for (const bt of this.buildingTiles) {
+      if (boxDistanceXz(bt.box, x, z) > DRIVE_BUILDINGS_REACH) continue;
+      const key = `buildings:${bt.id}`;
       if (has(key) && this.isLost(key)) data.lost.push(key);
     }
     if (this.coverAwaited)

@@ -27,6 +27,20 @@ function house(slope: number): BufferGeometry {
   return new BufferGeometry().setAttribute('position', new BufferAttribute(new Float32Array(triangles), 3));
 }
 
+/** A house 24 m long whose roof of `slope` degrees rises from both ends (6 m high, z = 0 and −24) to a ridge across the way, at z = −12. */
+function gable(slope: number): BufferGeometry {
+  const front = house(slope);
+  const p = front.getAttribute('position');
+  for (let i = 0; i < p.count; i++) if (p.getZ(i) < -10) {
+    p.setZ(i, -12);
+    if (p.getY(i) > 1) p.setY(i, 6 + 12 * Math.tan((slope * Math.PI) / 180));
+  }
+  const back = front.clone().rotateY(Math.PI).translate(0, 0, -24);
+  const both = new BufferGeometry();
+  // (without the wall under the ridge between the two halves: it is inside)
+  return both.setAttribute('position', new BufferAttribute(new Float32Array([...front.getAttribute('position').array, ...back.getAttribute('position').array]), 3));
+}
+
 const makers: [string, (env: VehicleEnv) => DriveVehicle][] = [
   ['car', (env) => new Vehicle(env)],
   ['kart', (env) => new Vehicle(env, 'kart')],
@@ -136,6 +150,102 @@ for (const [name, make] of makers)
       });
     });
   }
+
+/** From the landing on: the greatest distance over the surface below, and how fast it ever rose more than the roof itself does. */
+function flight(v: DriveVehicle, surface: (z: number) => number, seconds: number, input: VehicleInput, until: () => boolean = () => false): { over: number; rise: number } {
+  const out = { over: 0, rise: 0 };
+  run(v, seconds, input, () => {
+    out.over = Math.max(out.over, v.position.y - surface(v.position.z));
+    if (!v.grounded) out.rise = Math.max(out.rise, v.vy);
+    return until();
+  });
+  return out;
+}
+
+for (const [name, make] of makers)
+  for (const race of [false, true])
+    describe(`${name}: a roof throws it as a hill does, and only then${race ? ', in a race' : ''}`, () => {
+      const slope = 30;
+      const tan = Math.tan((slope * Math.PI) / 180);
+      const ridge = (z: number) => (z > 0 || z < -24 ? 0 : 6 + (12 - Math.abs(z + 12)) * tan);
+      const flat = (z: number) => (z > 0 || z < -20 ? 0 : 6);
+      /** Down on the roof at `z` with the nose along it. */
+      const on = (geometry: BufferGeometry[], z: number, height: number, pitch: number, speed: number) => {
+        const v = make(worldOf(...geometry));
+        v.raceRules = race;
+        v.place(0, 60, 0);
+        v.position.set(0, height + 0.1, z);
+        v.grounded = false;
+        v.pitch = pitch;
+        v.vz = -speed;
+        v.vy = Math.min(0, speed * Math.tan(pitch)) - 3;
+        run(v, 1, coast, () => v.grounded);
+        assert.ok(v.roof.carried, 'landed on the roof');
+        return v;
+      };
+
+      it('lands low on the slope, drives up a few metres and is thrown at the ridge', () => {
+        for (const speed of [13, 25]) {
+          const v = on([gable(slope)], -3, ridge(-3), slope * (Math.PI / 180), speed);
+          const f = flight(v, ridge, 2, coast, () => v.position.z < -24);
+          assert.ok(f.rise > speed * tan * 0.5, `${speed} m/s: up with ${f.rise.toFixed(1)} m/s`);
+        }
+      });
+
+      it('is not thrown when it lands close to the ridge', () => {
+        for (const speed of [8, 16, 25]) {
+          const v = on([gable(slope)], -10.4, ridge(-10.4), slope * (Math.PI / 180), speed);
+          assert.ok(v.position.z > -12, 'before the ridge');
+          const f = flight(v, ridge, 3, coast, () => v.position.z < -23.5 || v.position.z > -0.5);
+          assert.ok(f.rise <= 0 && f.over < 0.3, `${speed} m/s: ${f.rise.toFixed(1)} m/s up, ${f.over.toFixed(2)} m over the roof`);
+        }
+      });
+
+      it('slides on when it lands on the side that goes down, and falls over the edge', () => {
+        for (const speed of [6, 16]) {
+          const v = on([gable(slope)], -14, ridge(-14), -slope * (Math.PI / 180), speed);
+          const f = flight(v, ridge, 4, coast, () => v.position.z < -23.5);
+          assert.ok(f.rise <= 0 && f.over < 0.1 && v.roof.carried, `stays on it (${f.over.toFixed(2)})`);
+          let top = v.position.y;
+          run(v, 3, coast, () => {
+            assert.ok(v.position.y <= top + 0.11, 'only down');
+            top = v.position.y;
+            return v.position.y < 0.1;
+          });
+          assert.ok(v.position.y < 0.1);
+        }
+      });
+
+      it('does not jump on a flat roof, neither at the landing nor at the edge', () => {
+        for (const speed of [5, 15, 40, 80]) {
+          const v = on([house(0)], -1, 6, 0, speed);
+          const f = flight(v, flat, 3, full, () => v.position.z < -20);
+          assert.ok(f.rise <= 0 && (f.over < 0.05 || v.position.z < -20), `${speed} m/s: ${f.over.toFixed(2)} m over the roof`);
+          const [z0, y0] = [v.position.z, v.position.y];
+          run(v, 4, coast, () => {
+            assert.ok(v.position.y <= y0 + 0.05, 'a normal fall');
+            return v.position.y < 0.1;
+          });
+          assert.ok(v.position.y < 0.1 && v.position.z < z0);
+        }
+      });
+
+      it('is not thrown by a chimney, a dormer or a step', () => {
+        const box = (w: number, h: number, l: number, z: number) => new BufferGeometry().setAttribute('position', new BoxGeometry(w, h, l).toNonIndexed().translate(0, 6 + h / 2, z).attributes.position!);
+        for (const speed of [6, 15, 30, 60])
+          for (const [what, height, extra] of [
+            ['a low chimney', 0.45, box(0.8, 0.45, 0.8, -12)],
+            ['a small step', 0.15, box(12, 0.15, 6, -14)],
+            ['a tile', 0.05, box(12, 0.05, 0.4, -9)],
+            ['a dormer', 1, gable(30).scale(0.2, 1, 1).translate(0, -6, 0).scale(1, 1 / 6.93, 1 / 12).translate(0, 6, -11)],
+          ] as const) {
+            const v = on([house(0), extra], -2, 6, 0, speed);
+            const f = flight(v, flat, 3, coast, () => v.position.z < -20);
+            assert.ok(f.rise <= 0, `${what} at ${speed} m/s: ${f.rise.toFixed(1)} m/s up`);
+            assert.ok(v.position.z < -20 || v.position.y < 6.1 + height, what);
+          }
+      });
+    });
 
 describe('roofs', () => {
   it('stop a vehicle at a higher house beside them, and at a chimney', () => {
