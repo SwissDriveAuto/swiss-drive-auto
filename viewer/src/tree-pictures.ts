@@ -263,14 +263,15 @@ export async function takeTreePictures(renderer: WebGLRenderer, leaves: DataText
   const [width, height] = [COLUMNS * PICTURE, ROWS * PICTURE];
   const to = { colour: new Uint8Array(width * height * 4), normal: new Uint8Array(width * height * 4), width };
   const [seen, facing] = [new Uint8Array(side * side * 4), new Uint8Array(side * side * 4)];
-  const draw = (): void => {
+  /** Does it with the renderer set to the picture, and puts everything back. */
+  const inPicture = <T>(act: () => T): T => {
     const was = { target: renderer.getRenderTarget(), xr: renderer.xr.enabled, clear: renderer.getClearAlpha(), auto: renderer.autoClear };
     try {
       renderer.xr.enabled = false;
       renderer.autoClear = true;
       renderer.setClearAlpha(0);
       renderer.setRenderTarget(target);
-      renderer.render(scene, camera);
+      return act();
     } finally {
       renderer.setRenderTarget(was.target);
       renderer.setClearAlpha(was.clear);
@@ -279,8 +280,8 @@ export async function takeTreePictures(renderer: WebGLRenderer, leaves: DataText
     }
   };
   try {
-    // (nobody waits for the shader)
-    await renderer.compileAsync(scene, camera);
+    // (nobody waits for the shader; one for the screen would be another one, with other colours)
+    await inPicture(() => renderer.compileAsync(scene, camera));
     for (const [i, { of, above, turn }] of PICTURES.entries()) {
       const f = FRAMES[of];
       mesh.geometry = geometries[of];
@@ -295,7 +296,7 @@ export async function takeTreePictures(renderer: WebGLRenderer, leaves: DataText
       uniforms.vtTreeEye.value.set(0, above ? 300 : f.height / 2, above ? 0 : 300);
       for (const [k, into] of [seen, facing].entries()) {
         what.value = k;
-        draw();
+        inPicture(() => renderer.render(scene, camera));
         await renderer.readRenderTargetPixelsAsync(target, 0, 0, side, side, into);
       }
       shrink(seen, facing, FINER, to, PICTURE, (i % COLUMNS) * PICTURE, Math.floor(i / COLUMNS) * PICTURE);
