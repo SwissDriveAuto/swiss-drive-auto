@@ -493,8 +493,11 @@ function roofBox([x, y]: P2, [dx, dy]: P2, w: number, d: number, z0: number, z1:
   return { plan, roof: up(plan, z1), walls: plan.map((a, i): P3[] => [[...a, z0], [...plan[(i + 1) % 4]!, z0], [...plan[(i + 1) % 4]!, z1], [...a, z1]]) };
 }
 
-/** A chimney stands on a ridge at most this much lower than the highest one, m: so its foot is still in the roof. */
+/** A chimney stands on a ridge at most this much lower than the top of the roof, m. */
 const RIDGE_DROP = 0.3;
+/** Where the wings meet, the top can be a short ridge or a point. Then it stands on one that is above this share of the roof's height, and falls less than so much in a metre. */
+const RIDGE_SHARE = 0.5;
+const RIDGE_FALL = 0.1;
 
 /** The distance between the stairwells of a block, m. */
 const STAIRWELLS = 19;
@@ -508,20 +511,26 @@ export function roofStructures(outer: readonly P2[], roofs: readonly P3[][], pit
   const out: { walls: P3[][]; roofs: P3[][] } = { walls: [], roofs: [] };
   if (pitched) {
     if (seed % 5 === 0) return out;
-    const high = Math.max(...roofs.flat().map((p) => p[2]));
+    const heights = roofs.flat().map((p) => p[2]);
+    const [low, high] = [Math.min(...heights), Math.max(...heights)];
     // the longest ridge: an edge of one slope, as the tops of two wings can have a yard between them
-    let ridge: { a: P3; b: P3; l: number } | undefined;
-    for (const face of roofs)
-      face.forEach((a, i) => {
-        const b = face[(i + 1) % face.length]!;
-        const l = Math.hypot(b[0] - a[0], b[1] - a[1]);
-        if (Math.min(a[2], b[2]) > high - RIDGE_DROP && l > (ridge?.l ?? 1.5)) ridge = { a, b, l };
-      });
+    const longest = (from: number, fall: number): { a: P3; b: P3; l: number } | undefined => {
+      let ridge: { a: P3; b: P3; l: number } | undefined;
+      for (const face of roofs)
+        face.forEach((a, i) => {
+          const b = face[(i + 1) % face.length]!;
+          const l = Math.hypot(b[0] - a[0], b[1] - a[1]);
+          if (Math.min(a[2], b[2]) > from && Math.abs(a[2] - b[2]) <= fall * l && l > (ridge?.l ?? 1.5)) ridge = { a, b, l };
+        });
+      return ridge;
+    };
+    const ridge = longest(high - RIDGE_DROP, Infinity) ?? longest(low + (high - low) * RIDGE_SHARE, RIDGE_FALL);
     if (!ridge) return out;
     const { a, b, l } = ridge;
     const along: P2 = [(b[0] - a[0]) / l, (b[1] - a[1]) / l];
     const t = 0.2 + 0.6 * ((seed >>> 4) % 16) / 15;
-    const box = roofBox([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t], along, 0.7, 0.5, high - 0.7, high + 0.9);
+    const crest = a[2] + (b[2] - a[2]) * t;
+    const box = roofBox([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t], along, 0.7, 0.5, crest - 0.7, crest + 0.9);
     return { walls: box.walls, roofs: [box.roof] };
   }
   if (eave < 11) return out;
