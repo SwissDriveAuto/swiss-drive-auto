@@ -28,7 +28,7 @@ function scene(name: string, change?: (g: Garage) => Garage) {
   const world = new CompositeWorld();
   const big = { min: { x: -1e9, y: -1e9, z: -1e9 }, max: { x: 1e9, y: 1e9, z: 1e9 } };
   world.add({ name: 'terrain', box: big, make: () => ({ pushOut: () => undefined, groundAt: (x, z, from, depth) => (garages.hidesTerrain(x, z) || terrain(x, z) > from || terrain(x, z) < from - depth ? undefined : terrain(x, z)) }) });
-  for (const p of garages.parts()) world.add(p);
+  world.add(garages.part());
   const d = new Driving({ roads: new RoadNetwork([{ kind: '6m Strasse', surface: 'paved', width: 7, carried: false, points: [-200, 0, -60, 200, 0, -60] }]), terrainHeightAt: terrain, obstacles: { pushOut: () => undefined }, underground: garages });
   return { g, garages, terrain, world, d, ...frame };
 }

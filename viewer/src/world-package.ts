@@ -98,7 +98,7 @@ import { SpeedTableLayer, SpeedTables } from './speed-tables.ts';
 import { readStreetObjects, StreetObjects } from './street-objects.ts';
 import type { TreeSeason } from './settings.ts';
 import { PLANT_MARGIN, TREE_BUDGETS, TreeLayer, type TreeBudget, TrunkCollision, type Box2, type CellRequest, type GroundPiece, type PickedTree, type PlacedTree, type TreeEdits, type TreeSource, type TreeView } from './trees.ts';
-import { Collider } from './collider.ts';
+import { Collider, type CollisionWorld } from './collider.ts';
 import { createWallMaterial, type WallMaterial } from './wall-material.ts';
 import { cutWalls, type GoneWalls } from './gone-walls.ts';
 import { isBarrier, WallBarriers, wallExtras } from './walls.ts';
@@ -395,6 +395,13 @@ export interface DriveData {
   lost: string[];
 }
 
+/** A wall or barrier of the map that is loaded; `whole`: what it was before a part was cut out. */
+interface MapWall {
+  extras: WallExtras;
+  mesh: Mesh;
+  whole?: { extras: WallExtras; geometry: BufferGeometry };
+}
+
 interface Item {
   key: string;
   kind: ItemKind;
@@ -419,7 +426,7 @@ interface Item {
   /** Terrain of a version 2 package: its mesh, how flat its patches are, and what it is drawn with now (`thinLevel`, and whether roads lie on it). */
   thin?: { mesh: Mesh; errors: PatchErrors[]; level: number; roads: boolean };
   /** Walls: the meshes that this version knows. */
-  barriers?: { extras: WallExtras; mesh: Mesh }[];
+  barriers?: MapWall[];
   /** Buildings: count shown. */
   count?: number;
   /** Buildings: whether the walls carry facade attributes (absent in older tiles). */
@@ -940,12 +947,17 @@ export class WorldStreamer implements Scenery {
     this.hasGround = false;
     this.looks = [];
     this.setLooks(m);
-    if (opts.garages?.length && !projectionOf(m)) {
-      this.garages = new Garages(opts.garages, m.origin, this.terrainHeightAt, opts.graphics.night);
+    // (extra objects can bring garages later: the materials are ready for them from the start)
+    if ((opts.garages?.length || opts.extraObjects || opts.ownObjects) && !projectionOf(m)) {
+      this.garages = new Garages(opts.garages ?? [], m.origin, this.terrainHeightAt, opts.graphics.night);
+      this.garages.people = () => this.views.map((v) => v.eye);
+      this.garages.onChange = (box) => this.garagesChanged(box);
       this.root.add(this.garages.root);
       this.goneWalls = this.garages.goneWalls();
-      for (const part of this.garages.parts()) opts.world.add(part);
+      opts.world.add(this.garages.part());
     }
+    /** What stands on the ground stops nobody who is in a garage. */
+    const above = (world: CollisionWorld): CollisionWorld => this.garages?.above(world) ?? world;
     // what grows has its foot in the ground, and that may be the ceiling of a garage
     const plant = (mat: Material): void => {
       opts.graphics.fadeAtEdge(mat);
@@ -988,8 +1000,8 @@ export class WorldStreamer implements Scenery {
       origin: m.origin,
     };
     this.grassSource = { ground: (x, z) => this.grassGround(x, z), version: () => this.grassVersion + (this.grassMask?.version ?? 0), detail: () => this.groundLook?.detailB };
-    opts.world.add({ name: 'walls', box: { min: { x: -1e9, y: -1e9, z: -1e9 }, max: { x: 1e9, y: 1e9, z: 1e9 } }, make: () => this.barriers });
-    opts.world.add({ name: 'fences', box: { min: { x: -1e9, y: -1e9, z: -1e9 }, max: { x: 1e9, y: 1e9, z: 1e9 } }, make: () => this.fences });
+    opts.world.add({ name: 'walls', box: { min: { x: -1e9, y: -1e9, z: -1e9 }, max: { x: 1e9, y: 1e9, z: 1e9 } }, make: () => above(this.barriers) });
+    opts.world.add({ name: 'fences', box: { min: { x: -1e9, y: -1e9, z: -1e9 }, max: { x: 1e9, y: 1e9, z: 1e9 } }, make: () => above(this.fences) });
     const parked = new TrunkCollision(this.street, () => this.treeCollisions && this.obstaclesStand);
     opts.world.add({ name: 'street', box: { min: { x: -1e9, y: -1e9, z: -1e9 }, max: { x: 1e9, y: 1e9, z: 1e9 } }, make: () => parked });
     if ((opts.landmarks?.length || opts.extraObjects || opts.ownObjects) && !projectionOf(m)) {
@@ -1013,6 +1025,8 @@ export class WorldStreamer implements Scenery {
           const camera = this.views[0]?.camera;
           if (camera && this.root.parent) await opts.renderer.compileAsync(root, camera, this.root.parent as Scene);
         },
+        above,
+        onGarages: () => this.takeGarages(),
         release: (root) => {
           opts.graphics.release(root);
           disposeObject(root);
@@ -1720,6 +1734,36 @@ export class WorldStreamer implements Scenery {
     for (const it of this.items.values()) if (it.barriers) this.showWalls(it);
   }
 
+  /** Cuts out of a wall of the map what is gone now, from the whole wall. */
+  private cutWall(wall: MapWall): MapWall {
+    const { extras, geometry } = wall.whole ?? { extras: wall.extras, geometry: wall.mesh.geometry };
+    const cut = this.goneWalls.length && !isBarrier(extras.walls) ? cutWalls(geometry, extras.sides, this.goneWalls) : undefined;
+    // (what is not drawn now leaves the graphics card; it can come back)
+    if (cut || wall.whole) wall.mesh.geometry.dispose();
+    wall.mesh.geometry = cut?.geometry ?? geometry;
+    return cut ? { extras: { ...extras, sides: cut.sides }, mesh: wall.mesh, whole: { extras, geometry } } : { extras, mesh: wall.mesh };
+  }
+
+  /** The garages of the extra objects that are there now. */
+  private takeGarages(): void {
+    if (this.garages && this.landmarks) this.garages.want(this.landmarks.garages());
+  }
+
+  /** Garages opened or closed: the walls of the map that are loaded are cut again, and nothing grows in a new opening. */
+  private garagesChanged(box: { minX: number; maxX: number; minZ: number; maxZ: number }): void {
+    this.goneWalls = this.garages!.goneWalls();
+    const wide = { minX: box.minX - 2, maxX: box.maxX + 2, minZ: box.minZ - 2, maxZ: box.maxZ + 2 };
+    for (const it of this.items.values()) {
+      if (!it.barriers || it.box.minX > wide.maxX || it.box.maxX < wide.minX || it.box.minZ > wide.maxZ || it.box.maxZ < wide.minZ) continue;
+      it.barriers = it.barriers.map((w) => this.cutWall(w));
+      if (it.state === 'ready') this.barriers.addTile(it.id, it.barriers);
+    }
+    this.trees.replant(wide);
+    this.cards.replant(wide);
+    this.groundChanged();
+    this.closedVersion++;
+  }
+
   private showWalls(it: Item): void {
     for (const { extras, mesh } of it.barriers ?? []) mesh.visible = this.barriers.isShown(extras.walls);
   }
@@ -1952,7 +1996,8 @@ export class WorldStreamer implements Scenery {
         box: { min: { x: g.min[0], y: g.min[1], z: g.min[2] }, max: { x: g.max[0], y: g.max[1], z: g.max[2] } },
         make: () => {
           const s = solidOf(it);
-          return new Collider([s.walls && rangeGeometry(s.walls, g.walls), s.roofs && rangeGeometry(s.roofs, g.roofs)].filter((x): x is BufferGeometry => !!x));
+          const solid = new Collider([s.walls && rangeGeometry(s.walls, g.walls), s.roofs && rangeGeometry(s.roofs, g.roofs)].filter((x): x is BufferGeometry => !!x));
+          return this.garages?.above(solid) ?? solid;
         },
       });
     });
@@ -2540,6 +2585,7 @@ export class WorldStreamer implements Scenery {
 
     // uploads: a few per frame, most urgent first
     this.landmarks?.update(this.views, b.buildingRadius);
+    this.takeGarages();
     const parsed = [...this.items.values()].filter((it) => it.state === 'parsed').sort((a, z) => a.priority - z.priority);
     let uploads = 0;
     const t0 = performance.now();
@@ -2856,10 +2902,8 @@ export class WorldStreamer implements Scenery {
           m.material = mats.material;
           m.customDepthMaterial = mats.depth;
         } else m.material = (this.wallMaterial ??= this.makeWallMaterial()).material;
-        const cut = extras && !isBarrier(extras.walls) && this.goneWalls.length ? cutWalls(m.geometry, extras.sides, this.goneWalls) : undefined;
-        if (cut) m.geometry = cut.geometry;
         // (a kind of a later version is neither drawn nor solid)
-        if (extras) known.push({ extras: cut ? { ...extras, sides: cut.sides } : extras, mesh: m });
+        if (extras) known.push(this.cutWall({ extras, mesh: m }));
         else m.visible = false;
         it.bytes += m.geometry.getAttribute('position').count * 36 + (m.geometry.index?.array.byteLength ?? 0);
       });
@@ -3194,6 +3238,7 @@ export class WorldStreamer implements Scenery {
       }
       if (it.game) this.setGame(it, undefined);
       it.shown?.dispose();
+      for (const { whole } of it.barriers ?? []) whole?.geometry.dispose();
       disposeObject(it.object, it.kind === 'buildings' ? [this.wallMat, this.roofMat, this.facadeMats.walls, this.facadeMats.roofs] : it.kind === 'roads' ? [this.roadMats.textured, this.roadMats.designed, this.roadMats.plain] : it.kind === 'walls' ? [this.wallMaterial, this.barrierMaterial].flatMap((m) => (m ? [m.material] : [])) : []);
       for (const m of it.materials ?? []) m.dispose();
     }
@@ -3240,7 +3285,7 @@ export class WorldStreamer implements Scenery {
     if (!this.lineTiles.length) return t('world.drive.noRoads');
     return {
       roads: this.network,
-      barriers: { push: (x, y, z, radius, dx, dz) => this.barriers.push(x, y, z, radius, dx, dz) ?? this.fences.push(x, y, z, radius, dx, dz) },
+      barriers: { push: (x, y, z, radius, dx, dz) => (this.garages?.holds(x, y, z) ? undefined : (this.barriers.push(x, y, z, radius, dx, dz) ?? this.fences.push(x, y, z, radius, dx, dz))) },
       around: (x, z) => this.linesAround(x, z),
       collarRoofAt: (x, z, y, level) => this.tunnels?.collarRoofAt(x, z, y, level),
       ...(this.garages ? { underground: this.garages } : {}),

@@ -818,7 +818,10 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     objectArea,
     mapArea,
     raceArea,
-    useWorld: (w) => void (scenery = worldPkg = w),
+    useWorld(w) {
+      scenery = worldPkg = w;
+      if (w.garages) w.garages.people = () => seats.flatMap((s) => (s.driving?.active ? s.driving.vehicle.position : (s.walker?.position ?? [])));
+    },
     useWalker: (w) => void (seat.walker = w),
     useAddresses: (tiles) => void (addressTiles = tiles),
     showRoads: () => controlArea.showRoads,

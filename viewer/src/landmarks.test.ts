@@ -4,11 +4,12 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { test, type TestContext } from 'node:test';
 import { gzipSync } from 'node:zlib';
-import { Box3, BoxGeometry, BufferAttribute, BufferGeometry, Group, Mesh, MeshBasicMaterial, type MeshLambertMaterial, PerspectiveCamera, Scene, Vector3, type WebGLRenderer } from 'three';
+import { BufferAttribute, Box3, BoxGeometry, BufferGeometry, Group, Mesh, MeshBasicMaterial, type MeshLambertMaterial, PerspectiveCamera, Scene, Vector3, type WebGLRenderer } from 'three';
 import { KINDS } from '../../tools/object/standard.ts';
 import { MakeNode, writeGlb, type MakeMaterial } from '../../tools/object/write-glb.ts';
 import { encodeTerrain } from '../../tools/map/world/terrain-format.ts';
 import { TILE_FLAG_REFINABLE, type WorldManifest } from '../../tools/map/world/types.ts';
+import { garageOf } from './object-garage.ts';
 import { checkExtraObject, checkPluginObject } from './extra-object-file.ts';
 import { checkObjectJson } from '../../tools/object/object-json.ts';
 import { Findings } from '../../tools/object/report.ts';
@@ -1443,4 +1444,111 @@ test('the check of what a plugin shows: "insteadOf" is an id', () => {
   assert.equal((checkPluginObject(instead('well')) as PluginObject).insteadOf, 'well');
   assert.ok(!('insteadOf' in (checkPluginObject(extra()) as PluginObject)));
   for (const wrong of ['Not an id', 5, null]) assert.match(checkPluginObject(instead(wrong as string)) as string, /insteadOf/);
+});
+
+// ---------------------------------------------------------------- garages of objects
+
+/** One hall in front of a building at (600, 600) that looks to the south, 3.2 m under it, and a ramp down from the east. */
+const HALL_GARAGE = { parapet: 1, floors: [{ depth: 3.2, clear: 2.5, outline: [[-20, 10], [20, 10], [20, 30], [-20, 30]] }], ways: [{ shape: 'straight', from: [42, 20], to: [20, 20], width: 5, floor: 0 }] } as const;
+const garaged = (more: Partial<ExtraObject> = {}, place: object = {}): ExtraObject =>
+  extra({ id: 'house', kind: 'landmark', collision: 'none', garage: HALL_GARAGE, place: { map: 'lv95', at: AT, heading: 180, height: 20, ...place } as ExtraObject['place'], ...more });
+const IN_HALL = { x: 600, y: 16.8, z: 620 };
+const ON_RAMP = { x: 635, y: 20, z: 620 };
+/** How many garages there are, and whether the ground is open over the ramp. */
+const opened = (w: WorldStreamer): [string[], boolean] => [w.garages!.list.map((g) => g.id), w.garages!.hidesTerrain(ON_RAMP.x, ON_RAMP.z)];
+
+test('the garage of an extra object is open from the start, and the building over it does not fill it', async (t) => {
+  web(t);
+  // the building stands over the hall: its shapes go 10 m into the ground
+  const { w, until, push } = world(t, { ground: 20, extraObjects: [garaged({ size: { width: 40, length: 60, height: 6 }, collision: [{ shape: 'box', at: [0, 15], width: 30, length: 20, height: 6 }] })] });
+  await until(() => opened(w)[1]);
+  assert.deepEqual(opened(w), [['house'], true]);
+  assert.equal(w.garages!.groundAt(IN_HALL.x, IN_HALL.z, IN_HALL.y, 20)!.toFixed(2), '16.80');
+  assert.ok(push(600 - 14.8, 620, 21), 'solid above the ground');
+  assert.equal(push(600 - 14.8, 620, 17.2), undefined, 'and not in the hall');
+  assert.ok(push(600 - 19.8, 620, 17.2), 'the wall of the hall is solid');
+});
+
+test('the garage of an own object comes and goes with it, never under or around somebody', async (t) => {
+  web(t);
+  const { w, frames, until } = world(t, { ownObjects: true, ground: 20 });
+  let somebody = { x: 500, y: 20, z: 500 };
+  w.garages!.people = () => [somebody];
+  await until(() => w.landmarks!.known);
+  assert.deepEqual(opened(w), [[], false]);
+  somebody = ON_RAMP;
+  w.landmarks!.setOwn([garaged()]);
+  await until(() => names2(w).includes('house'));
+  await frames(3);
+  assert.deepEqual(opened(w), [[], false], 'somebody stands where the ramp will be');
+  somebody = { ...ON_RAMP, z: 600 };
+  await frames(2);
+  assert.deepEqual(opened(w), [['house'], true]);
+  somebody = IN_HALL;
+  w.landmarks!.setOwn([]);
+  await frames(3);
+  assert.deepEqual(opened(w), [['house'], true], 'somebody is in it');
+  somebody = { ...ON_RAMP, z: 600 };
+  await frames(2);
+  assert.deepEqual(opened(w), [[], false]);
+});
+
+const names2 = (w: WorldStreamer) => w.landmarks!.extrasShown(500, 500, true).map((o) => o.id);
+
+test('a new version with only another garage shows; in a race and while it is moved the garage of a preview is gone', async (t) => {
+  const asked = web(t);
+  const { w, frames, until } = world(t, { ownObjects: true, ground: 20 });
+  w.garages!.people = () => [];
+  w.landmarks!.setOwn([garaged()]);
+  await until(() => opened(w)[1]);
+  const deeper = { ...HALL_GARAGE, floors: [{ ...HALL_GARAGE.floors[0], depth: 3.6 }] };
+  w.landmarks!.setOwn([garaged({ garage: deeper })]);
+  await frames(2);
+  assert.equal(w.garages!.groundAt(IN_HALL.x, IN_HALL.z, 16.4, 20)!.toFixed(2), '16.40');
+  assert.equal(asked.length, 1, 'the model is not loaded again');
+  const [{ key } = {}] = w.garages!.list;
+  w.landmarks!.previews = false;
+  await frames(2);
+  assert.deepEqual(opened(w), [[], false]);
+  w.landmarks!.previews = true;
+  await frames(2);
+  assert.equal(w.garages!.list[0]!.key, key);
+  const place = { map: 'lv95', heading: 180 } as const;
+  w.landmarks!.moveOwn('house', { ...place, at: [AT[0] + 3, AT[1]] });
+  await frames(2);
+  assert.deepEqual(opened(w), [[], false]);
+  w.landmarks!.moveOwn('house', { ...place, at: AT });
+  await frames(2);
+  assert.deepEqual(opened(w), [['house'], true], 'back where it was');
+});
+
+test('the host says which garages are open', async (t) => {
+  web(t);
+  const { w, until } = world(t, { ground: 20, extraObjects: [garaged()] });
+  w.garages!.people = () => [];
+  await until(() => opened(w)[1]);
+  const { key } = w.garages!.list[0]!;
+  const after = (which: 'all' | string[]): number => (w.garages!.allow(which), w.garages!.list.length);
+  assert.deepEqual([after([]), after(['house']), after(['other']), after([key!]), after([]), after('all')], [0, 1, 0, 1, 0, 1]);
+});
+
+test('walls of the map that are loaded already are cut where a garage opens, and whole again when it has gone', async (t) => {
+  const { w, frames } = world(t, { ownObjects: true, ground: 20 });
+  await frames(1);
+  // a wall across the ramp, from z 610 to 630, seen from the east
+  const geometry = new BufferGeometry();
+  geometry.setAttribute('position', new BufferAttribute(new Float32Array([635, 19, 630, 635, 19, 610, 635, 21, 610, 635, 21, 630]), 3));
+  geometry.setIndex([0, 1, 2, 0, 2, 3]);
+  const mesh = new Mesh(geometry);
+  const wall = { id: 'x', key: 'walls:x', kind: 'walls', state: 'ready', box: { minX: 630, maxX: 640, minZ: 600, maxZ: 640, minY: 0, maxY: 30 }, barriers: [{ extras: { kind: 'walls', walls: 'wall', sides: 1 }, mesh }], object: new Group(), bytes: 0, textures: [] };
+  (w as unknown as { items: Map<string, unknown> }).items.set(wall.key, wall);
+  const barriers = (w as unknown as { barriers: { addTile(id: string, list: unknown): void; push(x: number, y: number, z: number, r: number): unknown } }).barriers;
+  barriers.addTile('x', wall.barriers);
+  const stops = (z: number): boolean => !!barriers.push(635.3, 20, z, 0.6);
+  assert.deepEqual([stops(620), stops(612)], [true, true]);
+  w.garages!.want([{ id: 'house', key: 'a', garage: garageOf('house', HALL_GARAGE, { at: AT, heading: 180, height: 20 }) }]);
+  assert.deepEqual([stops(620), stops(612)], [false, true]);
+  w.garages!.want([]);
+  assert.deepEqual([stops(620), stops(612)], [true, true]);
+  assert.equal(mesh.geometry, geometry);
 });
