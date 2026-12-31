@@ -31,6 +31,8 @@ const only = (o: Partial<PictureOptions>, keep: (k: PictureOption) => boolean): 
 export function viewOptions(recipe: Partial<PictureOptions>, mine: PictureOptions, graphics: PictureGraphics, changes: SceneChanges): Partial<PictureOptions> {
   const isGraphics = (k: PictureOption): boolean => (GRAPHICS as readonly PictureOption[]).includes(k);
   return {
+    // (a picture from before this option says nothing about it, and has no evening light)
+    evening: false,
     ...only(recipe, (k) => !NOT_SHOWN.includes(k)),
     ...(graphics === 'mine' ? only(mine, isGraphics) : graphics === 'best' ? BEST : {}),
     ...changes,

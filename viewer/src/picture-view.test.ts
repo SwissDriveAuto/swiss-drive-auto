@@ -23,6 +23,13 @@ describe('the options of an opened picture', () => {
     for (const k of ['carModel', 'carPaint', 'ghostCar'] as const) assert.ok(!(k in o), k);
     assert.ok(SCENE_OPTIONS.every((k) => k in mine));
   });
+
+  it('a picture from before the evening sun keeps its daylight, whatever the player has chosen', () => {
+    const evening = { ...mine, evening: true };
+    assert.equal(viewOptions(recipe, evening, 'mine', {}).evening, false);
+    assert.equal(viewOptions({ ...recipe, evening: true }, mine, 'picture', {}).evening, true);
+    assert.equal(viewOptions(recipe, evening, 'picture', { evening: true }).evening, true);
+  });
 });
 
 describe('another version of the map', () => {
