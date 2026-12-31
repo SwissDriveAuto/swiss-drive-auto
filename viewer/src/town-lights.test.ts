@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { packAirport } from '../../tools/map/airport-style.ts';
-import { FACADE_MATERIALS, FACADE_UNIT, roomForWindows } from '../../tools/map/facade-style.ts';
+import { FACADE_MATERIALS, FACADE_UNIT, GRAND_CODE, grandStoreyCode, packStyle, roomForWindows } from '../../tools/map/facade-style.ts';
 import { homeLight, windowSpill } from './town-lights.ts';
 
 test('most houses have lit windows, some are dark, sheds always; the same house every time', () => {
@@ -62,6 +62,20 @@ test('no light on the ground from a wall on a roof, a low or short one, a shed o
 test('no light on the ground from a church, whose walls have a negative length', () => {
   const w = wall();
   assert.equal(spillOf({ ...w, facade: w.facade.map((v, i) => (i % 4 === 3 ? -v : v)) }).length, 0);
+});
+
+test('a representative building lights the ground before it, though its walls have a negative length too', () => {
+  const grand = (height: number, length = 10): number => {
+    const w = wall({ height, length });
+    const code = packStyle(FACADE_MATERIALS.indexOf('town'), grandStoreyCode(height, Math.max(1, Math.floor(height / 4.3))), 1);
+    return spillOf({ ...w, facade: w.facade.map((v, i) => (i % 4 === 3 ? -v : v)), shape: w.shape.map((v, i) => (i % 4 === 3 ? code : v)) }).length;
+  };
+  assert.deepEqual([grand(13), grand(5)], [8, 8]);
+  // too narrow or too low for its windows
+  assert.deepEqual([grand(13, 2), grand(2.6)], [0, 0]);
+  // its walls without a facade
+  const w = wall({ height: 13 });
+  assert.equal(spillOf({ ...w, facade: w.facade.map((v, i) => (i % 4 === 3 ? -1 : v)), shape: w.shape.map((v, i) => (i % 4 === 3 ? packStyle(7, GRAND_CODE, 1) : v)) }).length, 0);
 });
 
 test('light only beside walls that have room for a window, as the shader lays them out', () => {
