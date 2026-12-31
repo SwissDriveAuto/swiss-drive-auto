@@ -294,17 +294,20 @@ export function kerbShape(kerbs: readonly Kerb[]): BufferGeometry {
     const [dx, dz] = [(b.x - a.x) / length, (b.z - a.z) / length];
     const bearing = Math.atan2(dz, dx);
     const turned = a.nz * dx - a.nx * dz < 0;
-    for (const e of [a, b])
+    for (const e of [a, b]) {
+      // (in a bend the way out is longer than 1, the light needs only where it points)
+      const [outX, outZ] = [e.nx, e.nz].map((v) => (120 * v) / (Math.hypot(e.nx, e.nz) || 1)) as [number, number];
       for (const [u, up, slab, nOut, nUp] of OUTLINE(e)) {
         const [x, z] = [e.x + e.nx * u, e.z + e.nz * u];
         position.set([x, e.y + up, z], i * 3);
         // (the stones lie square to the piece, also where its ends are cut askew in a bend)
         const along = a.along + (x - a.x) * dx + (z - a.z) * dz;
         const across = Math.abs((x - a.x) * dz - (z - a.z) * dx);
-        normal.set([e.nx * nOut * 120, nUp * 120, e.nz * nOut * 120], i * 4);
+        normal.set([outX * nOut, nUp * 120, outZ * nOut], i * 4);
         own.set([slab === 2 ? u : slab ? across : u + Math.min(0, up - KERB.height), along, (turned ? -1 : 1) * (1 + slab), bearing], i * 4);
         i++;
       }
+    }
     const o = k * 2 * POINTS;
     FACES.forEach((f, j) => {
       const [p, q, r, s] = [o + f, o + f + 1, o + f + 1 + POINTS, o + f + POINTS];

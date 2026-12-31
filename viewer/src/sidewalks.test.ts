@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { Vector3 } from 'three';
 import type { RoadCentreline } from '../../tools/map/types.ts';
 import { RoadNetwork, type Segment } from './roadnet.ts';
 import { KERB, kerbsAlong, kerbsAround, kerbShape, type Kerb, type KerbSource } from './sidewalks.ts';
@@ -97,6 +98,25 @@ test('where a wide street goes on as a narrow one, the kerb follows the junction
   assert.ok(Math.min(...north.map((e) => e.x)) < -9.5 && Math.max(...north.map((e) => e.x)) > 2.5, 'from street to street');
   // (none across a street)
   for (const k of around) assert.ok(Math.abs(k.z) > 3 && !(k.z > 7), `${k.x} ${k.z}`);
+});
+
+test('in a sharp bend too the light falls on each stone from the side that it looks to', () => {
+  const bend = new RoadNetwork([street({ points: [-28, 10, -28, 0, 10, 0, 28, 10, -28] })]);
+  const src: KerbSource = { roads: bend, ground: () => ({ paved: 1, clear: 9 }), terrain: () => 10 };
+  const kerbs = segmentsOf(bend).flatMap((s) => kerbsAlong(src, s, everywhere));
+  assert.ok(Math.max(...kerbs.flatMap(ends).map((e) => Math.abs(e.nz))) > 1.06, 'longer than 1 where the edges are cut askew');
+  const g = kerbShape(kerbs);
+  const [p, normal, index] = [g.getAttribute('position'), g.getAttribute('normal'), g.getIndex()!];
+  for (let t = 0; t < index.count; t += 3) {
+    const [a, b, c] = [0, 1, 2].map((k) => new Vector3().fromBufferAttribute(p, index.getX(t + k))) as [Vector3, Vector3, Vector3];
+    const face = b.sub(a).cross(c.sub(a));
+    if (face.length() < 1e-6) continue;
+    for (const k of [0, 1, 2]) {
+      const n = new Vector3().fromBufferAttribute(normal, index.getX(t + k));
+      assert.ok(n.dot(face.normalize()) > 0.25, `${n.toArray()} on a face that looks to ${face.toArray()}`);
+      assert.ok(Math.abs(n.length() - 0.95) < 0.05, `${n.length()}`);
+    }
+  }
 });
 
 test('the shape faces up and towards the street on both sides of it', () => {
