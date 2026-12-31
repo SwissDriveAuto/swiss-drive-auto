@@ -163,14 +163,15 @@ export function makeGameVehicles(host: GameVehiclesHost) {
   }
 
   /**
-   * Makes the vehicles of `seat` beside the game, with the chosen look and its shaders: so the game does not stand
-   * still when the person gets in. What goes wrong is said when they do.
+   * Makes the vehicles of `seat` beside the game, with the chosen looks and their shaders, first those of the one that
+   * the person drives: so the game does not stand still when they get in or change the vehicle. What goes wrong is said
+   * when they do.
    */
   async function prepare(seat: Seat): Promise<void> {
     const d = await vehiclesOf(seat, false);
     if (typeof d === 'string' || game.disposed) return;
     const chosen = await dressVehicles(seat, d);
-    if (!game.disposed) await renderer.compileAsync(chosen, seat.camera, scene);
+    for (const root of new Set([chosen, d.model.root, d.bikeModel.root, d.kartModel.root])) if (!game.disposed) await renderer.compileAsync(root, seat.camera, scene);
   }
 
   /** Gets into the vehicle, or returns why not ('' when it is said already, or there is nothing to say). `wanted`: asked once the roads are there, false when it is too late for it. */

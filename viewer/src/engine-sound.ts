@@ -102,22 +102,39 @@ export function engineLoop(v: EngineVoice, sampleRate: number): Float32Array<Arr
   const out = new Float32Array(n);
   const rnd = random(v.name.length * 7919 + v.firing.length);
   const accents = v.accents ?? [1];
+  const len = Math.min(n, Math.ceil(v.ring * 8 * sampleRate));
+  // each tone of the exhaust turns on by the same angle from sample to sample, and the pulse fades by the same factor: a
+  // sine and a power for every sample took three times as long, while somebody waits to get in
+  const count = v.pipes.length;
+  const [sin, cos] = [new Float64Array(count), new Float64Array(count)];
+  const turns = v.pipes.map((f) => (2 * Math.PI * f) / sampleRate);
+  const [turnSin, turnCos] = [Float64Array.from(turns, Math.sin), Float64Array.from(turns, Math.cos)];
+  const fade = Math.exp(-1 / (v.ring * sampleRate));
   let k = 0;
   for (let c = 0; c < LOOP_CYCLES; c++) {
     for (const angle of v.firing) {
       const t0 = (c + angle / 720) * cycle + (rnd() - 0.5) * (v.even ? 0.0001 : 0.0004);
       const amp = accents[k++ % accents.length]! * (0.85 + rnd() * 0.3);
-      const len = Math.min(n, Math.ceil(v.ring * 8 * sampleRate));
       const start = Math.round(t0 * sampleRate);
-      const phase = v.pipes.map(() => (v.even ? 0 : rnd() * Math.PI * 2));
+      for (let j = 0; j < count; j++) {
+        const phase = v.even ? 0 : rnd() * Math.PI * 2;
+        sin[j] = Math.sin(phase);
+        cos[j] = Math.cos(phase);
+      }
+      let env = amp;
       for (let i = 0; i < len; i++) {
-        const t = i / sampleRate;
-        const env = Math.exp(-t / v.ring) * Math.min(1, t * sampleRate / 12);
         let x = 0;
-        v.pipes.forEach((f, j) => (x += Math.sin(2 * Math.PI * f * t + phase[j]!) / (j + 1)));
+        for (let j = 0; j < count; j++) {
+          const a = sin[j]!;
+          const b = cos[j]!;
+          x += a / (j + 1);
+          sin[j] = a * turnCos[j]! + b * turnSin[j]!;
+          cos[j] = b * turnCos[j]! - a * turnSin[j]!;
+        }
         x = x * (1 - v.rough) + (rnd() * 2 - 1) * v.rough * 1.6;
         // the loop wraps around, so a pulse at its end rings on at its start
-        out[(start + i) % n]! += amp * env * x;
+        out[(start + i) % n]! += env * Math.min(1, i / 12) * x;
+        env *= fade;
       }
     }
   }
