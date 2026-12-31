@@ -137,12 +137,36 @@ test('a round ramp that is open all around: no wheel falls or jumps at the door 
       }
     }
   }
+  // angles below 0, with a corner of the hall between two steps (it is on the other side of the ramp then)
+  const below = scene('lugano-piazza-castello', (g) => ({
+    ...g,
+    stairs: [],
+    ramps: g.ramps.map((r) => ({ ...(r as RoundRamp), street: undefined, rim: 0, landing: [-100, -20] as [number, number] })),
+    floors: g.floors.map((f) => ({ depth: f.depth, clear: f.clear, outline: [[60, -30], [60, 0], [13.6, 0], { around: [0, 0], radius: 13.6, from: 0, to: -88 }, [0.4746, -30]] })),
+  }));
+  for (const f of below.g.floors) for (let a = -86; a < -22; a += 0.31) for (let r = 13.55; r < 13.63; r += 0.002) {
+    const [x, z] = below.toWorld(...onCircle([0, 0], r, a));
+    const y = below.g.height - f.depth;
+    assert.ok(Math.abs(below.garages.groundAt(x, z, y, below.terrain(x, z))! - y) < 0.05, `a fall at ${a.toFixed(1)} degrees, ${r.toFixed(3)} m`);
+  }
   const s = scene('lugano-piazza-castello', open(2.5, 91.7, 2));
   const way: [number, number][] = [[9, 21], [0, 17], [-5, 13], [-9, 7.5], ...circle(11.4, 160, 428), [-1.5, 12.2], [-6, 14], [-14, 11], [-24, 8]];
   put(s, way[0]!, way[1]!);
   const { jump, lowest } = drive(s, way);
   assert.ok(jump < 0.03, `${jump}`);
   assert.ok(Math.abs(lowest - (s.g.height - s.g.floors[0]!.depth)) < 0.03, `${lowest - s.g.height}`);
+});
+
+test('a straight ramp that ends 4 cm before its hall has a floor there', () => {
+  const s = scene('straight', (g) => ({ ...g, ramps: g.ramps.map((r) => (r.kind === 'straight' ? { ...r, to: [r.to[0] + 0.04, r.to[1]] as [number, number] } : r)) }));
+  const r = s.g.ramps[0]!;
+  assert.ok(r.kind === 'straight');
+  const y = s.g.height - s.g.floors[r.floor]!.depth;
+  for (let x = -0.2; x < 0.2; x += 0.003) {
+    const [wx, wz] = s.toWorld(r.to[0] + x, r.to[1]);
+    const floor = s.world.groundAt(wx, wz, y + 0.5, 3);
+    assert.ok(floor !== undefined && Math.abs(floor - y) < 0.05, `${x.toFixed(3)}: ${floor}`);
+  }
 });
 
 test('a person walks down the stairs to both floors, along the hall, and out by the ramp', () => {

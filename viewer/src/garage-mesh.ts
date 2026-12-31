@@ -233,6 +233,12 @@ function parapet(b: Builder, a: Vec2, c: Vec2, height: number, ground: (x: numbe
 
 // ---------------------------------------------------------------- ramps
 
+/**
+ * A strip of floor under the joint between a ramp and a hall, m: so far to each side, and so little below both. The numbers of the two
+ * may differ by a few centimetres, and the corners of two arcs do not meet: without it, a wheel falls through the gap.
+ */
+const SILL = { half: 0.06, below: 0.003 };
+
 function straightRamp(b: Builder, g: Garage, r: StraightRamp, at: (depth: number) => number, ground: (x: number, y: number) => number): void {
   const f = g.floors[r.floor]!;
   const { open, length, depthAt } = openLength(r, f);
@@ -260,6 +266,8 @@ function straightRamp(b: Builder, g: Garage, r: StraightRamp, at: (depth: number
       parapet(b, d, e, g.parapet, ground);
     }
   }
+  const sill = at(f.depth) - SILL.below;
+  b.sheet([point(length - SILL.half, -half), point(length + SILL.half, -half), point(length + SILL.half, half), point(length - SILL.half, half)], [], () => sill, true, COLOURS.ramp, KIND.plain, HALL);
   // the end of the opening: the street's edge
   if (open < length) {
     const [p, q] = [point(open, -half), point(open, half)];
@@ -305,12 +313,8 @@ function roundRamp(b: Builder, g: Garage, r: RoundRamp, at: (depth: number) => n
     const under = Math.min(1, Math.max(0, (degrees - shade) / 50));
     return { sky: (1 - spiral.depthAt(degrees) / 5.5) * (1 - under), lamp: 0.08 + 0.42 * under };
   };
-  const turned = (d: number): number => Math.round((((d % 360) + 360) % 360) * 1e6) / 1e6;
-  /** Corners of the floors on the circle. */
-  const corners = new Set(g.floors.flatMap((f) => ringOf(f.outline)).filter((p) => Math.abs(Math.hypot(p[0] - around[0], p[1] - around[1]) - r.outside) < 0.1).map((p) => turned(degreesOf(p, around))));
-  // whole steps, so the corners lie on those of the outer wall and of the opening; and at each corner of a floor, or a hairline gap stays between the two where a wheel falls through
-  const joints = [...corners].flatMap((c) => spiral.landings.map((_, i) => c + 360 * (i + 1))).filter((d) => d < spiral.end && spiral.landings.some(([l0, l1]) => d > l0 && d < l1));
-  const steps = [...new Set([spiral.start, ...arcSteps(spiral.start, spiral.end), ...joints, spiral.end])].sort((p, q) => p - q);
+  // whole steps, so the corners lie on those of the outer wall and of the opening
+  const steps = [...new Set([spiral.start, ...arcSteps(spiral.start, spiral.end), spiral.end])].sort((p, q) => p - q);
   const rings = [r.core, (r.core + r.divider) / 2, r.divider, (r.divider + r.outside) / 2, r.outside];
   for (let i = 0; i + 1 < steps.length; i++) {
     const [s, t] = [steps[i]!, steps[i + 1]!];
@@ -332,6 +336,12 @@ function roundRamp(b: Builder, g: Garage, r: RoundRamp, at: (depth: number) => n
       // (the flat part at the ground has one ceiling with the street)
       if (s + 360 < spiral.end) b.sheet(cell, [], (x, y) => (t <= r.top[1] + 1 ? cover : Math.min(heightOf(x, y) - SLAB, s < r.top[1] + 30 ? cover : Infinity)), false, COLOURS.ceiling, KIND.boards, { sky: 0.15, lamp: 0.45 });
     }
+    spiral.landings.forEach(([l0, l1], n) => {
+      if (t <= l0 || s >= l1) return;
+      const floor = at(g.floors[n]!.depth);
+      const [inside, beyond] = [r.outside - SILL.half, r.outside + SILL.half];
+      b.sheet([point(inside, s), point(beyond, s), point(beyond, t), point(inside, t)], [], (x, y) => Math.min(floor, heightOf(x, y)) - SILL.below, true, COLOURS.ramp, KIND.plain, HALL);
+    });
     // the low wall between the lanes, not where they cross
     const middle = (s + t) / 2;
     const free = [r.top[1] + 27 >= middle, ...spiral.landings.map(([l0, l1]) => middle > l0 - 8 && middle < l1 + 5)].some(Boolean);
@@ -356,6 +366,9 @@ function roundRamp(b: Builder, g: Garage, r: RoundRamp, at: (depth: number) => n
     while (d + 360 <= spiral.end + 1e-6) d += 360;
     return d;
   };
+  const turned = (d: number): number => Math.round((((d % 360) + 360) % 360) * 1e6) / 1e6;
+  /** Corners of the floors on the circle. */
+  const corners = new Set(g.floors.flatMap((f) => ringOf(f.outline)).filter((p) => Math.abs(Math.hypot(p[0] - around[0], p[1] - around[1]) - r.outside) < 0.1).map((p) => turned(degreesOf(p, around))));
   // (also cut where the lanes meet the floors, and where the outline of a floor leaves the circle; such a corner lies on the straight side of the circle, as the floor's outline does)
   const onSide = (radius: number, degrees: number): Vec2 => {
     if (corners.has(degrees)) return point(radius, degrees);
