@@ -188,7 +188,7 @@ export class ClassRaster {
     }
   }
 
-  /** Per pixel of `size / factor`, the share of its samples that are grass in one of these polygons; undefined for none. */
+  /** Per pixel of `size / factor`, the share of its samples that are grass, or a wood's floor, in one of these polygons; undefined for none. */
   lawn(polygons: readonly Polygon[], factor: number): Uint8Array | undefined {
     const mown = new ClassRaster(this.rect, this.size);
     for (const p of polygons) mown.fillPolygon(flatRings(p), 'asphalt');
@@ -196,7 +196,7 @@ export class ClassRaster {
     const lawn = new Uint8Array(out * out);
     const grass = CLASS_INDEX.get('grass')!;
     const count = new Uint16Array(out * out);
-    for (let k = 0; k < this.data.length; k++) if (mown.data[k] && this.data[k] === grass) count[Math.floor(Math.floor(k / this.size) / factor) * out + Math.floor((k % this.size) / factor)]!++;
+    for (let k = 0; k < this.data.length; k++) if (mown.data[k] && (this.data[k] === grass || FORESTED.has(this.data[k]!))) count[Math.floor(Math.floor(k / this.size) / factor) * out + Math.floor((k % this.size) / factor)]!++;
     for (let i = 0; i < lawn.length; i++) lawn[i] = Math.round((count[i]! / factor ** 2) * 255);
     return lawn.some(Boolean) ? lawn : undefined;
   }

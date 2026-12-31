@@ -75,8 +75,8 @@ const COVER_VERSION = 5;
 const AREAS_VERSION = 1;
 /** Version of how the ground layer paints the paved ground of airports: only in the keys of the tiles that have some. */
 const TARMAC_VERSION = 1;
-/** Version of the lawns of the parks in the ground layer: only in the keys of the tiles that have some. */
-const LAWN_VERSION = 1;
+/** Version of the lawns of the parks in the ground layer: only in the keys of the tiles that have some. 2: also under the trees of a park. */
+const LAWN_VERSION = 2;
 /** Version of the vineyards in the ground layer: only in the keys of the tiles that have some. Of their data the walls of the survey are in this part; the file of swissTLM3D and the table `cover` of the survey are in every key. */
 const VINES_VERSION = 1;
 /** Version of the looks of the buildings of airports (airport-buildings.ts): only in the keys of the tiles that have some. */

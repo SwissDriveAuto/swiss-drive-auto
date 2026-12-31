@@ -418,8 +418,11 @@ float vtLeafy;`;
 // one look at the picture gives the light, the slopes and the cover; smooth edges where there are samples for them
 const COLOUR = /* glsl */ `
   vtLeafy = step(1.5, vtCard.z);
-  vtLeaf = texture2D(vtLeaves, vtTwigUv);
   {
+    // (the inside of a crown shows the middle of the picture, folded: its corners are empty)
+    vec2 cell = floor(vtTwigUv * 2.0);
+    vec2 inner = 0.25 + 0.5 * abs(mod(2.0 * (vtTwigUv * 2.0 - cell), 2.0) - 1.0);
+    vtLeaf = texture2D(vtLeaves, vtCard.z > 0.5 && vtCard.z < 1.5 ? (cell + inner) * 0.5 : vtTwigUv);
     float edge = max(fwidth(vtLeaf.a), 0.04);
     float cover = mix(1.0, clamp((vtLeaf.a - 0.5) / edge + 0.5, 0.0, 1.0), vtLeafy);
     #ifndef VT_MSAA
@@ -429,7 +432,7 @@ const COLOUR = /* glsl */ `
     diffuseColor.a = cover;
     float l = 2.0 * vtLeaf.r;
     // (deep in the crown the gaps are dark, not open)
-    if (vtCard.z > 0.5 && vtLeafy < 0.5) l *= 0.25 + 0.75 * smoothstep(0.2, 0.7, vtLeaf.a);
+    if (vtCard.z > 0.5 && vtLeafy < 0.5) l *= 0.4 + 0.6 * smoothstep(0.2, 0.7, vtLeaf.a);
     // leaves in the light are yellower, those behind others cooler
     diffuseColor.rgb = vtLook.rgb * l * mix(vec3(1.0), mix(vec3(0.84, 0.96, 1.2), vec3(1.12, 1.03, 0.72), clamp(l - 0.5, 0.0, 1.0)), vtLeafy);
   }`;

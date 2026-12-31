@@ -167,15 +167,15 @@ export function groundDetailData(size = DETAIL_SIZE): { a: Uint8Array; b: Uint8A
 
 /** Colours (linear) of the surfaces. The sky the water reflects comes from the light look (lighting.ts). */
 const PALETTE = {
-  grass: [0.092, 0.11, 0.048],
-  grassDry: [0.134, 0.144, 0.064],
+  grass: [0.076, 0.112, 0.034],
+  grassDry: [0.12, 0.141, 0.053],
   grassAlpine: [0.15, 0.14, 0.07],
   /** The mown grass of a park. */
-  lawn: [0.062, 0.108, 0.026],
+  lawn: [0.056, 0.11, 0.023],
   broadleaf: [0.03, 0.062, 0.016],
   broadleafBare: [0.075, 0.064, 0.052],
   conifer: [0.018, 0.04, 0.02],
-  forestFloor: [0.058, 0.068, 0.03],
+  forestFloor: [0.058, 0.076, 0.028],
   rock: [0.17, 0.16, 0.145],
   scree: [0.25, 0.24, 0.22],
   snow: [0.8, 0.84, 0.9],
@@ -188,6 +188,9 @@ const PALETTE = {
 } as const;
 
 const vec3 = (c: readonly number[]) => `vec3(${c.map((x) => x.toFixed(4)).join(', ')})`;
+
+/** × the light of the sky on grass: it passes from blade to blade, so the shade on a lawn is lighter and greener than on a stone. Shared with grass.ts. */
+export const GRASS_SKY_GLSL = 'vec3(1.36, 1.3, 1.02)';
 
 /** The colour of the ground between a forest's trunks. */
 export const FOREST_FLOOR_GLSL = vec3(PALETTE.forestFloor);
@@ -290,6 +293,8 @@ float vtWater;
 vec3 vtWaterLight;
 // the relief of the ground, its slope to the east and to the south
 vec2 vtGroundSlope = vec2(0.0);
+// how much of the point is grass, for the light of the sky on it
+float vtGrassy = 0.0;
 ${PHOTO_GLSL}
 ${SKY_PHOTO_GLSL}
 ${WATER_MIRROR_GLSL}
@@ -372,7 +377,8 @@ vec3 vtGroundColour() {
 #ifdef VT_LAWN
   // (what people laid out keeps its edges)
   float mown = smoothstep(0.2, 0.8, texture2D(vtLawn, vtGUv).r);
-  gc = mix(gc * (0.55 + 0.9 * gd), vtLawnTint(gc) * (0.74 + 0.52 * gd), mown);
+  vec3 lawnCol = vtLawnTint(gc) * (0.74 + 0.52 * gd);
+  gc = mix(gc * (0.55 + 0.9 * gd), lawnCol, mown);
 #else
   gc *= 0.55 + 0.9 * gd;
 #endif
@@ -382,6 +388,10 @@ vec3 vtGroundColour() {
   fc *= (0.45 + 1.1 * dA2.g) * (0.85 + 0.3 * macro);
   // close by the crowns are trees of their own: between them the forest floor, leaf litter and shaded grass
   vec3 floorCol = ${FOREST_FLOOR_GLSL} * (0.45 + 1.1 * gd) * (0.8 + 0.4 * dB1.a);
+#ifdef VT_LAWN
+  // (the trees of a park stand on its lawn)
+  floorCol = mix(floorCol, lawnCol, mown);
+#endif
   fc = mix(floorCol, fc, smoothstep(120.0, 700.0, dist));
   // rock: projected from the three sides on steep faces
   float rd = dA1.b;
@@ -412,6 +422,7 @@ vec3 vtGroundColour() {
     snow += taken.x + taken.y + taken.z + taken.w + forest * lieForest;
     forest *= 1.0 - lieForest;
   }
+  vtGrassy = grass + forest * (1.0 - smoothstep(120.0, 700.0, dist));
   vec3 col = gc * grass + fc * forest + rc * rock + sc * scree + snc * snow + wc * water + wlc * wet + grc * gravel + ac * asphalt;
 #ifdef VT_VINES
   // (over the snow: the vines stand out of it)
@@ -517,7 +528,8 @@ export class GroundLook {
         .replace('#include <common>', `#include <common>${FRAGMENT_HEAD}`)
         .replace('#include <map_fragment>', `#include <map_fragment>${MAP_BODY}`)
         .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>${NORMAL_BODY}`)
-        .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>${EMISSIVE_BODY}`);
+        .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>${EMISSIVE_BODY}`)
+        .replace('#include <aomap_fragment>', `#include <aomap_fragment>\n  reflectedLight.indirectDiffuse *= mix(vec3(1.0), ${GRASS_SKY_GLSL}, vtGrassy);`);
     };
     m.customProgramCacheKey = () => 'vt-ground';
     return m;
