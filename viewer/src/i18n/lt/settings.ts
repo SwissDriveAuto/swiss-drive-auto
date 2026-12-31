@@ -275,7 +275,7 @@ export const settings: Messages<typeof en> = {
   'settings.option.grassDetail.label': 'Žolė',
   'settings.option.grassDetail.note': 'žolės stiebeliai aplink tave žaidimo išvaizdoje; žemesnis lygis siekia mažiau toli ir yra retesnis; kaip grafikos kokybė, žolė yra tik vidutinėje ir aukštoje; šalia tavęs esančių vynuogynų vynmedžiai taip pat priklauso nuo šio nustatymo',
   'settings.option.surfaces.label': 'Tikri paviršiai',
-  'settings.option.surfaces.note': 'tikro asfalto, grindinio, žolės, tinko ir čerpių nuotraukos netoli tavęs; tik vidutinė ir aukšta; išjungus veikia greičiau',
+  'settings.option.surfaces.note': 'tikro asfalto, grindinio, žolės, tinko ir čerpių nuotraukos netoli tavęs ir kambariai už langų; tik vidutinė ir aukšta; išjungus veikia greičiau',
   'settings.option.photoLeaves.label': 'Tikri lapai',
   'settings.option.photoLeaves.note': 'nufotografuoti medžių lapai, eglių šakos ir žievė; tik vidutinė ir aukšta, parkuose ir miškuose kainuoja šiek tiek laiko',
   'settings.option.pavements.label': 'Pakelti šaligatviai',

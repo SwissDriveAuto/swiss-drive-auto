@@ -72,6 +72,21 @@ test('fronts down a street keep their windows, until a pixel is as wide as a win
   expect(await share(1.2), 'the mean of the wall from afar').toBeLessThan(0.02);
 });
 
+test('one looks into rooms behind the windows, and they turn as one walks past', async ({ page }) => {
+  await page.addScriptTag({ content: code });
+  const walls = await page.evaluate(
+    (list) => {
+      const { behind } = window as unknown as { behind(w: MadeWall): { rooms: number; turned: number } };
+      return list.map((w) => behind(w));
+    },
+    Array.from({ length: 12 }, (_, i): MadeWall => ({ material: TOWN, seed: i * 10 + 3, ground: [0, 0] })),
+  );
+  const [rooms, turned] = walls.reduce(([a, b], w) => [a! + w.rooms, b! + w.turned], [0, 0]);
+  // (a wall has 480 × 440 pixels)
+  expect(rooms, 'one sees more than a dark pane').toBeGreaterThan(12 * 480 * 440 * 0.02);
+  expect(turned, 'and something else from the other side').toBeGreaterThan(0.4 * rooms!);
+});
+
 test('a high hall is no plain surface, its neighbours differ, and its lit windows are the windows of the day', async ({ page }) => {
   await page.addScriptTag({ content: code });
   const halls = await page.evaluate(

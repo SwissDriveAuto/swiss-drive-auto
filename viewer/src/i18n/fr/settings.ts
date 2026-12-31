@@ -270,7 +270,7 @@ export const settings: Messages<typeof en> = {
   'settings.option.grassDetail.label': 'Herbe',
   'settings.option.grassDetail.note': 'les brins d’herbe autour de toi dans l’aspect jeu ; un niveau plus bas va moins loin et est plus clairsemé ; comme la qualité graphique, seules moyenne et haute ont de l’herbe ; les vignes proches de toi suivent aussi ce réglage',
   'settings.option.surfaces.label': 'Surfaces réelles',
-  'settings.option.surfaces.note': 'des photos d’asphalte, de pavés, d’herbe, de crépi et de tuiles réels près de toi ; moyenne et haute seulement ; plus rapide si c’est désactivé',
+  'settings.option.surfaces.note': 'des photos d’asphalte, de pavés, d’herbe, de crépi et de tuiles réels près de toi, et des pièces derrière les fenêtres ; moyenne et haute seulement ; plus rapide si c’est désactivé',
   'settings.option.photoLeaves.label': 'Vraies feuilles',
   'settings.option.photoLeaves.note': 'feuilles, branches de sapin et écorce photographiées sur les arbres ; moyenne et haute seulement, coûte un peu de temps dans les parcs et les bois',
   'settings.option.pavements.label': 'Trottoirs surélevés',

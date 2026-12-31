@@ -274,7 +274,7 @@ export const settings: Messages<typeof en> = {
   'settings.option.grassDetail.label': 'Iarbă',
   'settings.option.grassDetail.note': 'firele de iarbă din jurul tău în aspectul de joc; un nivel mai scăzut ajunge mai puțin departe și e mai rar; ca la calitatea grafică, doar medie și ridicată au iarbă; și vița-de-vie din podgoriile de lângă tine urmează această setare',
   'settings.option.surfaces.label': 'Suprafețe reale',
-  'settings.option.surfaces.note': 'fotografii de asfalt, pavaj, iarbă, tencuială și țigle reale în apropierea ta; doar la medie și ridicată; mai rapid când e oprit',
+  'settings.option.surfaces.note': 'fotografii de asfalt, pavaj, iarbă, tencuială și țigle reale în apropierea ta și camere în spatele ferestrelor; doar la medie și ridicată; mai rapid când e oprit',
   'settings.option.photoLeaves.label': 'Frunze reale',
   'settings.option.photoLeaves.note': 'frunze, crengi de brad și scoarță fotografiate pe copaci; doar la medie și ridicată, costă puțin timp în parcuri și păduri',
   'settings.option.pavements.label': 'Trotuare înălțate',

@@ -270,7 +270,7 @@ export const settings: Messages<typeof en> = {
   'settings.option.grassDetail.label': 'Çimen',
   'settings.option.grassDetail.note': 'oyun görünümünde etrafındaki çimen yaprakları; daha düşük bir seviye daha az uzağa ulaşır ve daha seyrektir; grafik kalitesi gibi, yalnızca orta ve yüksekte çimen vardır; yakınındaki bağların asmaları da bu ayarı izler',
   'settings.option.surfaces.label': 'Gerçek yüzeyler',
-  'settings.option.surfaces.note': 'yakınındaki asfalt, kaldırım taşı, çimen, sıva ve kiremitler için gerçek fotoğraflar; yalnızca orta ve yüksek; kapalıyken daha hızlı',
+  'settings.option.surfaces.note': 'yakınındaki asfalt, kaldırım taşı, çimen, sıva ve kiremitler için gerçek fotoğraflar ve pencerelerin ardındaki odalar; yalnızca orta ve yüksek; kapalıyken daha hızlı',
   'settings.option.photoLeaves.label': 'Gerçek yapraklar',
   'settings.option.photoLeaves.note': 'ağaçlarda fotoğraflanmış yapraklar, köknar dalları ve kabuk; yalnızca orta ve yüksek, parklarda ve ormanlarda biraz zaman harcar',
   'settings.option.pavements.label': 'Yükseltilmiş kaldırımlar',

@@ -270,7 +270,7 @@ export const settings: Messages<typeof en> = {
   'settings.option.grassDetail.label': 'Bari',
   'settings.option.grassDetail.note': 'fijet e barit rreth teje në pamjen e lojës; një nivel më i ulët arrin më pak larg dhe është më i rrallë; si cilësia grafike, vetëm mesatare dhe e lartë kanë bar; edhe hardhitë e vreshtave pranë teje ndjekin këtë cilësim',
   'settings.option.surfaces.label': 'Sipërfaqe reale',
-  'settings.option.surfaces.note': 'fotografi të asfaltit, kalldrëmit, barit, suvasë dhe tjegullave të vërteta pranë teje; vetëm mesatare dhe e lartë; më e shpejtë kur është fikur',
+  'settings.option.surfaces.note': 'fotografi të asfaltit, kalldrëmit, barit, suvasë dhe tjegullave të vërteta pranë teje, dhe dhoma pas dritareve; vetëm mesatare dhe e lartë; më e shpejtë kur është fikur',
   'settings.option.photoLeaves.label': 'Gjethe të vërteta',
   'settings.option.photoLeaves.note': 'gjethe, degë bredhi dhe lëvore të fotografuara në pemë; vetëm mesatare dhe e lartë, kushton pak kohë në parqe dhe pyje',
   'settings.option.pavements.label': 'Trotuare të ngritura',

@@ -270,7 +270,7 @@ export const settings: Messages<typeof en> = {
   'settings.option.grassDetail.label': 'Relva',
   'settings.option.grassDetail.note': 'as folhas de relva à tua volta no aspeto do jogo; um nível mais baixo chega menos longe e é mais ralo; como a qualidade gráfica, só média e alta têm relva; as videiras das vinhas perto de ti também seguem esta opção',
   'settings.option.surfaces.label': 'Superfícies reais',
-  'settings.option.surfaces.note': 'fotografias de asfalto, calçada, relva, reboco e telhas reais perto de ti; só média e alta; mais rápido quando desligado',
+  'settings.option.surfaces.note': 'fotografias de asfalto, calçada, relva, reboco e telhas reais perto de ti, e divisões atrás das janelas; só média e alta; mais rápido quando desligado',
   'settings.option.photoLeaves.label': 'Folhas reais',
   'settings.option.photoLeaves.note': 'folhas, ramos de abeto e casca fotografados nas árvores; só média e alta, custa algum tempo em parques e bosques',
   'settings.option.pavements.label': 'Passeios elevados',

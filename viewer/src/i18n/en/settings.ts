@@ -268,7 +268,7 @@ export const settings = {
   'settings.option.grassDetail.label': 'Grass',
   'settings.option.grassDetail.note': 'the blades of grass around you in the game look; a lower level reaches less far and is thinner; as the graphics quality, only medium and high have grass; the vines of the vineyards near you follow it too',
   'settings.option.surfaces.label': 'Real surfaces',
-  'settings.option.surfaces.note': 'photographs of real asphalt, paving, grass, plaster and roof tiles close to you; medium and high only; faster when off',
+  'settings.option.surfaces.note': 'photographs of real asphalt, paving, grass, plaster and roof tiles close to you, and rooms behind the windows; medium and high only; faster when off',
   'settings.option.photoLeaves.label': 'Real leaves',
   'settings.option.photoLeaves.note': 'photographed leaves, fir branches and bark on the trees; medium and high only, costs some time in parks and woods',
   'settings.option.pavements.label': 'Raised pavements',

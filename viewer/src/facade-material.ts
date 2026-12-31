@@ -20,7 +20,8 @@
  *   the open loggias of blocks lie behind the wall's face (the view ray is
  *   followed to their plane), with reveals and the shadow the sun throws into
  *   them. Glass is dark with the sky, its clouds and a skyline mirrored by a
- *   Fresnel term (sky-mirror.ts). Plaster weathers: stains and dirt below the sills
+ *   Fresnel term (sky-mirror.ts); close by one looks through it into rooms and shops
+ *   (facade-rooms.ts). Plaster weathers: stains and dirt below the sills
  *   of old houses, and gaps with bricks behind them in a few; rain pipes at the
  *   corners, air conditioners under some windows of blocks.
  * - **Churches and chapels** (walls with a negative length) have one row of
@@ -48,6 +49,7 @@ import { BackSide, DoubleSide, MeshLambertMaterial, type BufferGeometry, type Ma
 import { CHURCH_WALL, CHURCH_WINDOW_SHARE, CLOCK, FACADE_PALETTES, FACADE_UNIT, FLOOR0, GRAND_CODE, GRAND_STOREY, GROUND_SILL, HALL_ACCENTS, HALL_HIGH, MODERN_COLOURS, ROOF_PATTERN_AVERAGE, SHUTTER_COLOURS, STOREY_EXTRA, TOWN_TALL, WINDOW_AVERAGE, WINDOW_CLEAR, WINDOW_MARGIN, WINDOW_SHARE, WINDOW_SIZES, type Rgb } from '../../tools/map/facade-style.ts';
 import { GROUND_KNOTS, TOP_UNIT } from './facade-ground.ts';
 import { AIRPORT_GLSL } from './facade-airport.ts';
+import { ROOM_GLSL } from './facade-rooms.ts';
 import { PHOTO_GLSL, photoLayer, photoScale, photoUniforms } from './photo-surfaces.ts';
 import { byte, cellular, fbm, noise, tilingTexture } from './procedural.ts';
 import { snowOn } from './snow-cover.ts';
@@ -174,6 +176,7 @@ ${SKY_MIRROR_GLSL}
 ${WINDOW_LIGHT_GLSL}
 ${TOWN_LIGHTS_GLSL}
 ${AIRPORT_GLSL}
+${ROOM_GLSL}
 // an opening hw to each side of x = 0 and h high from y = 0, with a round or a pointed top
 float vtArch(float x, float y, float hw, float h, bool pointed, float w) {
   float s = h - (pointed ? 1.732 * hw : hw);
@@ -725,17 +728,33 @@ const WALL_FRAGMENT_BODY = `
       // One stable choice per bay and storey. Lowered blinds screen the sky reflection.
       float state = vtHash(vec2(j * 1.3 + fkey, k * 2.1));
       float drop = mix(0.22, 0.88, smoothstep(0.67, 1.0, state));
-      float blind = step(0.67, state) * vtBox(wh - yi, 0.0, wh * drop, pv);
+      float blind = step(shop ? 0.9 : 0.67, state) * vtBox(wh - yi, 0.0, wh * drop, pv);
       if (band) {
         // Keep the lighter curtains within each industrial bay.
         blind = 0.5 * step(0.75, state) * vtBox(x, -halfW, halfW, pu) * vtBox(y, wh * 0.35, wh, pv);
       }
-      vec3 glassCol = mix(vec3(0.035, 0.04, 0.045), vec3(0.40, 0.37, 0.31) * (0.9 + 0.1 * step(0.5, fract(yi / 0.09))), blind);
-      // net curtains drawn to the sides of many rooms, and the dim depth of the room behind
+      // close by one looks into a room (facade-rooms.ts)
+      vec3 behind = vec3(0.035, 0.04, 0.045);
+      vec3 lampLit = vec3(1.0);
+      float roomy = 0.0;
+#ifndef VT_FACADE_LOW
+      roomy = band ? 0.0 : (1.0 - smoothstep(0.06, 0.14, pw)) * vtPhotoOn;
+      if (roomy > 0.0 && blind < 0.99 && inGlass * inWin > 0.0) {
+        float away = length(vViewPosition) / sqrt(1.0 + dot(eyeK, eyeK));
+        // (a shop lies behind three windows)
+        float span = shop ? 3.0 : 1.0;
+        vec4 size = vec4(0.5 * span * bay - 0.06, floorY - wb, floorY + (k < 0.5 ? h0 : storey) - 0.25 - wb, vtHash(vec2(floor(j / span) * 5.1 + fkey, k * 2.7 + 0.4)));
+        vec2 at = vec2(xi + (shop ? (mod(j, 3.0) - 1.0) * bay : 0.0), yi);
+        behind = mix(behind, vtInside(at, eyeK, sunK, size, vec4(halfW, wh, sunOn, shop ? bay : 100.0), shop, vec2(pu, pv), away, lampLit), roomy);
+      }
+#endif
+      vec3 glassCol = mix(behind, vec3(0.40, 0.37, 0.31) * (0.9 + 0.1 * step(0.5, fract(yi / 0.09))), blind);
+      // net curtains drawn to the sides of many rooms
+      float net = 0.0;
       if (!band && !shop && mat != 4) {
         // (the folds go before they are thinner than a pixel)
         float fold = 1.0 - smoothstep(0.015, 0.045, pu);
-        float net = step(0.3, vtHash(vec2(j * 3.1 + fkey, k * 1.9))) * smoothstep(0.16, 0.3, abs(xi) / ww + 0.04 * fold * sin(xi * 70.0));
+        net = step(0.3, vtHash(vec2(j * 3.1 + fkey, k * 1.9))) * smoothstep(0.16, 0.3, abs(xi) / ww + 0.04 * fold * sin(xi * 70.0));
         glassCol = mix(glassCol, vec3(0.30, 0.295, 0.28) * (0.85 + 0.15 * fold * sin(xi * 90.0)), net * (1.0 - blind) * 0.75);
       }
       col = mix(col, glassCol * shade, inGlass * inWin);
@@ -762,7 +781,7 @@ const WALL_FRAGMENT_BODY = `
       }
       if (home > 0.0 && !(shutters && state < 0.22)) {
         // each window by its place in the wall; halls light several bays in one
-        float h = vtHash(band ? vec2(floor(j / 5.0) * 3.7 + fkey, 1.0 + k * 5.3) : vec2(j * 7.7 + fkey, k * 5.3 + 0.7));
+        float h = vtHash(band ? vec2(floor(j / 5.0) * 3.7 + fkey, 1.0 + k * 5.3) : vec2((shop ? floor(j / 3.0) : j) * 7.7 + fkey, k * 5.3 + 0.7));
         if (h < (shop ? 0.85 : home)) {
           // the lamp hangs from the ceiling; curtains and blinds screen it
           float look = 0.6 + 0.4 * clamp(yi / wh, 0.0, 1.0);
@@ -770,7 +789,7 @@ const WALL_FRAGMENT_BODY = `
           look *= 1.0 - 0.45 * blind;
           // from afar the share of the pixel that is window
           float seen = 0.85 * vtBox(x, -0.5 * ww, 0.5 * ww, pu) * vtBox(y, 0.0, wh, pv);
-          room = vtRoomColour(fract(h * 17.3)) * (look * mix(seen, inGlass * inWin, smoothstep(0.35, 0.12, pw)));
+          room = vtRoomColour(fract(h * 17.3)) * mix(vec3(look), lampLit, roomy * (1.0 - blind) * (1.0 - 0.75 * net)) * mix(seen, inGlass * inWin, smoothstep(0.35, 0.12, pw));
         }
       }
     }
@@ -868,7 +887,7 @@ const WALL_FRAGMENT_BODY = `
       float porch = vtHash(vec2(fkey, 12.7));
       if (home > 0.0 && mat != 3) {
         // the hall behind the glass, and at every other door a lamp above it that lights the wall
-        room = mix(room, vtRoomColour(0.4) * 0.5, dglass * inLeaf);
+        room = mix(room, vtRoomColour(0.4) * (0.28 + 0.3 * smoothstep(1.0, 2.2, dy)), dglass * inLeaf);
         vec2 at = vec2(u - dc, v - dTop - 0.25);
         float r2 = dot(at, at);
         if (porch < 0.55) room += vtRoomColour(porch) * fine * (col * 0.9 * exp(-0.9 * r2) + 1.1 * smoothstep(0.013, 0.005, r2));
