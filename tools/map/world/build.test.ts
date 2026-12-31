@@ -546,15 +546,15 @@ describe('world build', () => {
   it('gives the streets of a town pavements by the rule, but not in a world of other open data', async () => {
     const gpkg = path.join(fx.dataDir, 'town.gpkg');
     writeRoadsGpkg(gpkg, fixtureRoads());
-    // greenhouses in the west, houses in the east of the street
-    writeFootprints(gpkg, [-300, 100].flatMap((e0) => Array.from({ length: 16 }, (_, i) => ({ box: [c.e + e0 + (i % 4) * 50, c.n - 100 + Math.floor(i / 4) * 50, c.e + e0 + (i % 4) * 50 + 25, c.n - 75 + Math.floor(i / 4) * 50] as const, objektart: e0 < 0 ? 'Treibhaus' : 'Gebaeude' }))));
+    // greenhouses in the west, houses in the east of the street and around the one that is drawn
+    writeFootprints(gpkg, [-300, 50].flatMap((e0) => Array.from({ length: 16 }, (_, i) => ({ box: [c.e + e0 + (i % 4) * 50, c.n - 100 + Math.floor(i / 4) * 50, c.e + e0 + (i % 4) * 50 + 25, c.n - 75 + Math.floor(i / 4) * 50] as const, objektart: e0 < 0 ? 'Treibhaus' : 'Gebaeude' }))));
     const zip = path.join(fx.dataDir, 'town.gpkg.zip');
     await writeFile(zip, zipSync({ 'town.gpkg': new Uint8Array(await readFile(gpkg)) }));
     const roads = [{ entry: { ...opts.files.roads[0]!.entry, asset: 'town.gpkg.zip' }, file: zip }];
     const open = { attribution: 'x', datasets: {} };
     const paved = async (name: string, files: Partial<WorldBuildOptions['files']>) => {
       const dir = path.join(fx.dataDir, name);
-      const { manifest: m, run } = await buildWorld({ ...opts, out: dir, files: { ...opts.files, roads, ...files }, layers: ['terrain', 'ground'] });
+      const { manifest: m, run } = await buildWorld({ ...opts, out: dir, files: { ...opts.files, roads, ...files }, layers: ['terrain', 'buildings', 'ground'] });
       assert.deepEqual(run.failed, []);
       // the pixel (5 m) from the middle of the street to its south: the street alone covers half of it
       return Promise.all([-250, 200].map(async (e) => {
@@ -567,6 +567,13 @@ describe('world build', () => {
     assert.deepEqual(await paved('world-town', {}), [false, true]);
     assert.deepEqual(await paved('world-town-open', { open }), [false, false], 'its areas are in the data');
     assert.deepEqual(await paved('world-town-strip', { open: { ...open, mixed: true } }), [false, true], 'the Swiss side of a strip across the border');
+    // nor do the yards of its houses change there: those of open data are paved in a town, as nothing else says what they are
+    const ground = async (name: string): Promise<string[]> => {
+      const dir = path.join(fx.dataDir, name, 'ground');
+      return Promise.all((await readdir(dir, { recursive: true })).filter((f) => f.endsWith('.bin')).sort().map(async (f) => `${f} ${createHash('sha256').update(await readFile(path.join(dir, f))).digest('hex')}`));
+    };
+    assert.deepEqual(await ground('world-town-strip'), await ground('world-town'));
+    assert.notDeepEqual(await ground('world-town-open'), await ground('world-town'));
   });
 
   it('makes the buildings that swissTLM3D calls churches look like churches, and counts them; a race stays the same', async () => {
