@@ -140,6 +140,7 @@ export function gameDebug(host: GameDebugHost): Record<string, unknown> {
         drawn: v.drawn,
         surface: v.surface,
         grounded: v.grounded,
+        onRoof: v.roof.carried,
         hit: v.hit,
         ground: game.driving.groundAt(v.position.x, v.position.z, v.position.y, v.level),
         /** The top speed scales in effect (race rules or the settings) and whether trunks collide now. */
@@ -178,9 +179,15 @@ export function gameDebug(host: GameDebugHost): Record<string, unknown> {
     get touch() {
       return { shown: touch.shown, inUse: touch.inUse, intent: touch.intent };
     },
-    /** Puts the car at (x, z) facing `yaw` (tests). */
-    placeCar(x: number, z: number, yaw: number) {
-      game.driving?.vehicle.place(x, z, yaw);
+    /** Puts the car at (x, z) facing `yaw` (tests); `air`: at this height, falling, with this speed ahead, m/s. */
+    placeCar(x: number, z: number, yaw: number, air?: { y: number; speed: number }) {
+      const v = game.driving?.vehicle;
+      v?.place(x, z, yaw);
+      if (!v || !air) return;
+      v.position.y = air.y;
+      v.grounded = false;
+      v.vx = -Math.sin(yaw) * air.speed;
+      v.vz = -Math.cos(yaw) * air.speed;
     },
     toggleDriving,
     /** The trains of a world package: `vt.trains.test(5, vt.walker.position)` puts five moving trains on the tracks near the player, `test(0, …)` takes them away. */

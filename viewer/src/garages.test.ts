@@ -29,7 +29,9 @@ function scene(name: string, change?: (g: Garage) => Garage) {
   const big = { min: { x: -1e9, y: -1e9, z: -1e9 }, max: { x: 1e9, y: 1e9, z: 1e9 } };
   world.add({ name: 'terrain', box: big, make: () => ({ pushOut: () => undefined, groundAt: (x, z, from, depth) => (garages.hidesTerrain(x, z) || terrain(x, z) > from || terrain(x, z) < from - depth ? undefined : terrain(x, z)) }) });
   world.add(garages.part());
-  const d = new Driving({ roads: new RoadNetwork([{ kind: '6m Strasse', surface: 'paved', width: 7, carried: false, points: [-200, 0, -60, 200, 0, -60] }]), terrainHeightAt: terrain, obstacles: { pushOut: () => undefined }, underground: garages });
+  // a building over all of it, its floor a little above the street, but not over the ramp: no roof for who is in the garage
+  const floorAbove = (x: number, z: number, from: number, depth: number): number | undefined => (garages.hidesTerrain(x, z) || terrain(x, z) + 0.3 > from || terrain(x, z) + 0.3 < from - depth ? undefined : terrain(x, z) + 0.3);
+  const d = new Driving({ roads: new RoadNetwork([{ kind: '6m Strasse', surface: 'paved', width: 7, carried: false, points: [-200, 0, -60, 200, 0, -60] }]), terrainHeightAt: terrain, obstacles: { pushOut: () => undefined }, underground: garages, roofs: { groundAt: floorAbove } });
   return { g, garages, terrain, world, d, ...frame };
 }
 type Scene = ReturnType<typeof scene>;
@@ -352,4 +354,18 @@ test('the camera of a car close to a wall never stands in it', () => {
           assert.equal(s.garages.sight(eye, near), 1, `in a wall: ${x} ${y}, ${a}°`);
         }
       }
+});
+
+test('a vehicle that leaves the ground in a garage does not land on the floor of the building above', () => {
+  for (const below of [1.2, 2, 3]) {
+    const s = scene('lugano-piazza-castello');
+    const hall = s.g.floors[0]!;
+    const [x, z] = s.toWorld(-60, 8);
+    s.d.placeAt(x, z, 0, s.g.height - hall.depth);
+    const v = s.d.vehicle;
+    v.position.y = s.g.height - below;
+    v.grounded = false;
+    for (let i = 0; i < 90; i++) v.update(1 / 60, { throttle: 0, steer: 0, handbrake: true });
+    assert.ok(!v.roof.carried && Math.abs(v.position.y - (s.g.height - hall.depth)) < 0.1, `from ${below} m below the street: ${(v.position.y - s.g.height).toFixed(2)}`);
+  }
 });
