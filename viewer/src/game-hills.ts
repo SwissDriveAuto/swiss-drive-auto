@@ -56,11 +56,11 @@ export function makeGameHills({ game, scene, world, say, sayShort, strength, sav
   const terrain = (x: number, z: number) => game.scenery?.terrainHeightAt(x, z);
 
   // (not `Driving.roofs`: that one asks whether its own vehicle is in a garage, and here anybody's may answer)
-  const roofAt = (x: number, z: number, nearY: number, reach: number) => anyDriving()?.world.roofs?.groundAt(x, z, nearY + reach, 2 * reach);
+  const roofAt = (x: number, z: number, nearY: number) => anyDriving()?.world.roofs?.groundAt(x, z, nearY + AROUND, 2 * AROUND);
 
   /** Whether something solid is at (x, z), over the ground or the roof there; a hole in the roof is no place either. */
   function solid(d: Driving, x: number, z: number, nearY: number, roof: boolean): boolean {
-    const y = roof ? roofAt(x, z, nearY, AROUND) : (d.bareGroundAt(x, z, nearY) ?? nearY);
+    const y = roof ? roofAt(x, z, nearY) : (d.bareGroundAt(x, z, nearY) ?? nearY);
     if (y === undefined) return true;
     high.set(x, y + 2, z);
     low.set(x, y + 0.3 + FEELER, z);
@@ -70,7 +70,9 @@ export function makeGameHills({ game, scene, world, say, sayShort, strength, sav
 
   const map: HillMap = {
     groundAt: (x, z, nearY) => anyDriving()?.bareGroundAt(x, z, nearY),
-    roofAt,
+    get roofs() {
+      return anyDriving()?.world.roofs;
+    },
     loadedAt: (x, z) => !game.worldPkg || game.worldPkg.drivableAt(x, z).ok,
     underground(x, y, z) {
       const w = anyDriving()?.world;
@@ -118,9 +120,9 @@ export function makeGameHills({ game, scene, world, say, sayShort, strength, sav
   /** Where the picture of `hill` lies at (x, z); beside the edge of its roof as on the other side of the hill, turned over: the roof goes on there in thought. */
   function laidOn(hill: JumpHill, x: number, z: number): number | undefined {
     if (!hill.roof) return map.groundAt(x, z, hill.y);
-    const here = roofAt(x, z, hill.y, AROUND);
+    const here = roofAt(x, z, hill.y);
     if (here !== undefined) return here;
-    const there = roofAt(2 * hill.x - x, 2 * hill.z - z, hill.y, AROUND);
+    const there = roofAt(2 * hill.x - x, 2 * hill.z - z, hill.y);
     return there === undefined ? undefined : 2 * hill.y - there;
   }
   const eye = new Vector3();
