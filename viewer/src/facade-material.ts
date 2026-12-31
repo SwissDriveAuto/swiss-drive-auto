@@ -34,7 +34,7 @@
  * - **Airports:** terminals, hangars, towers and boarding bridges (facade-airport.ts).
  * - **Roofs** keep their colour from the aerial imagery and get a pattern by
  *   their colour, slope and height: clay tiles, stone slabs, flat tiles, sheet
- *   metal with seams, or gravel on flat roofs, aligned to the slope; close by
+ *   metal with seams, or lanes of felt on flat roofs, aligned to the slope; close by
  *   the tiles turn the normal too, so they catch the sun.
  * - **Distance:** the detail fades into its average colour as one pixel
  *   covers more of the wall (derivatives), so nothing shimmers; the far boxes
@@ -273,11 +273,13 @@ const WALL_FRAGMENT_BODY = `
     float pv = max(fwidth(v), 0.002);
     float pw = max(pu, pv);
     // the detail fades out as they grow. Down a street a pixel covers much of a wall's length but little of its height:
-    // the windows, metres apart, stay for as long as the columns can be told apart, and only the fine grain goes earlier
+    // the windows, metres apart, stay for as long as the rows and columns can be told apart (every shape is averaged over
+    // the pixel), and only the fine grain and the depth of the openings go earlier
     float fine = 1.0 - smoothstep(0.12, 0.4, pw);
-    float detail = (1.0 - smoothstep(0.12, 0.4, pv)) * (1.0 - smoothstep(0.4, 1.1, pu));
+    float close = (1.0 - smoothstep(0.12, 0.4, pv)) * (1.0 - smoothstep(0.4, 1.1, pu));
+    float detail = (1.0 - smoothstep(0.5, 1.2, pv)) * (1.0 - smoothstep(0.5, 1.2, pu));
     // (the tall windows of a church are seen from further away; airports count in the larger one)
-    if (church) detail = 1.0 - smoothstep(0.25, 0.9, pw);
+    if (church) detail = 1.0 - smoothstep(0.5, 1.5, pw);
     if (airport) detail = fine;
     // the ground line's slope along the wall (g is linear in u on a facade)
     vec2 du = vec2(dFdx(u), dFdy(u));
@@ -309,7 +311,7 @@ const WALL_FRAGMENT_BODY = `
         vec3 tn = normalize(cross(tu, tv));
         vec3 eye = normalize(vViewPosition);
         tn *= dot(tn, eye) < 0.0 ? -1.0 : 1.0;
-        eyeK = vec2(dot(eye, tu), dot(eye, tv)) / max(dot(eye, tn), 0.12) * detail;
+        eyeK = vec2(dot(eye, tu), dot(eye, tv)) / max(dot(eye, tn), 0.12) * close;
 #ifdef VT_CLOUDS
         vec3 sun = (viewMatrix * vec4(vtSunDir, 0.0)).xyz;
         float sn = dot(sun, tn);
@@ -1000,16 +1002,18 @@ const ROOF_FRAGMENT_BODY = `
     float house = vtHash(floor(rc.rg * 600.0) + floor(rc.b * 600.0) * 0.37);
     vec3 across = vec3(-hd.y, 0.0, hd.x);
     vec3 upward = vec3(-hd.x * nr.y, sinT, -hd.y * nr.y);
-    if (abs(nr.y) > 0.99 || sinT < 0.14) {
+    bool level = abs(nr.y) > 0.99 || sinT < 0.14;
+    if (level) {
       // flat: gravel and membrane seams
       vec4 t = texture2D(vtFacadeTex, vtRoofP.xz * 0.5);
       p = 0.86 + 0.22 * t.g * (0.8 + 0.4 * t.a);
       // felt in overlapping lanes, each weathered a little differently, with darker repairs
       vec2 lane = vec2(floor(vtRoofP.x), floor(vtRoofP.z / 7.5 + 0.5 * mod(floor(vtRoofP.x), 2.0)));
-      p *= 0.9 + 0.2 * vtHash(lane);
-      p *= 1.0 - 0.3 * step(0.95, vtHash(lane + 3.7));
-      p *= 1.0 - 0.18 * vtBox(abs(fract(vtRoofP.x + 0.5) - 0.5), -1.0, 0.025, pw);
-      scale = 0.6;
+      p *= 0.95 + 0.1 * vtHash(lane);
+      p *= 1.0 - 0.17 * step(0.96, vtHash(lane + 3.7));
+      p *= 1.0 - 0.3 * vtBox(abs(fract(vtRoofP.x + 0.5) - 0.5), -1.0, 0.03, pw);
+      // (the lanes are a metre wide: they show from further away than tiles)
+      scale = 2.4;
     } else if (clay) {
       // clay tiles: round tiles in columns of 20 cm, courses of 38 cm
       float c = fract(a / 0.2);
@@ -1060,7 +1064,8 @@ const ROOF_FRAGMENT_BODY = `
     }
     // weathering patches of a few metres, seen from further away (averaging 1)
     float weather = texture2D(vtFacadeTex, vtRoofP.xz * 0.0625 + vec2(0.37, 0.71)).a;
-    pattern *= mix(0.78 + 0.44 * weather, 1.0, smoothstep(0.8, 2.5, pw));
+    float stains = level ? 0.2 : 0.44;
+    pattern *= mix(1.0 - 0.5 * stains + stains * weather, 1.0, smoothstep(0.8, 2.5, pw));
     // rain darkens a roof in streaks down its slope
     if (sinT >= 0.14) {
       float run = texture2D(vtFacadeTex, vec2(a * 0.11, s * 0.012)).a;
