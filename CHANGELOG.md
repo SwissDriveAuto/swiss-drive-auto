@@ -2,6 +2,10 @@
 
 The engine's public API is what `viewer/src/engine.ts` exports (the package's `./engine` entry) plus the stylesheets exported next to it; see [viewer/ENGINE.md](viewer/ENGINE.md). Versions follow the `version` in `package.json`. While it is 0.x, a minor version (0.1 → 0.2) may break hosts and a patch version (0.1.0 → 0.1.1) does not. Every breaking change is listed here with what a host has to change.
 
+## Unreleased
+
+- **The menu has an icon before each entry.** `PluginPage` and `PluginAction` have the optional `icon` (a name of the engine's icons, or an `<svg>` string), and an action with `last: true` stays the last entry and is set apart, for example "Sign out". A host needs to change nothing: an entry without an icon keeps its place empty.
+
 ## 0.5.0 — 2026-12-31
 
 A little hill to jump from, trains that one can get on from everywhere, objects from the whole world, and made-up or former buildings. Everything here is compared with 0.4.0.

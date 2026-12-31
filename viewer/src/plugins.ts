@@ -287,6 +287,8 @@ export interface PluginPage {
   id: string;
   /** The tab's text. */
   title: string;
+  /** The menu at the top right only: the icon before the text: a name of the engine's icons (`ICONS`: `person`, `shield`, `picture`, `building`, …) or an `<svg>` string of the plugin's own. */
+  icon?: string;
   /** Shown while the page is open (the engine moves it in and out; it is never cleared). */
   content: HTMLElement;
   /** Called each time the page is shown (to refresh it). */
@@ -307,6 +309,10 @@ export interface PluginAction {
   id: string;
   /** The entry's text. */
   title: string;
+  /** The icon before the text: a name of the engine's icons (`ICONS`: `person`, `shield`, `picture`, `building`, …) or an `<svg>` string of the plugin's own. */
+  icon?: string;
+  /** The entry stays the last one of the menu, whatever is added later, and looks different: for leaving ("Sign out"). */
+  last?: boolean;
   /** Called when the player chooses the entry; the menu is closed by then. */
   run(): void;
 }
