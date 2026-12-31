@@ -190,7 +190,8 @@ export function isPitched(t: Tags, area: number, eave: number, urban = 0): boole
   return eave <= 3 * STOREY + 1 && area >= 18 && area < (urban > 0.4 ? 20000 : 1500);
 }
 
-const TILES = ['#9a5546', '#a4604c', '#8c4b3f', '#b06a52', '#7f4a41', '#94604f', '#86564c', '#6f5049', '#a8705a', '#7b6a62'];
+// (clay tiles fade and gather dirt and moss within a few years: only the newest are really red)
+const TILES = ['#8f5e4c', '#99654f', '#825347', '#a5725b', '#76504a', '#8c6552', '#80604f', '#6c5651', '#a07a66', '#7a6b62'];
 const FLAT = ['#8d8b87', '#9a9791', '#7f7d7b', '#a6a39c', '#8a8680'];
 const METAL = ['#9aa3a8', '#aeb4b6', '#8a959c', '#b8b6ae', '#97928a'];
 const NAMES: Readonly<Record<string, string>> = { red: '#a4453a', brown: '#7b5546', grey: '#8d8b87', gray: '#8d8b87', silver: '#b4b8ba', black: '#4a4948', white: '#dcdad5', green: '#5f7f68', blue: '#5c748c', orange: '#b8704c', darkred: '#7d3a34', maroon: '#6f3832' };
