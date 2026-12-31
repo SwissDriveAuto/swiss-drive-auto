@@ -978,6 +978,7 @@ export class WorldStreamer implements Scenery {
   }
   set streetDetails(on: boolean) {
     this.street.details = on;
+    this.roadMats.setStreetDetails(on);
   }
   /** Whether the ground has a soft shade at the foot of buildings (medium and high). */
   get softShade(): boolean {

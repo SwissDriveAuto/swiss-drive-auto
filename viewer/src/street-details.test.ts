@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { InstancedMesh, Matrix4, Vector3 } from 'three';
+import { InstancedMesh, Matrix4, ShaderLib, Vector3, type WebGLProgramParametersWithUniforms, type WebGLRenderer } from 'three';
 import type { RoadCentreline } from '../../tools/map/types.ts';
+import { createRoadMaterials } from './road-material.ts';
 import { RoadNetwork } from './roadnet.ts';
 import { fallOf, FALL_MS, fell, type Sign } from './street-details.ts';
 import { furnish, StreetLife, type Furniture, type StreetGround } from './street-life.ts';
@@ -17,6 +18,26 @@ const corner = (): RoadNetwork =>
   );
 const beside = (x: number, z: number): StreetGround => ({ paved: 1, clear: Math.min(Math.abs(z) - 5, z > 0 ? Math.abs(x) - 2.5 : Infinity) });
 const all = (roads: RoadNetwork, ground: typeof town, origin = { e0: 0, n0: 0 }): Furniture => furnish(roads, 0, 0, 200, ground, () => 10, undefined, undefined, origin);
+
+test('street details switches shader-drawn drains on both regular and edited roads', () => {
+  const roads = createRoadMaterials();
+  try {
+    const switches = [roads.textured, roads.designed].map((material) => {
+      const shader = { ...ShaderLib.standard, uniforms: {} } as WebGLProgramParametersWithUniforms;
+      material.onBeforeCompile(shader, {} as WebGLRenderer);
+      assert.match(shader.fragmentShader, /uniform float vtStreetDetails;/);
+      assert.match(shader.fragmentShader, /if \(vtStreetDetails > 0\.5 && vtPhotoOn > 0\.5[^\n]*\n\s*iron = vtIron\(/);
+      return shader.uniforms.vtStreetDetails!;
+    });
+    assert.deepEqual(switches.map((u) => u.value), [1, 1]);
+    roads.setStreetDetails(false);
+    assert.deepEqual(switches.map((u) => u.value), [0, 0]);
+    roads.setStreetDetails(true);
+    assert.deepEqual(switches.map((u) => u.value), [1, 1]);
+  } finally {
+    roads.dispose();
+  }
+});
 
 test('covers lie in the lanes and grates at the kerb, on the road and always the same ones, and none in the country', () => {
   const roads = new RoadNetwork([street()]);

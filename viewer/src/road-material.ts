@@ -147,6 +147,7 @@ uniform sampler2DArray vtWear;
 vec2 vtRoadSlope = vec2(0.0);
 float vtRoadRough = 0.92;
 uniform sampler2D vtRoadTex;
+uniform float vtStreetDetails;
 #ifdef ROAD_DESIGN
 uniform sampler2D vtPaving;
 #endif
@@ -307,7 +308,7 @@ const FRAGMENT_BODY = /* glsl */ `
         // traffic has polished its tracks
         vtRoadRough -= 0.08 * wheels * vtPhotoOn * (1.0 - tar);
         // covers and grates, on the streets that have a surface of their own (not on a motorway, in a tunnel or on a narrow way)
-        if (vtPhotoOn > 0.5 && hw > 2.4 && tunnel == 0.0 && style != ${f(S.motorway)}) {
+        if (vtStreetDetails > 0.5 && vtPhotoOn > 0.5 && hw > 2.4 && tunnel == 0.0 && style != ${f(S.motorway)}) {
           iron = vtIron(u, vtUv.y, hw, street, pixel);
           col = mix(col, vec3(0.03), 0.85 * iron.z);
           col = mix(col, vec3(0.06, 0.055, 0.05) * iron.y * (0.8 + 0.4 * mid), iron.x);
@@ -413,6 +414,7 @@ export interface RoadMaterials {
   textured: MeshStandardMaterial;
   designed: MeshStandardMaterial;
   plain: MeshBasicMaterial;
+  setStreetDetails(on: boolean): void;
   dispose(): void;
 }
 
@@ -433,6 +435,7 @@ const SHEEN = /* glsl */ `
 
 export function createRoadMaterials(anisotropy = 1): RoadMaterials {
   const tex = roadTexture(anisotropy);
+  const streetDetails = { value: 1 };
   // drawn just in front of the terrain in depth, so the ribbons never flicker with it
   const offset = { polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4 } as const;
   const textured = new MeshStandardMaterial({ color: 0xffffff, roughness: 0.92, metalness: 0, side: DoubleSide, transparent: true, depthWrite: false, ...offset });
@@ -442,6 +445,7 @@ export function createRoadMaterials(anisotropy = 1): RoadMaterials {
   textured.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, skyMirrorUniforms(), photoUniforms());
     shader.uniforms.vtRoadTex = { value: tex };
+    shader.uniforms.vtStreetDetails = streetDetails;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>${VERTEX_HEAD}`)
       .replace('#include <project_vertex>', '#include <project_vertex>\n  vtUv = vtRoadUv;\n  vtStyle = vtRoadStyle;\n  vtXZ = (modelMatrix * vec4(transformed, 1.0)).xz;');
@@ -466,6 +470,9 @@ export function createRoadMaterials(anisotropy = 1): RoadMaterials {
   return {
     textured, designed,
     plain,
+    setStreetDetails(on) {
+      streetDetails.value = on ? 1 : 0;
+    },
     dispose() {
       paving?.dispose();
       designed.dispose();
