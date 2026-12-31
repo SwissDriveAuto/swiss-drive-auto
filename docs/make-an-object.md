@@ -292,6 +292,7 @@ This is one hall of 50 × 18 m in front of the building, with 28 places. One dri
 | `floors[].rows` | Optional. Parking places side by side: their open ends are on the line, and they lie to the left of it. `count` places, each `length` deep. `pillarEvery: 3` puts a solid pillar at the open end after every third place |
 | `floors[].lamps` | Optional. The z of each row of lamps. The rows go along x. At most 4 rows in the whole garage |
 | `ways` | 1 to 4 ways in for vehicles, each with a `shape`. See below |
+| `ramps` | Optional, at most 6. Straight ramps inside the halls, from one floor to the next. See below |
 | `stairs` | Optional, at most 4. A box in the hall with a flight of steps for each floor, one beside the other along x. `at` is its middle, `up` (`+z` or `-z`) the side where one comes out at the ground. The doors are in the middle of its two ends |
 | `parapet` | The height of the low walls around the openings, 0 to 1.5 m. 0 when your model has its own |
 | `ground` | Optional. How much higher than the height 0 of the model the ground over the garage is. Without it: 0. When the building stands 2 m lower than the square with the ramp, write 2 |
@@ -303,15 +304,17 @@ This is one hall of 50 × 18 m in front of the building, with 28 places. One dri
 - `{ "shape": "straight", "from": [x, z], "to": [x, z], "width": 6, "floor": 0 }` goes from the ground down to the edge of a floor. `floor` is its number in `floors`; the first is 0. It ends at a right angle to a straight side of the hall.
 - `{ "shape": "round", "around": [x, z], "core": 4.2, "divider": 9.2, "outside": 13.6, "top": [100, 185], "landing": [80, 158] }` is a spiral with two lanes in a disc beside the halls. It goes down against the clock, to all floors. `core`, `divider` and `outside` are the radii of the inner wall, the line between the lanes and the outer wall. `top` is where one drives in, `landing` where one drives into each hall. The outline of each floor goes around the disc with an arc of the same radius. Optional: `street` (a line `{ "from", "to" }` from the side -x to the side +x; the ground stays closed to the left of it, and one drives in from there) and `rim` (a flat border around the hole, m).
 
-Other shapes come later: a ramp between two floors, and a level way in at the side of a hill. The check refuses a shape or a field that it does not know, so no game opens a garage that it understands only in part.
+**From floor to floor:** `"ramps": [{ "from": [12, 0], "to": [-11, 0], "width": 3.6, "floor": 1 }]` is a straight ramp from the floor above down to `floors[1]`. `from` is where it begins on the floor above, `to` where it ends. It lies inside both halls, not at their edge. The game makes the hole in the floor and a low wall of 0.2 m on each side of the ramp, on both floors. The room under the ramp is closed. A car drives down and up on it, so one ramp is enough; write two when the real garage has one for each direction.
+
+Another shape comes later: a level way in at the side of a hill. The check refuses a shape or a field that it does not know, so no game opens a garage that it understands only in part.
 
 **What the check asks for:**
 
-- A ramp has at most 20 %. A straight one is flat over its first and last 1.5 m: for a drop of 3.2 m it is at least 19 m long.
+- A ramp has at most 20 %, also between two floors. A straight one is flat over its first and last 1.5 m: for a drop of 3.2 m it is at least 19 m long.
 - The free height is at least 2.1 m: the body of a car in the game reaches that high. At the foot of a straight ramp, a car still points down and needs more: 2.4 m for a slope of 15 %, 2.46 m for 20 %. A round ramp needs 2.2 m under the edge of the street.
 - A lane is at least 2.5 m wide, in a round ramp 3 m. The middle of its inner lane is at least 5 m from the middle of the ramp.
 - The ceiling of the first floor is at least 0.5 m below the ground, and there are at least 0.3 m between a floor and the ceiling below it. So two floors are at least 2.4 m apart.
-- A vehicle reaches each floor. Behind the foot of a straight ramp, 5 m are free. A hall has at least 50 m².
+- A vehicle reaches each floor. Behind the foot of a straight ramp, 5 m are free, and at a ramp between two floors at both of its ends. A hall has at least 50 m².
 - All together is at most 200 m long, at most 20 m deep, and at most 100 m away from the origin of the model.
 - **Nothing of `collision` stands in the garage:** not in the halls and the stairs, not up to 2.3 m over a ramp, and not in the 5 m in front of a ramp or the 1.5 m in front of stairs. The reason: a race through the garage keeps working when a new version of the building has other solid parts. A pillar of the garage belongs into `rows`.
 

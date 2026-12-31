@@ -7,7 +7,7 @@ import { zipSync } from 'fflate';
 import type { Garage } from '../../viewer/src/garage.ts';
 import { garageOf } from '../../viewer/src/object-garage.ts';
 import { checkFiles, checkZip, GARAGE_LIMITS, garageKey, type Finding, type ObjectReport } from './check.ts';
-import { CASTELLO, EXAMPLE, LEVEL_WAY, MARKET } from './test-garages.ts';
+import { CASTELLO, EXAMPLE, LEVEL_WAY, MARKET, TWO_HALLS } from './test-garages.ts';
 
 type Json = Record<string, any>;
 const FOLDER = path.resolve(import.meta.dirname, '../../examples/objects/wooden-fountain');
@@ -211,6 +211,52 @@ test('nothing of the object is solid in its garage, on the ramps and in front of
   stands(round(-8, -9, { ...CASTELLO.garage, ground: 0, floors: floors.map((f) => ({ ...f, depth: f.depth + ground })) }), /5 m in front of ways\[0\]/);
   stands(round(-50, 9), /the hall of floors\[0\]/);
   assert.deepEqual(round(20, -20), []);
+});
+
+// ---- a ramp between two halls ----
+
+const twoHalls = (change: (garage: Json) => void): Json => changed((_, g) => change(g), TWO_HALLS);
+
+test('a ramp between two halls passes, and each mistake in it has its sentence', () => {
+  passes(object(TWO_HALLS));
+  // up as well as down, and the way in may lead to the lower hall
+  passes(twoHalls((g) => {
+    g.ways = [{ ...g.ways[0], from: [75, 0], floor: 1 }];
+    g.floors[0].outline = [[-30, -12], [20, -12], [20, 12], [-30, 12]];
+    g.floors[0].rows = [];
+  }));
+  const ramp = (more: Json) => twoHalls((g) => Object.assign(g.ramps[0], more));
+  for (const floor of [0, 2, 1.5, undefined]) fails(ramp({ floor }), 'garage.ramps[0].floor', /no such floor below another one/, /from 1.*"ways"/);
+  fails(changed((_, g) => (g.ramps = [{ from: [10, 19], to: [-10, 19], width: 4, floor: 1 }])), 'garage.ramps[0].floor', /no such floor/, /needs a second floor/);
+  fails(ramp({ shape: 'straight' }), 'garage.ramps[0].shape', /no such field/);
+  fails(ramp({ width: 2 }), 'garage.ramps[0].width', /not a number from 2\.5/);
+  fails(ramp({ to: [-3, 0] }), 'garage.ramps[0]', /too steep: 3 m down on 15 m/, /at least 18 m long/);
+  fails(ramp({ to: [-7, 0] }), 'garage.ramps[0]', /hits the edge of the ceiling/, /floors\[1\] at least 2\.45/);
+  fails(ramp({ from: [12, 10.5], to: [-11, 10.5] }), 'garage.ramps[0]', /not lie inside the hall of floors\[0\]/, /0\.2 m for a low wall/);
+  fails(ramp({ from: [12, 5.6], to: [-11, 5.6] }), 'garage.ramps[0]', /parking places of floors\[0\] in the ramp/);
+  fails(ramp({ from: [-26, -3], to: [-3, -3] }), 'garage.ramps[0]', /no room at "from", on floors\[0\]/, /5 m free/);
+  fails(ramp({ from: [-3, -3], to: [-26, -3] }), 'garage.ramps[0]', /no room at "to", on floors\[1\]/);
+  const both = check(twoHalls((g) => g.ramps.push({ ...g.ramps[0], from: [10, 1], to: [-13, 1] }))).problems;
+  assert.deepEqual(both.map((p) => p.where), ['object.json: garage.ramps[0]', 'object.json: garage.ramps[1]']);
+  for (const { problem } of both) assert.match(problem, /same place as another ramp/);
+  fails(twoHalls((g) => (g.ramps = [])), 'garage.floors[1]', /no vehicle can reach/, /or a ramp/);
+  // it stands behind the foot of the way in, or in front of a door of the stairs
+  fails(twoHalls((g) => {
+    g.floors.forEach((f: Json) => (f.rows = []));
+    Object.assign(g.ramps[0], { from: [12, 5.6], to: [-11, 5.6] });
+    Object.assign(g.ways[0], { from: [0, 36], to: [0, 12] });
+  }), 'garage.ways[0]', /no room at the foot/);
+  fails(twoHalls((g) => {
+    g.floors.forEach((f: Json) => (f.rows = []));
+    g.stairs[0].at = [0, 5.9];
+  }), 'garage.stairs[0]', /door to floors\[0\] has no room/);
+});
+
+test('without ramps a garage keeps its key, and each number of a ramp changes it', () => {
+  const key = keyOf(object(CASTELLO));
+  assert.equal(keyOf(changed((_, g) => (g.ramps = []), CASTELLO)), key);
+  const keys = [TWO_HALLS, twoHalls((g) => (g.ramps = [])), twoHalls((g) => (g.ramps[0].width = 3.5)), twoHalls((g) => (g.ramps[0].from[0] = 12.1)), twoHalls((g) => (g.ramps[0].to[1] = 0.1))].map((o) => keyOf(o as Json));
+  assert.equal(new Set(keys).size, keys.length);
 });
 
 // ---- the next shapes ----

@@ -1,0 +1,188 @@
+/** The shapes of a garage beside a ramp from the ground, on garages as people write them: a ramp between two halls, a level way in, and halls that differ at a round ramp. */
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { Vector3 } from 'three';
+import type { ObjectGarage } from '../../tools/object/garage-format.ts';
+import type { ObjectPlace } from '../../tools/object/standard.ts';
+import { TWO_HALLS } from '../../tools/object/test-garages.ts';
+import type { Vec2 } from '../../tools/house/types.ts';
+import { Driving } from './drive.ts';
+import { frameOf, insideRings, openingsOf, ringOf, type Garage } from './garage.ts';
+import { Garages } from './garages.ts';
+import { garageOf } from './object-garage.ts';
+import { RoadNetwork } from './roadnet.ts';
+import { Walker } from './walker.ts';
+import { CompositeWorld } from './world.ts';
+
+/** A place in a garage: x, y in its frame, and how deep its floor is there. */
+type Spot = readonly [x: number, y: number, depth: number];
+/** The ground of the map over a place of the garage, m above its `height`. */
+type Ground = (x: number, y: number) => number;
+
+/** A garage of an object in the ground, with a car and a walker. */
+function scene({ garage, place }: { garage: ObjectGarage; place: ObjectPlace }, ground: Ground = (x, y) => 0.1 + 0.002 * x - 0.004 * y) {
+  const g = garageOf('test', garage, place);
+  const origin = { e0: g.at[0], n0: g.at[1] };
+  const frame = frameOf(g, origin);
+  const terrain = (x: number, z: number): number => g.height + ground(...frame.toLocal(x, z));
+  const garages = new Garages([g], origin, terrain);
+  const world = new CompositeWorld();
+  const box = { min: { x: -1e9, y: -1e9, z: -1e9 }, max: { x: 1e9, y: 1e9, z: 1e9 } };
+  world.add({ name: 'terrain', box, make: () => ({ pushOut: () => undefined, groundAt: (x, z, from, depth) => (garages.hidesTerrain(x, z) || terrain(x, z) > from || terrain(x, z) < from - depth ? undefined : terrain(x, z)) }) });
+  world.add(garages.part());
+  const d = new Driving({ roads: new RoadNetwork([{ kind: '6m Strasse', surface: 'paved', width: 7, carried: false, points: [-200, 0, -160, 200, 0, -160] }]), terrainHeightAt: terrain, obstacles: { pushOut: () => undefined }, underground: garages });
+  return { g, garages, terrain, world, d, ...frame };
+}
+type Scene = ReturnType<typeof scene>;
+
+const depthOf = (s: Scene): number => s.g.height - s.d.car.position.y;
+const put = (s: Scene, [x, y]: Vec2, [tx, ty]: Vec2, depth?: number): void => {
+  const [a, b] = [s.toWorld(x, y), s.toWorld(tx, ty)];
+  const yaw = Math.atan2(-(b[0] - a[0]), -(b[1] - a[1]));
+  if (depth === undefined) s.d.placeAt(a[0], a[1], yaw);
+  else s.d.car.place(a[0], a[1], yaw, s.g.height - depth + 0.2);
+};
+
+/** Drives the car along these points: no wall, no jump, no fall, and its camera sees it. Gives the deepest place. */
+function drive(s: Scene, points: readonly Vec2[], depth?: number): number {
+  put(s, points[0]!, points[1]!, depth);
+  const car = s.d.car;
+  let [i, deepest] = [1, -Infinity];
+  for (let n = 0; n < 60 * 120 && i < points.length; n++) {
+    const p = car.position;
+    const [tx, tz] = s.toWorld(...points[i]!);
+    if (Math.hypot(tx - p.x, tz - p.z) < 1.8) {
+      i++;
+      continue;
+    }
+    const want = Math.atan2(-(tx - p.x), -(tz - p.z));
+    const off = Math.atan2(Math.sin(want - car.yaw), Math.cos(want - car.yaw));
+    const before = p.y;
+    car.update(1 / 60, { throttle: car.speed < 4 ? 0.6 : -0.1, steer: Math.max(-1, Math.min(1, -off * 3)), handbrake: false, lean: 0 });
+    const where = `at ${s.toLocal(p.x, p.z).map((v) => v.toFixed(1))}, ${depthOf(s).toFixed(2)} m deep`;
+    assert.ok(!car.hit, `the car hits something ${where}`);
+    // (it falls onto its wheels in the first steps)
+    if (n > 30) assert.ok(Math.abs(p.y - before) < 0.03, `the car jumps by ${(p.y - before).toFixed(3)} m ${where}`);
+    deepest = Math.max(deepest, depthOf(s));
+    const { x, y, z } = s.d.camera(1 / 60);
+    if (s.garages.holds(p.x, p.y, p.z)) assert.ok(s.garages.sight(new Vector3(p.x, p.y + 1.1, p.z), new Vector3(x, y, z)) > 0.99, `the camera is behind a wall ${where}`);
+  }
+  assert.equal(i, points.length, `the car stands at ${s.toLocal(car.position.x, car.position.z).map((v) => v.toFixed(1))}, ${depthOf(s).toFixed(2)} m deep, on its way to ${points[i]}`);
+  return deepest;
+}
+
+function walk(s: Scene, walker: Walker, points: readonly Vec2[]): number {
+  for (const [x, y] of points) {
+    const [tx, tz] = s.toWorld(x, y);
+    const left = (): number => Math.hypot(tx - walker.position.x, tz - walker.position.z);
+    for (let n = 0; n < 60 * 90 && left() > 0.1; n++) {
+      const l = Math.max(left(), 0.025) / 0.025;
+      walker.step(1 / 60, (tx - walker.position.x) / l, (tz - walker.position.z) / l);
+    }
+    assert.ok(left() < 0.2, `the person stands at ${s.toLocal(walker.position.x, walker.position.z).map((v) => v.toFixed(1))}, ${(s.g.height - walker.position.y).toFixed(2)} m deep, on the way to ${x}, ${y}`);
+  }
+  return s.g.height - walker.position.y;
+}
+
+/** Places all over the halls. */
+function spots(g: Garage): Spot[] {
+  const solid = (x: number, y: number, floor: number): boolean =>
+    (g.stairs ?? []).some((t) => x > t.at[0] && x < t.at[0] + t.size[0] && y > t.at[1] && y < t.at[1] + t.size[1]) ||
+    // (below a ramp inside is rock)
+    (g.inner ?? []).some((r) => r.floor === floor && onRamp(r, x, y, 0.3) !== undefined);
+  return g.floors.flatMap((f, i) => {
+    const ring = ringOf(f.outline);
+    const [xs, ys] = [ring.map((p) => p[0]), ring.map((p) => p[1])];
+    const out: Spot[] = [];
+    for (let x = Math.min(...xs) + 1.3; x < Math.max(...xs); x += 4.1) for (let y = Math.min(...ys) + 1.1; y < Math.max(...ys); y += 3.7) if (insideRings([ring], x, y) && !solid(x, y, i)) out.push([x, y, f.depth]);
+    return out;
+  });
+}
+
+/** Metres from the top of a ramp when the point lies over it (and up to `beside` m next to it). */
+function onRamp({ from, to, width }: { from: Vec2; to: Vec2; width: number }, x: number, y: number, beside = 0): number | undefined {
+  const length = Math.hypot(to[0] - from[0], to[1] - from[1]);
+  const [ux, uy] = [(to[0] - from[0]) / length, (to[1] - from[1]) / length];
+  const [s, left] = [(x - from[0]) * ux + (y - from[1]) * uy, (y - from[1]) * ux - (x - from[0]) * uy];
+  return s > -beside && s < length + beside && Math.abs(left) < width / 2 + beside ? s : undefined;
+}
+
+/** From each of these places one sees out only through an opening. `leaves`: where a line of sight that meets nothing may go. */
+function closed(s: Scene, from: readonly Spot[], leaves: (x: number, y: number) => boolean = () => false): void {
+  const openings = openingsOf(s.g);
+  s.garages.hidesTerrain(...s.toWorld(...openings[0]![0]!));
+  const out: string[] = [];
+  for (const [x, y, depth] of from) for (const eye of [0.4, 1.7]) {
+    const [wx, wz] = s.toWorld(x, y);
+    const h = s.g.height - depth + eye;
+    for (let turn = 0; turn < 360; turn += 7) for (const tilt of [-0.4, -0.12, 0, 0.12, 0.5]) {
+      const [dx, dy] = [Math.cos((turn * Math.PI) / 180), Math.sin((turn * Math.PI) / 180)];
+      const [tx, tz] = s.toWorld(x + dx * 300, y + dy * 300);
+      if (s.garages.sight(new Vector3(wx, h, wz), new Vector3(tx, h + tilt * 300, tz)) < 1) continue;
+      const far = tilt > 0 ? (s.g.height - h) / tilt : 0;
+      if (tilt > 0 && insideRings(openings, x + dx * far, y + dy * far)) continue;
+      if (leaves(dx, dy)) continue;
+      out.push(`${[x, y, depth].map((v) => v.toFixed(1))} +${eye}, ${turn}° ${tilt}`);
+    }
+  }
+  assert.equal(out.length, 0, `${out.length} lines of sight, such as ${out.slice(0, 6).join(' | ')}`);
+}
+
+// ---------------------------------------------------------------- a ramp between two halls
+
+test('a car drives down two ramps to the second hall, and out again', () => {
+  const s = scene(TWO_HALLS);
+  assert.ok(Math.abs(drive(s, [[64, 0], [54, 0], [30, 0], [12, 0], [-11, 0], [-19, 0]]) - 6) < 0.03);
+  assert.ok(Math.abs(depthOf(s) - 6) < 0.03);
+  drive(s, [[-19, 0], [-11, 0], [12, 0], [30, 0], [54, 0], [64, 0]], 6);
+  assert.ok(Math.abs(depthOf(s)) < 0.4);
+  // beside the ramp there is a lane on both floors
+  for (const depth of [3, 6]) assert.ok(Math.abs(drive(s, [[20, 4.5], [0, 4.5], [-20, 4.5]], depth) - depth) < 0.03);
+});
+
+test('the steepest and narrowest ramp between two halls that the check allows can be driven', () => {
+  const s = scene({ ...TWO_HALLS, garage: { ...TWO_HALLS.garage, floors: TWO_HALLS.garage.floors.map((f) => ({ ...f, clear: 2.46 })), ramps: [{ from: [9, 0], to: [-9, 0], width: 2.5, floor: 1 }] } });
+  drive(s, [[20, 0], [9, 0], [-9, 0], [-18, 0]], 3);
+  assert.ok(Math.abs(depthOf(s) - 6) < 0.03);
+  drive(s, [[-18, 0], [-9, 0], [9, 0], [20, 0]], 6);
+  assert.ok(Math.abs(depthOf(s) - 3) < 0.03);
+});
+
+test('a person walks down the ramp between two halls, and does not get past its low walls', () => {
+  const s = scene(TWO_HALLS);
+  const walker = new Walker(s.world);
+  const [x, z] = s.toWorld(16, 1);
+  s.garages.hidesTerrain(...s.toWorld(40, 0));
+  walker.teleport(x, s.g.height - 3 + 0.05, z);
+  assert.ok(Math.abs(walk(s, walker, [[12, 1], [-11, 1], [-15, 1]]) - 6) < 0.02);
+  // under the hole one stays below, beside it above
+  const [r] = s.g.inner!;
+  for (const [depth, from] of [[3, 0], [6, 0]] as const) for (let at = from + 0.5; at < 22; at += 1.5) for (const side of [-1, 1]) {
+    const [px, py] = [r!.from[0] - at, side * (r!.width / 2 + 0.35)];
+    const [wx, wz] = s.toWorld(px, py);
+    const floor = s.g.height - depth;
+    assert.ok(Math.abs(s.world.groundAt(wx, wz, floor + 0.5, 3)! - floor) < 1e-3, `${depth} m deep, ${at} m along the ramp`);
+    assert.ok(s.world.pushOut(new Vector3(wx, floor + 0.35, wz), new Vector3(wx, floor + 1.45, wz), 0.35), `on foot, ${depth} m deep, ${at} m along the ramp`);
+    assert.ok(s.garages.push(wx, floor, wz, 0.95), `in a car, ${depth} m deep, ${at} m along the ramp`);
+  }
+});
+
+test('nothing falls through at the joints of a ramp between two halls', () => {
+  const s = scene(TWO_HALLS);
+  const [r] = s.g.inner!;
+  s.garages.hidesTerrain(...s.toWorld(40, 0));
+  for (const [end, depth] of [[r!.from, 3], [r!.to, 6]] as const) for (let x = -0.2; x < 0.2; x += 0.003) for (const y of [-1.7, 0, 1.7]) {
+    const [wx, wz] = s.toWorld(end[0] + x, end[1] + y);
+    const floor = s.world.groundAt(wx, wz, s.g.height - depth + 0.5, 4);
+    assert.ok(floor !== undefined && Math.abs(floor - s.g.height + depth) < 0.05, `${x.toFixed(3)}: ${floor}`);
+  }
+});
+
+test('from two halls with a ramp between them one sees out only through an opening', () => {
+  const s = scene(TWO_HALLS);
+  const [r] = s.g.inner!;
+  const onIt = [2, 6, 10, 14, 18, 22].map((m): Spot => [r!.from[0] - m, 0, 3 + (3 * Math.min(1, Math.max(0, m - 1.5) / 20))]);
+  const all = [...spots(s.g), ...onIt];
+  assert.ok(all.length > 100);
+  closed(s, all);
+});

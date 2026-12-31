@@ -47,7 +47,7 @@ export function checkFields(garage: unknown, bad: Bad): boolean {
   };
 
   const g = garage;
-  known(g, '', ['at', 'turn', 'ground', 'floors', 'ways', 'stairs', 'parapet', 'noWalls']);
+  known(g, '', ['at', 'turn', 'ground', 'floors', 'ways', 'ramps', 'stairs', 'parapet', 'noWalls']);
   if (g.at !== undefined && !isPoint(g.at)) no('at', 'it is not a point', LINE);
   num(g.turn, 'turn', TURN, 'the turn in degrees', true);
   num(g.ground, 'ground', UP, 'the height of the ground over the garage, in metres above the height 0 of the object,', true);
@@ -98,6 +98,13 @@ export function checkFields(garage: unknown, bad: Bad): boolean {
     } else {
       bad(`${where}.shape`, `"${textOf(w.shape)}" is not a shape of a way in that this version knows`, `Use one of: ${WAY_SHAPES.join(', ')}. Another shape may need a newer version of the check and of the game.`);
     }
+  });
+
+  list(g.ramps, 'ramps', 0, MAX.ramps, (r, where) => {
+    known(r, `${where}.`, ['from', 'to', 'width', 'floor']);
+    line(r, where);
+    num(r.width, `${where}.width`, [MAX.lane, 30], 'the width of the ramp in metres');
+    if (!isWhole(r.floor, 1, floors - 1)) no(`${where}.floor`, 'there is no such floor below another one', floors > 1 ? `Write the number of the floor where the ramp ends, from 1${floors > 2 ? ` to ${floors - 1}` : ''}. It begins on the floor above. A ramp from the ground belongs into "ways".` : 'A ramp between two floors needs a second floor in "floors". A ramp from the ground belongs into "ways".');
   });
 
   list(g.stairs, 'stairs', 0, MAX.stairs, (s, where) => {

@@ -40,6 +40,27 @@ export const CASTELLO: { place: ObjectPlace & { height: number }; garage: Object
   },
 };
 
+/** A made-up garage with two halls, a ramp from the ground to the first one, and a ramp from there to the second one. */
+export const TWO_HALLS: { place: ObjectPlace & { height: number }; garage: ObjectGarage } = {
+  place: { map: 'lv95', at: [2600000, 1200000], heading: 180, height: 500 },
+  garage: {
+    parapet: 1,
+    floors: [3, 6].map((depth) => ({
+      depth,
+      clear: 2.4,
+      outline: [[-30, -12], [30, -12], [30, 12], [-30, 12]],
+      lamps: [-4.6, 4.6],
+      rows: [
+        { from: [-28, -7], to: [22, -7], count: 20, length: 5, pillarEvery: 4 },
+        { from: [22, 7], to: [-20, 7], count: 17, length: 5, pillarEvery: 4 },
+      ],
+    })),
+    ways: [{ shape: 'straight', from: [54, 0], to: [30, 0], width: 6, floor: 0 }],
+    ramps: [{ from: [12, 0], to: [-11, 0], width: 3.6, floor: 1 }],
+    stairs: [{ at: [-26, 5.5], width: 2.6, length: 7.4, up: '+z' }],
+  },
+};
+
 /**
  * A supermarket with its car park below it, after a real one, at an invented place: one drives in level from the open car
  * park at its side, at 290.5 m, and nothing goes down. The way in, this height and the free height are real, the outline and

@@ -74,6 +74,16 @@ export interface RoundWay {
 export type GarageWay = StraightWay | RoundWay;
 export const WAY_SHAPES = ['straight', 'round'] as const satisfies readonly GarageWay['shape'][];
 
+/** A straight ramp inside the halls, from the floor above `floor` down to it: it lies in both halls, and the game makes the hole and the low walls around it. */
+export interface FloorRamp {
+  /** On the floor above, and on `floor`. */
+  from: Point;
+  to: Point;
+  width: number;
+  /** Its number in `floors`, from 1: the floor where it ends. */
+  floor: number;
+}
+
 /** Stairs from the ground to every floor, a box with one flight for each beside the other. */
 export interface GarageStair {
   /** The middle of the box, and its size along x and z. */
@@ -94,6 +104,7 @@ export interface ObjectGarage {
   /** From the highest to the deepest. */
   floors: readonly ObjectGarageFloor[];
   ways: readonly GarageWay[];
+  ramps?: readonly FloorRamp[];
   stairs?: readonly GarageStair[];
   /** The height of the low walls around the openings, m; 0: the object has its own. */
   parapet: number;
@@ -136,6 +147,8 @@ export const GARAGE_LIMITS = {
   /** The smallest hall, m²: a few cars that can turn. */
   area: 50,
   ways: 4,
+  /** From floor to floor: one down and one up between each two. */
+  ramps: 6,
   stairs: 4,
   /** On one floor. */
   rows: 40,
@@ -161,7 +174,7 @@ export const GARAGE_LIMITS = {
 /** Every so many parts of a metre or a degree count for the key: numbers that differ by less are the same garage. */
 const PARTS = 1000;
 /** What a field that is left out means. */
-const DEFAULTS: Readonly<Record<string, string>> = { at: '[0,0]', turn: '0', ground: '0', rows: '[]', lamps: '[]', stairs: '[]', noWalls: '[]', rim: '0' };
+const DEFAULTS: Readonly<Record<string, string>> = { at: '[0,0]', turn: '0', ground: '0', rows: '[]', lamps: '[]', ramps: '[]', stairs: '[]', noWalls: '[]', rim: '0' };
 const TURNS = new Set(['turn', 'heading']);
 
 /** Always the same text for the same garage. Only sums and roundings: a sine can differ in its last digit between browsers. */

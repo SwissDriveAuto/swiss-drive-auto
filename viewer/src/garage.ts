@@ -43,6 +43,15 @@ export interface StraightRamp {
   floor: number;
 }
 
+/** A straight ramp inside the halls, from the floor above down to `floor`: it lies in both, with a hole between them and low walls (`RAIL`) around it. */
+export interface InnerRamp {
+  /** On the floor above, and on `floor`. */
+  from: Vec2;
+  to: Vec2;
+  width: number;
+  floor: number;
+}
+
 /**
  * A round ramp with two lanes on one spiral, down against the clock: from the ground to each floor in turn. It fills a
  * disc of its own, that the outline of each floor goes around with an arc.
@@ -90,6 +99,7 @@ export interface Garage {
   height: number;
   floors: readonly GarageFloor[];
   ramps: readonly (StraightRamp | RoundRamp)[];
+  inner?: readonly InnerRamp[];
   stairs?: readonly Stair[];
   /**
    * Areas where walls of the map are gone: each a ring of corners. A survey can have the wall of the garage itself, deep in the ground,
@@ -106,6 +116,8 @@ export const ARC_STEP = 5;
 export const SLAB = 0.3;
 /** The street over a garage is this thick, m. */
 export const STREET = 0.5;
+/** The low walls around a ramp inside the halls, m: they stand beside its width. */
+export const RAIL = { height: 1, thick: 0.2 } as const;
 /** Edges of openings that the terrain's shader tests, for one garage. */
 export const MAX_EDGES = 96;
 /** Rows of lamps that the shader of a garage has, for all its floors together. */
@@ -203,8 +215,11 @@ export function spiralOf(r: RoundRamp, floors: readonly GarageFloor[]): Spiral {
   return { start: r.top[0], end: landings.at(-1)![1], depthAt: profile(knots, ROUND), landings };
 }
 
-/** Where a straight ramp still has the sky above it: metres from its top, and its whole length. */
-export function openLength(r: StraightRamp, floor: GarageFloor): { open: number; length: number; depthAt: (s: number) => number } {
+/** How far a ramp inside the halls goes down, m. */
+export const dropOf = (r: InnerRamp, floors: readonly GarageFloor[]): number => floors[r.floor]!.depth - floors[r.floor - 1]!.depth;
+
+/** Where a straight ramp still has the sky above it (or the hall above, with the depth between the two): metres from its top, and its whole length. */
+export function openLength(r: Pick<StraightRamp, 'from' | 'to'>, floor: Pick<GarageFloor, 'depth'>): { open: number; length: number; depthAt: (s: number) => number } {
   const length = Math.hypot(r.to[0] - r.from[0], r.to[1] - r.from[1]);
   const depthAt = profile([[ROUND_STRAIGHT, 0], [length - ROUND_STRAIGHT, floor.depth]], ROUND_STRAIGHT);
   let open = 0;

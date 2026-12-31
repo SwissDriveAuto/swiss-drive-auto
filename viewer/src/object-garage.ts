@@ -43,6 +43,7 @@ export function garageOf(id: string, g: ObjectGarage, place: Pick<ObjectPlace, '
             ...(w.rim ? { rim: w.rim } : {}),
           },
     ),
+    ...(g.ramps ? { inner: g.ramps.map((r) => ({ from: flip(r.from), to: flip(r.to), width: r.width, floor: r.floor })) } : {}),
     ...(g.stairs ? { stairs: g.stairs.map((t) => ({ at: [t.at[0] - t.width / 2, 0 - t.at[1] - t.length / 2], size: [t.width, t.length], ...(t.up === '-z' ? { turned: true } : {}) })) } : {}),
     ...(g.noWalls ? { noWalls: g.noWalls.map((ring) => ring.map(flip)) } : {}),
   };
