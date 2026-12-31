@@ -283,4 +283,6 @@ export const settings: Messages<typeof en> = {
   'settings.option.sky.note': 'samo srednji i visok; isklj.: vedro nebo bez senki oblaka i bez izmaglice u daljini',
   'settings.option.photoSky.label': 'Pravo nebo',
   'settings.option.photoSky.note': 'fotografija pravih oblaka danju i uveče, i u prozorima, laku automobila i vodi; samo srednji i visok',
+  'settings.option.waterMirror.label': 'Odrazi u vodi',
+  'settings.option.waterMirror.note': 'kuće, drveće i mostovi ogledaju se u rekama i jezerima u blizini; samo srednji i visok, troši vreme samo pored vode',
 };

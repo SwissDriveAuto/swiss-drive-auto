@@ -279,4 +279,6 @@ export const settings: Messages<typeof en> = {
   'settings.option.sky.note': 'vetëm mesatare dhe e lartë; fikur: një qiell i kthjellët, pa hije resh dhe pa mjegull në largësi',
   'settings.option.photoSky.label': 'Qiell i vërtetë',
   'settings.option.photoSky.note': 'një fotografi e reve të vërteta ditën dhe në mbrëmje, edhe në dritare, në bojën e makinave dhe në ujë; vetëm mesatare dhe e lartë',
+  'settings.option.waterMirror.label': 'Pasqyrime në ujë',
+  'settings.option.waterMirror.note': 'shtëpi, pemë dhe ura të pasqyruara në lumenj dhe liqene pranë teje; vetëm mesatare dhe e lartë, kushton kohë vetëm pranë ujit',
 };

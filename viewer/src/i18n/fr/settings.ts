@@ -279,4 +279,6 @@ export const settings: Messages<typeof en> = {
   'settings.option.sky.note': 'moyenne et haute seulement ; désactivé : un ciel dégagé, sans ombres de nuages et sans brume au loin',
   'settings.option.photoSky.label': 'Ciel réel',
   'settings.option.photoSky.note': 'une photo de vrais nuages le jour et le soir, aussi dans les fenêtres, la peinture des voitures et l’eau ; moyenne et haute seulement',
+  'settings.option.waterMirror.label': 'Reflets dans l’eau',
+  'settings.option.waterMirror.note': 'maisons, arbres et ponts se reflètent dans les rivières et les lacs proches ; moyenne et haute seulement, ne coûte du temps qu’au bord de l’eau',
 };

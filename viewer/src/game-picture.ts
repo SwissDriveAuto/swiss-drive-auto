@@ -14,6 +14,7 @@ import { CANVAS_PIXELS, drawLogo, PICTURE_FORMATS, pictureFov, pictureFrame, pic
 import { readRecipe, writeRecipe, type PictureRecipe } from './picture-recipe.ts';
 import type { PluginHost } from './plugins.ts';
 import { closeButton, iconButton, titleRow } from './ui-buttons.ts';
+import type { WaterMirror } from './water-mirror.ts';
 
 /** The picture waits at most this long for finer terrain and for the logo, ms: a click of the player opens the share dialog of a browser only for some seconds. */
 const LOAD_MS = 3000;
@@ -57,6 +58,8 @@ export interface GamePictureHost {
   scene: Scene;
   camera: PerspectiveCamera;
   plugins: Pick<PluginHost, 'slots' | 'call'>;
+  /** What is mirrored in rivers and lakes (water-mirror.ts), drawn again for the size of the picture. */
+  waterMirror: Pick<WaterMirror, 'draw'>;
   /** The address of the host's logo. */
   logo: string | undefined;
   /** For the name of the file. */
@@ -224,6 +227,7 @@ export function makeGamePicture(host: GamePictureHost) {
       const gl = renderer.getContext();
       // (a browser gives a smaller buffer when the card has no room)
       if (gl.isContextLost() || gl.drawingBufferWidth !== size.width || gl.drawingBufferHeight !== size.height) throw new Error(`the graphics card draws ${gl.drawingBufferWidth} × ${gl.drawingBufferHeight} pixels`);
+      host.waterMirror.draw(camera, host.game.worldPkg, true);
       renderer.render(scene, camera);
       const canvas = Object.assign(document.createElement('canvas'), size);
       const pen = canvas.getContext('2d');

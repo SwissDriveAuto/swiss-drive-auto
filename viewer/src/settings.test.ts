@@ -112,7 +112,7 @@ describe('settings storage', () => {
   });
 
   it('has the finer details of the picture by default, the automatic resolution on request, and keeps the choices', () => {
-    const off = { surfaces: false, pavements: false, softShade: false, photoSky: false };
+    const off = { surfaces: false, pavements: false, softShade: false, photoSky: false, waterMirror: false };
     for (const key of Object.keys(off) as (keyof typeof off)[]) assert.equal(DEFAULT_OPTIONS[key], true, key);
     assert.equal(DEFAULT_OPTIONS.autoResolution, false);
     const { settings, warnings } = fromStored({ version: 1, options: { ...off, autoResolution: true } });

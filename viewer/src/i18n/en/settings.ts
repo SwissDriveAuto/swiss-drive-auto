@@ -277,4 +277,6 @@ export const settings = {
   'settings.option.sky.note': 'medium and high only; off: a clear sky without cloud shadows and without haze in the distance',
   'settings.option.photoSky.label': 'Real sky',
   'settings.option.photoSky.note': 'a photograph of real clouds by day and in the evening, also in windows, car paint and water; medium and high only',
+  'settings.option.waterMirror.label': 'Reflections in water',
+  'settings.option.waterMirror.note': 'houses, trees and bridges mirrored in rivers and lakes close to you; medium and high only, costs time only beside water',
 } as const;

@@ -279,4 +279,6 @@ export const settings: Messages<typeof en> = {
   'settings.option.sky.note': 'nur mittel und hoch; aus: ein klarer Himmel ohne Wolkenschatten und ohne Dunst in der Ferne',
   'settings.option.photoSky.label': 'Echter Himmel',
   'settings.option.photoSky.note': 'ein Foto von echten Wolken am Tag und am Abend, auch in Fenstern, Autolack und Wasser; nur mittel und hoch',
+  'settings.option.waterMirror.label': 'Spiegelungen im Wasser',
+  'settings.option.waterMirror.note': 'Häuser, Bäume und Brücken spiegeln sich in Flüssen und Seen in deiner Nähe; nur mittel und hoch, kostet nur am Wasser Zeit',
 };

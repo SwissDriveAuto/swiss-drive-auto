@@ -36,7 +36,7 @@ export const PICTURE_OPTIONS = [
   'groundLook', 'buildingLook', 'xmasEdition', 'snowing', 'evening', 'night', 'treeSeason',
   'parkedCars', 'guardrails', 'roadHumps', 'trains', 'realisticRaces', 'ghostCar', 'showRaceStarts', 'raceStarts', 'raceStartsRange',
   'vehicle', 'carModel', 'bikeModel', 'carPaint', 'bikePaint', 'kartPaint',
-  'quality', 'resolution', 'trees', 'treeDetail', 'grassDetail', 'surfaces', 'pavements', 'softShade', 'sky', 'photoSky', 'farBuildings', 'shadows', 'antialias',
+  'quality', 'resolution', 'trees', 'treeDetail', 'grassDetail', 'surfaces', 'pavements', 'softShade', 'sky', 'photoSky', 'waterMirror', 'farBuildings', 'shadows', 'antialias',
 ] as const satisfies readonly (keyof Options)[];
 export type PictureOption = (typeof PICTURE_OPTIONS)[number];
 

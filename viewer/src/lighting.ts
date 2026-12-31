@@ -79,6 +79,7 @@ import { photoTextures, photoUniforms, type PhotoUniforms } from './photo-surfac
 import { skyMirrorUniforms } from './sky-mirror.ts';
 import { SKY_PHOTO_GLSL, SKY_PHOTOS, skyPhoto, type SkyPhoto, type SkyPhotoUniforms } from './sky-photo.ts';
 import { Snowfall, SnowView, type Shelters } from './snowfall.ts';
+import { WaterMirror, waterMirrorUniforms, type WaterMirrorUniforms } from './water-mirror.ts';
 import { LOWEST_VIEW, QUALITY_SETTINGS, shadowDistance, sunDirection, type Quality, type QualitySettings } from './graphics.ts';
 
 /** The atmospheric look (medium, high), what is the same in every light look (light-looks.ts has the rest). */
@@ -148,7 +149,7 @@ function cloudTexture(): ReturnType<typeof tilingTexture> {
 }
 
 /** Uniforms shared by every patched material (one update reaches all of them). */
-interface WorldUniforms extends NightUniforms, PhotoUniforms, SkyPhotoUniforms {
+interface WorldUniforms extends NightUniforms, PhotoUniforms, SkyPhotoUniforms, WaterMirrorUniforms {
   vtShadowTint: { value: Vector3 };
   vtPhotoDark: { value: Vector2 };
   /** (centre x, centre z, half-size in x, half-size in z) of the area. */
@@ -471,6 +472,7 @@ export class Graphics {
     vtWaterSun: { value: new Vector3() },
     ...skyMirrorUniforms(),
     ...photoUniforms(),
+    ...waterMirrorUniforms(),
     ...nightUniforms(),
     ...this.headlights.uniforms,
     vtTunnelLight: { value: new Vector3() },
@@ -502,6 +504,8 @@ export class Graphics {
   private wantsSurfaces = false;
   private hasSurfaces = false;
   private wantsSkyPhoto = false;
+  /** What stands at the water, mirrored in it: whoever draws the scene calls its `draw` before. */
+  readonly waterMirror: WaterMirror;
   private readonly skyPhotos = new Map<SkyPhoto, Texture>();
   private readonly renderer: WebGLRenderer;
   private readonly scene: Scene;
@@ -520,6 +524,7 @@ export class Graphics {
     scene.add(this.sun, this.hemi, this.oldHemi, this.oldSun, this.sky);
     this.chosen = this.quality = quality;
     this.settings = QUALITY_SETTINGS[quality];
+    this.waterMirror = new WaterMirror(renderer, scene, this.uniforms);
     this.apply();
   }
 
@@ -535,6 +540,11 @@ export class Graphics {
     if (on === this.wantsSkyPhoto) return;
     this.wantsSkyPhoto = on;
     this.apply();
+  }
+
+  /** Mirrors what stands at the water, at the levels with a sky, or only the sky. */
+  setWaterMirror(on: boolean): void {
+    this.waterMirror.wanted = on;
   }
 
   /** Chooses the desktop level (shown at once unless in a WebXR session). */
@@ -845,6 +855,7 @@ export class Graphics {
     this.uniforms.vtCloudShade.value = atmos ? CLOUD_SHADE : 0;
     this.applySurfaces(this.wantsSurfaces && base.surfaces);
     this.applySkyPhoto(this.wantsSkyPhoto && this.skyOn && atmos);
+    this.waterMirror.level = q === 'medium' || q === 'high' ? q : undefined;
     for (const sw of this.swaps) sw.mesh.material = sw.other ?? (this.photos ? sw.photo : sw.unlit);
     const shadow = this.sun.shadow;
     this.sun.castShadow = s.shadows;

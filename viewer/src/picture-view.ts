@@ -14,7 +14,7 @@ export type PictureGraphics = 'picture' | 'mine' | 'best';
 export const PICTURE_GRAPHICS: readonly PictureGraphics[] = ['picture', 'mine', 'best'];
 
 /** The best of each option that is about the quality only. */
-const BEST = { quality: QUALITIES.indexOf('high'), resolution: 1, treeDetail: 0, grassDetail: 0, surfaces: true, pavements: true, softShade: true, farBuildings: true, shadows: true, sky: true, photoSky: true, antialias: true } as const satisfies Partial<PictureOptions>;
+const BEST = { quality: QUALITIES.indexOf('high'), resolution: 1, treeDetail: 0, grassDetail: 0, surfaces: true, pavements: true, softShade: true, farBuildings: true, shadows: true, sky: true, photoSky: true, waterMirror: true, antialias: true } as const satisfies Partial<PictureOptions>;
 const GRAPHICS = Object.keys(BEST) as (keyof typeof BEST)[];
 
 /** The parts of the view that the player can change in an opened picture. */

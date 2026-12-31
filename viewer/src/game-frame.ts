@@ -451,7 +451,11 @@ export function makeGameFrame(host: GameFrameHost) {
     // a jump that waits keeps the last picture until its screen is there
     if ((!mapOpen && !jumps.jumpWait.keepsPicture) || renderer.xr.isPresenting) {
       adaptResolution(frameMs, still);
-      if (parts.length > 1 && parts.length === seats.length) drawParts(dt, worldDt);
+      const apart = parts.length > 1 && parts.length === seats.length;
+      // (one picture of the shore for one camera)
+      if (apart || renderer.xr.isPresenting) graphics.waterMirror.none();
+      else graphics.waterMirror.draw(camera, game.worldPkg);
+      if (apart) drawParts(dt, worldDt);
       else renderer.render(scene, camera);
     }
     if (timed) bench.gpuTimer.end();

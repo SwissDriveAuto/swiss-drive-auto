@@ -2278,6 +2278,19 @@ export class WorldStreamer implements Scenery {
     return !!this.readyGround(id) || this.isLost(groundKey(id));
   }
 
+  /** The height of the finest ground that is loaded at (x, z). */
+  groundHeight(x: number, z: number): number | undefined {
+    return this.finestHeight(x, z);
+  }
+
+  /** What water can mirror (water-mirror.ts): the ground, the buildings, the bridges and the trees that are drawn now. */
+  mirrored(): Object3D[] {
+    const out: Object3D[] = this.roads.children.filter((o) => o.name === 'bridge');
+    for (const it of this.items.values()) if (it.object?.visible && (it.kind === 'terrain' || it.kind === 'buildings')) out.push(it.object);
+    if (this.trees.root.visible) out.push(this.trees.root);
+    return out;
+  }
+
   /** The land cover has more than `share` of water at (x, z); false where it is not loaded (the aerial image needs none). */
   waterAt(x: number, z: number, share = 0.3): boolean {
     const c = this.coverAt(x, z);

@@ -182,6 +182,7 @@ const OPTION_META: Record<keyof Options, { percent?: boolean; unit?: 'km/h' | 'm
   softShade: { note: true },
   sky: { note: true },
   photoSky: { note: true },
+  waterMirror: { note: true },
   farBuildings: { note: true },
   shadows: { note: true },
   antialias: { note: true },
@@ -215,7 +216,7 @@ const VEHICLE_OPTIONS: (keyof Options)[] = ['vehicle', 'carModel', 'carPaint', '
 const RACE_START_OPTIONS: (keyof Options)[] = ['raceStarts', 'raceStartsRange'];
 const RACE_OPTIONS: (keyof Options)[] = ['realisticRaces', 'ghostCar', 'showRaceStarts', ...RACE_START_OPTIONS];
 const SOUND_OPTIONS: (keyof Options)[] = ['sound', 'soundVolume', 'carSound', 'bikeSound', 'kartSound'];
-const GRAPHICS_OPTIONS: (keyof Options)[] = ['quality', 'resolution', 'autoResolution', 'trees', 'treeDetail', 'grassDetail', 'surfaces', 'pavements', 'softShade', 'sky', 'photoSky', 'farBuildings', 'shadows', 'antialias', 'parkedCars'];
+const GRAPHICS_OPTIONS: (keyof Options)[] = ['quality', 'resolution', 'autoResolution', 'trees', 'treeDetail', 'grassDetail', 'surfaces', 'pavements', 'softShade', 'sky', 'photoSky', 'waterMirror', 'farBuildings', 'shadows', 'antialias', 'parkedCars'];
 const VIEW_OPTIONS: (keyof Options)[] = ['groundLook', 'buildingLook', 'xmasEdition', 'snowing', 'evening', 'night', 'treeSeason', 'helpLevel', 'notes', 'shortNotes', 'showStats', 'showCoords', 'showAddress', 'minimap', 'compass', 'trainSpeed'];
 const MOVING_OPTIONS: (keyof Options)[] = ['flySpeed', 'treeCollisions', 'guardrails', 'roadHumps', 'trains'];
 /** On the "Removed objects" page, above the list. */

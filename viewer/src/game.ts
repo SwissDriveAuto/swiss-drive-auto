@@ -671,7 +671,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       return p && { x: p.x, y: p.y + 2.5, z: p.z };
     },
     recipe,
-    picture: { openFile: () => openPicture.choose(), plugins, logo: options.pictureLogo, gameName, credits: () => creditedSources(credits.sources).flatMap((s) => s.notices).join('\n') },
+    picture: { openFile: () => openPicture.choose(), plugins, waterMirror: graphics.waterMirror, logo: options.pictureLogo, gameName, credits: () => creditedSources(credits.sources).flatMap((s) => s.notices).join('\n') },
     onPause: () => placeArea.save(),
     onContinue(ms) {
       walkArea.delayAutopilot(ms);

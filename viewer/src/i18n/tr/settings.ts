@@ -279,4 +279,6 @@ export const settings: Messages<typeof en> = {
   'settings.option.sky.note': 'yalnızca orta ve yüksek; kapalı: bulut gölgeleri ve uzakta pus olmadan açık bir gökyüzü',
   'settings.option.photoSky.label': 'Gerçek gökyüzü',
   'settings.option.photoSky.note': 'gündüz ve akşam gerçek bulutların fotoğrafı; pencerelerde, araba boyasında ve suda da; yalnızca orta ve yüksek',
+  'settings.option.waterMirror.label': 'Sudaki yansımalar',
+  'settings.option.waterMirror.note': 'evler, ağaçlar ve köprüler yakındaki nehir ve göllerde yansır; yalnızca orta ve yüksek, yalnızca su kenarında zaman harcar',
 };

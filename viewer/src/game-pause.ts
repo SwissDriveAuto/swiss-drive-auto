@@ -230,7 +230,7 @@ export interface GamePauseHost {
   train(): Point | undefined;
   recipe: GameRecipe;
   /** What a saved picture needs of the host and the map. */
-  picture: Pick<GamePictureHost, 'plugins' | 'logo' | 'gameName' | 'credits' | 'openFile'>;
+  picture: Pick<GamePictureHost, 'plugins' | 'waterMirror' | 'logo' | 'gameName' | 'credits' | 'openFile'>;
   /** Just before the world stops. */
   onPause(): void;
   /** The world goes on after `ms` of pause, with the next step. */

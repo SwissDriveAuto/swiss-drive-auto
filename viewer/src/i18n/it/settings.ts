@@ -279,4 +279,6 @@ export const settings: Messages<typeof en> = {
   'settings.option.sky.note': 'solo media e alta; spento: un cielo sereno, senza ombre delle nuvole e senza foschia in lontananza',
   'settings.option.photoSky.label': 'Cielo reale',
   'settings.option.photoSky.note': 'una fotografia di nuvole vere di giorno e di sera, anche nelle finestre, nella vernice delle auto e nell’acqua; solo media e alta',
+  'settings.option.waterMirror.label': 'Riflessi nell’acqua',
+  'settings.option.waterMirror.note': 'case, alberi e ponti si riflettono nei fiumi e nei laghi vicini; solo media e alta, costa tempo solo vicino all’acqua',
 };

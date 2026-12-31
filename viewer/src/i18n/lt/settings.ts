@@ -284,4 +284,6 @@ export const settings: Messages<typeof en> = {
   'settings.option.sky.note': 'tik vidutinė ir aukšta; išjungta: giedras dangus be debesų šešėlių ir be miglos tolumoje',
   'settings.option.photoSky.label': 'Tikras dangus',
   'settings.option.photoSky.note': 'tikrų debesų nuotrauka dieną ir vakare, taip pat languose, automobilių dažuose ir vandenyje; tik vidutinė ir aukšta',
+  'settings.option.waterMirror.label': 'Atspindžiai vandenyje',
+  'settings.option.waterMirror.note': 'namai, medžiai ir tiltai atsispindi netoliese esančiose upėse ir ežeruose; tik vidutinė ir aukšta, laiko kainuoja tik prie vandens',
 };

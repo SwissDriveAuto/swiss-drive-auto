@@ -268,6 +268,7 @@ Use the quality "High", if the test says nothing else.
 | L31 | On a notebook: switch on "Automatic resolution" and drive through a town for some minutes. | The game runs more smoothly. The picture may get softer, but it does not swing between soft and sharp. |
 | L32 | Walk along a row of houses, in the sun and in the shade. Look at the ground beside the walls. Then switch "Soft shade at walls" off and on. | The ground gets softly darker towards the walls. There is no hard edge, not at corners and not between two houses. |
 | L33 | Quality "High", on a sunny day and with "Evening sun": look around at the sky, at the horizon and towards the sun, from the street and from the air. Then switch "Real sky" off and on. | Real clouds, brightest around the sun, no seam and no edge at the horizon. In the evening the clouds are golden. Windows and cars mirror them. Off, the drawn clouds come back. |
+| L34 | Quality "High", at a river or a lake with houses on the other shore: look at the water by day, with "Evening sun" and at night, standing, driving along it and from a bridge. Then switch "Reflections in water" off and on. | The houses, trees and bridges are upside down in the water, each below itself, and sway a little with the waves. At night their lit windows are in it. The reflection does not lag behind or tear while you move. Off, only the sky is mirrored. |
 
 ## N: Snow and night
 

@@ -279,4 +279,6 @@ export const settings: Messages<typeof en> = {
   'settings.option.sky.note': 'mo mesauna ed auta; inactiv: in tschiel cler, senza sumbrivas da nivels e senza brentina en la distanza',
   'settings.option.photoSky.label': 'Tschiel real',
   'settings.option.photoSky.note': 'ina fotografia da nivels reals durant il di e la saira, era en fanestras, sin la colur dals autos ed en l’aua; mo mesauna ed auta',
+  'settings.option.waterMirror.label': 'Reflexs en l’aua',
+  'settings.option.waterMirror.note': 'chasas, plantas e punts sa reflecteschan en flums e lais en tia vischinanza; mo mesauna ed auta, custa temp mo sper l’aua',
 };

@@ -284,4 +284,6 @@ export const settings: Messages<typeof en> = {
   'settings.option.sky.note': 'только на среднем и высоком; выкл.: ясное небо без теней от облаков и без дымки вдали',
   'settings.option.photoSky.label': 'Настоящее небо',
   'settings.option.photoSky.note': 'фотография настоящих облаков днём и вечером, также в окнах, в краске машин и в воде; только на среднем и высоком',
+  'settings.option.waterMirror.label': 'Отражения в воде',
+  'settings.option.waterMirror.note': 'дома, деревья и мосты отражаются в реках и озёрах рядом; только на среднем и высоком, требует времени только у воды',
 };

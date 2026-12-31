@@ -21,9 +21,10 @@
  * - close up lays photographs of real slabs, gravel and grass on them, with
  *   their relief (photo-surfaces.ts; at the qualities that have them): one
  *   lookup, of what there is most of at a place;
- * - draws water dark, with small drifting ripples that reflect the sky by a
- *   Fresnel term and glint in the sun (the time and the sun's direction are
- *   lighting.ts's shared uniforms);
+ * - draws water dark, with small drifting waves (water-waves.ts) that mirror
+ *   the sky and what stands at the shore (water-mirror.ts) by a Fresnel term
+ *   and glint in the sun (the time and the sun's direction are lighting.ts's
+ *   shared uniforms);
  * - with the shared snow amount `vtSnow` (the setting "Xmas Edition") gives
  *   part of the grass, forest floor, wetland, gravel and scree to the snow
  *   share; steep faces, water and paving keep theirs;
@@ -39,6 +40,8 @@ import type { GroundTile } from '../../tools/map/world/ground-format.ts';
 import { rowTexels, vineBandsGlsl } from './vine-rows.ts';
 import { PHOTO_GLSL, photoLayer, photoScale, photoUniforms } from './photo-surfaces.ts';
 import { SKY_PHOTO_GLSL, skyPhotoUniforms } from './sky-photo.ts';
+import { WATER_MIRROR_GLSL, waterMirrorUniforms } from './water-mirror.ts';
+import { WAVE_PEAK, WAVE_SIZE, waveSlopes } from './water-waves.ts';
 import { byte, cellular, fbm, hash, noise, tilingTexture, wrap } from './procedural.ts';
 
 /** Side of the procedural detail textures, px (two RGBA8 with mipmaps: about 0.7 MB of GPU memory). */
@@ -176,7 +179,7 @@ const PALETTE = {
   rock: [0.17, 0.16, 0.145],
   scree: [0.25, 0.24, 0.22],
   snow: [0.8, 0.84, 0.9],
-  water: [0.012, 0.03, 0.04],
+  water: [0.016, 0.036, 0.034],
   wetland: [0.07, 0.085, 0.03],
   gravel: [0.27, 0.245, 0.2],
   asphalt: [0.225, 0.218, 0.205],
@@ -289,6 +292,8 @@ vec3 vtWaterLight;
 vec2 vtGroundSlope = vec2(0.0);
 ${PHOTO_GLSL}
 ${SKY_PHOTO_GLSL}
+${WATER_MIRROR_GLSL}
+uniform sampler2D vtWaves;
 ${PAVEMENT_GLSL}
 // a share sharpened into a crisp, noisy edge near the camera (k: 0 sharp … 1 as stored)
 float vtSharp(float w, float n, float width, float k) {
@@ -297,7 +302,14 @@ float vtSharp(float w, float n, float width, float k) {
 ${GRASS_TINT_GLSL}
 ${LAWN_TINT_GLSL}
 ${SNOW_LIE_GLSL}
-vec2 vtWave(mat2 m, vec2 p, vec2 px, vec2 py, vec2 shift) { return textureGrad(vtDetB, m * p + shift, m * px, m * py).ba; }
+// waves as large as steep (their mean slope) on a square side m wide, turned by way and drifting: their slope (xy), and the square of the slopes that are too small to see (z)
+vec3 vtWave(mat2 way, float side, float steep, float drift, vec2 p, vec2 px, vec2 py) {
+  mat2 m = way * (1.0 / side);
+  vec4 w = textureGrad(vtWaves, m * p - vec2(drift / side, 0.0), m * px, m * py);
+  float most = steep * ${WAVE_PEAK.toFixed(1)};
+  vec2 s = (w.xy * 2.0 - 1.0) * most;
+  return vec3(s * way, max(2.0 * w.a * most * most - dot(s, s), 0.0));
+}
 vec3 vtGroundColour() {
   vec2 p = vtGP.xz;
   vec3 n = normalize(vtGN);
@@ -416,25 +428,40 @@ vec3 vtGroundColour() {
   vec2 py = dFdy(p);
   if (water > 0.002) {
   vec3 v = normalize(cameraPosition - vtGP);
-  // (from afar the small waves' texture would show its tiles: longer ones of another direction take over)
   // (the waves move on medium and high quality, which have the clouds; on low the water lies still)
-  vec2 wave = vec2(0.0);
+  vec3 wave = vec3(0.0);
   if (vtCloudShade > 0.0) {
-    vec2 waveNear = vtWave(mat2(1.0 / 9.0), p, px, py, vtTime * vec2(0.021, 0.013)) + vtWave(mat2(0.6, -0.8, 0.8, 0.6) * (1.0 / 3.1), p, px, py, -vtTime * vec2(0.017, 0.031)) - 1.0;
-    vec2 waveFar = vtWave(mat2(0.8, 0.6, -0.6, 0.8) * (1.0 / 83.0), p, px, py, vtTime * vec2(0.004, 0.002)) + vtWave(mat2(0.28, -0.96, 0.96, 0.28) * (1.0 / 37.0), p, px, py, -vtTime * vec2(0.003, 0.006)) - 1.0;
-    wave = mix(waveNear, waveFar * 0.6, smoothstep(25.0, 160.0, dist));
+    // gusts: here the water is nearly smooth, there it is ruffled
+    float gust = 0.4 + 0.9 * smoothstep(0.25, 0.75, 0.5 * mid + 0.5 * macro) + 0.25 * (dB1.b - 0.5);
+    wave = vtWave(mat2(0.96, 0.28, -0.28, 0.96), 3.7, 0.042 * gust, 0.3 * vtTime, p, px, py) + vtWave(mat2(0.6, -0.8, 0.8, 0.6), 15.0, 0.034 * gust, 0.75 * vtTime, p, px, py);
   }
-  vec3 wn = normalize(vec3(wave.x, 5.5 + dist * 0.02, wave.y));
+  vec3 wn = normalize(vec3(-wave.x, 1.0, -wave.y));
   vec3 wr = reflect(-v, wn);
-  float fres = 0.03 + 0.97 * pow(1.0 - clamp(dot(v, wn), 0.0, 1.0), 5.0);
-  float sunny = max(dot(wr, vtSunDir), 0.0);
-  vec3 mirrored = mix(vtWaterLow, vtWaterHigh, sqrt(clamp(wr.y, 0.0, 1.0)));
+  wr.y = abs(wr.y);
+  float rough = sqrt(wave.z);
+  float facing = clamp(dot(v, wn), 0.0, 1.0);
+  float fres = 0.02 + 0.98 * pow(1.0 - min(1.0, sqrt(facing * facing + 2.0 * wave.z)), 5.0);
+  float sunny = 1.0 - max(dot(wr, vtSunDir), 0.0);
+  // (waves throw back a sky that is higher up than still water does)
+  vec3 sent = normalize(wr + vec3(0.0, 0.8 * rough, 0.0));
+  vec3 mirrored = mix(vtWaterLow, vtWaterHigh, sqrt(clamp(sent.y, 0.0, 1.0)));
   if (vtSkyPhotoOn > 0.0) {
-    vec2 at = vtSkyPlace(wr);
-    vec3 seen = textureLod(vtSkyPhoto, at, 2.0).rgb;
-    mirrored = mix(mirrored, 1.2 * seen * seen * (0.25 + 0.75 * seen), smoothstep(0.0, 0.12, wr.y));
+    vec3 seen = textureLod(vtSkyPhoto, vtSkyPlace(sent), 2.0 + 12.0 * rough).rgb;
+    mirrored = mix(mirrored, 1.2 * seen * seen * (0.25 + 0.75 * seen), smoothstep(0.0, 0.12, sent.y));
   }
-  vtWaterLight = water * (mirrored * fres + vtWaterSun * (2.2 * pow(sunny, 420.0) + 0.16 * pow(sunny, 40.0)) * step(0.0001, vtCloudShade));
+  // the glints: small and bright close by, a wide shine where the waves are too far to see
+  float spread = 0.0014 + 2.0 * wave.z;
+  vec3 glint = vtWaterSun * step(0.0001, vtCloudShade) * exp(-sunny / spread) * 0.0045 / spread;
+  // what stands at the shore hides the sky and the sun
+  if (vtMirrorEye.w > 0.0) {
+    vec4 stands = vtMirrored(vtGP, wr - vec3(-v.x, v.y, -v.z), 0.006 + rough);
+    vec3 seen = stands.rgb / max(stands.a, 0.004);
+    seen = 1.2 * seen * seen * (0.25 + 0.75 * seen);
+    // (making light of screen colours leaves them too bright a colour)
+    mirrored = mix(mirrored, mix(vec3(dot(seen, vec3(0.2126, 0.7152, 0.0722))), seen, 0.78), stands.a);
+    glint *= 1.0 - stands.a;
+  }
+  vtWaterLight = water * (mirrored * fres + glint);
   }
   return col;
 }`;
@@ -452,6 +479,7 @@ const EMISSIVE_BODY = /* glsl */ `
 export class GroundLook {
   readonly detailA: DataTexture;
   readonly detailB: DataTexture;
+  private readonly waves: DataTexture;
   /** 1 where the broadleaf forest stands without leaves, 0 with them; read by every tile's material. */
   readonly bare = { value: 0 };
   /** How far the vines of vines.ts stand now, m; beyond, the ground shows their rows. */
@@ -464,6 +492,7 @@ export class GroundLook {
     const d = groundDetailData();
     this.detailA = tilingTexture(d.a, DETAIL_SIZE, anisotropy);
     this.detailB = tilingTexture(d.b, DETAIL_SIZE, anisotropy);
+    this.waves = tilingTexture(waveSlopes(), WAVE_SIZE, anisotropy);
     this.ms = performance.now() - t0;
   }
 
@@ -473,11 +502,12 @@ export class GroundLook {
     m.name = 'ground';
     if (lawn || vines) m.defines = { ...(lawn ? { VT_LAWN: 1 } : {}), ...(vines ? { VT_VINES: 1 } : {}) };
     m.onBeforeCompile = (shader) => {
-      Object.assign(shader.uniforms, photoUniforms(), skyPhotoUniforms());
+      Object.assign(shader.uniforms, photoUniforms(), skyPhotoUniforms(), waterMirrorUniforms());
       shader.uniforms.vtLcA = { value: lcA };
       shader.uniforms.vtLcB = { value: lcB };
       shader.uniforms.vtDetA = { value: this.detailA };
       shader.uniforms.vtDetB = { value: this.detailB };
+      shader.uniforms.vtWaves = { value: this.waves };
       shader.uniforms.vtLcTexel = { value: 1 / size };
       shader.uniforms.vtBare = this.bare;
       if (lawn) shader.uniforms.vtLawn = { value: lawn };
@@ -496,6 +526,7 @@ export class GroundLook {
   dispose(): void {
     this.detailA.dispose();
     this.detailB.dispose();
+    this.waves.dispose();
   }
 }
 

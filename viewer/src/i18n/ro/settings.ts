@@ -283,4 +283,6 @@ export const settings: Messages<typeof en> = {
   'settings.option.sky.note': 'doar la medie și ridicată; oprit: un cer senin, fără umbre de nori și fără ceață în depărtare',
   'settings.option.photoSky.label': 'Cer real',
   'settings.option.photoSky.note': 'o fotografie cu nori reali ziua și seara, și în ferestre, în vopseaua mașinilor și în apă; doar la medie și ridicată',
+  'settings.option.waterMirror.label': 'Reflexii în apă',
+  'settings.option.waterMirror.note': 'case, copaci și poduri oglindite în râurile și lacurile din apropiere; doar la medie și ridicată, costă timp doar lângă apă',
 };
