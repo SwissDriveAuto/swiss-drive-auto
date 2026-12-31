@@ -10,6 +10,7 @@
  *   and the dome draws its own clouds. By night and in falling snow it always does.
  */
 import { DataTexture, LinearFilter, LinearMipmapLinearFilter, NoColorSpace, Texture, Vector2 } from 'three';
+import { loadedOnce, photoFile } from './photo-files.ts';
 
 /** How far from the middle a height over the horizon lies: (angle from the zenith / 90°) to this power. */
 export const SKY_RIM = 1.5;
@@ -51,11 +52,8 @@ export function skyPlace([x, y, z]: readonly [number, number, number], [sx, sz]:
   return [0.5 + 0.4985 * r * (hx * sx + hz * sz), 0.5 + 0.4985 * r * (hz * sx - hx * sz)];
 }
 
-async function load(url: string, anisotropy: number): Promise<Texture> {
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(`${url}: ${res.status}`);
-  const image = await createImageBitmap(await res.blob(), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
-  const t = new Texture(image);
+async function load(look: SkyPhoto, folder: string, anisotropy: number): Promise<Texture> {
+  const t = new Texture(await photoFile(`${folder}${SKY_PHOTOS[look]}.jpg`));
   t.flipY = false;
   // (display colours, as the dome writes them)
   t.colorSpace = NoColorSpace;
@@ -66,17 +64,11 @@ async function load(url: string, anisotropy: number): Promise<Texture> {
   return t;
 }
 
-const loading = new Map<SkyPhoto, Promise<Texture | undefined>>();
+const photos = new Map<SkyPhoto, (...args: Parameters<typeof load>) => Promise<Texture | undefined>>();
 
 /** The photograph of a light look, fetched at the first call; undefined when it cannot be had (a host without the files): the dome then keeps its own clouds. */
 export function skyPhoto(look: SkyPhoto, folder = './textures/', anisotropy = 4): Promise<Texture | undefined> {
-  let t = loading.get(look);
-  if (!t) {
-    t = load(`${folder}${SKY_PHOTOS[look]}.jpg`, anisotropy).catch((e: unknown) => {
-      console.info(`no photographed sky: ${e instanceof Error ? e.message : String(e)}`);
-      return undefined;
-    });
-    loading.set(look, t);
-  }
-  return t;
+  let photo = photos.get(look);
+  if (!photo) photos.set(look, (photo = loadedOnce('no photographed sky', load)));
+  return photo(look, folder, anisotropy);
 }

@@ -162,7 +162,7 @@ export const SOURCES: readonly (readonly [files: string, ...needs: (Area | TestF
   ['grass*.ts vine*.ts sky-*.ts snow-cover.ts snowfall.ts light-looks.ts sun-shadow.ts shadow-edge.ts film-tone.ts water-*.ts', 'ground', 'look'],
   ['lighting.ts', 'ground', 'look', 'buildings', 'workshop.spec.ts', 'try-object.spec.ts'],
   // (the photographs of streets, lawns, walls, roofs, leaves and skies)
-  ['photo-surfaces.ts /viewer/public/textures/*', 'ground', 'roads', 'buildings', 'look'],
+  ['photo-*.ts /viewer/public/textures/*', 'ground', 'roads', 'buildings', 'look'],
   // (the pitches, parks and airports of the map are drawn as placed objects are)
   ['mapped-*.ts airport-*.ts', 'airports.spec.ts', 'parks.spec.ts', 'pitches.spec.ts', 'car-parks.spec.ts', 'speed-tables.spec.ts', 'look.spec.ts', 'objects.spec.ts'],
   // (a vehicle asks them for walls)

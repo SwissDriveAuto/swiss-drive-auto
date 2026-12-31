@@ -11,6 +11,7 @@
  *   Until they are there, and without them, `vtPhotoOn` is 0 and the shaders draw their own patterns.
  */
 import { DataArrayTexture, LinearFilter, LinearMipmapLinearFilter, NoColorSpace, RepeatWrapping, RGBAFormat, UnsignedByteType } from 'three';
+import { loadedOnce, photoFile } from './photo-files.ts';
 
 /** The surfaces: the side of the square that the picture shows, m. Their order is that of the layers. */
 export const PHOTO_SURFACES = {
@@ -94,9 +95,7 @@ export function gather(from: Uint8ClampedArray | Uint8Array, columns: number, ro
 
 /** The pixels of a picture file. */
 async function pixels(url: string, width: number, height: number): Promise<Uint8ClampedArray> {
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(`${url}: ${res.status}`);
-  const image = await createImageBitmap(await res.blob(), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
+  const image = await photoFile(url);
   try {
     if (image.width !== width || image.height !== height) throw new Error(`${url}: ${image.width} × ${image.height} px, not ${width} × ${height}`);
     const canvas = document.createElement('canvas');
@@ -116,7 +115,7 @@ export interface PhotoTextures {
   wear: DataArrayTexture;
 }
 
-async function load(folder: string, anisotropy: number): Promise<PhotoTextures> {
+async function load(folder = './textures/', anisotropy = 4): Promise<PhotoTextures> {
   const n = SURFACE_SIZE;
   const surfaces = new Uint8Array(n * n * 4 * NAMES.length);
   const wear = new Uint8Array(WEAR.width * WEAR.height * 4 * WEAR.panels).fill(255);
@@ -130,12 +129,5 @@ async function load(folder: string, anisotropy: number): Promise<PhotoTextures> 
   return { surfaces: layers(surfaces, n, n, NAMES.length, anisotropy), wear: layers(wear, WEAR.width, WEAR.height, WEAR.panels, anisotropy) };
 }
 
-let loading: Promise<PhotoTextures | undefined> | undefined;
-
 /** The pictures, fetched at the first call; undefined when they cannot be had (a host without the files): the game then goes on without. */
-export function photoTextures(folder = './textures/', anisotropy = 4): Promise<PhotoTextures | undefined> {
-  return (loading ??= load(folder, anisotropy).catch((e: unknown) => {
-    console.info(`no surfaces from photographs: ${e instanceof Error ? e.message : String(e)}`);
-    return undefined;
-  }));
-}
+export const photoTextures = loadedOnce('no surfaces from photographs', load);

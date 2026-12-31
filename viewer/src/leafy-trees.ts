@@ -18,6 +18,7 @@
 import { BufferAttribute, BufferGeometry, ClampToEdgeWrapping, DataTexture, LinearFilter, LinearMipmapLinearFilter, MeshDepthMaterial, MeshLambertMaterial, NoColorSpace, RGBADepthPacking, RGBAFormat, UnsignedByteType, Vector3, type Material, type WebGLProgramParametersWithUniforms, type WebGLRenderer } from 'three';
 import { bareCrown, type BranchPoint, type Lobe } from './bare-trees.ts';
 import { SNOW_GLSL } from './ground-material.ts';
+import { loadedOnce, photoFile } from './photo-files.ts';
 import { hash } from './procedural.ts';
 import { SNOW_UP_GLSL } from './snow-cover.ts';
 import { calm, FACING_LIGHT, FRAGMENT_BODY, FRAGMENT_HEAD, SCREEN_BODY, SHADOW_BODY, VERTEX_BODY, VERTEX_HEAD, type TreeUniforms } from './tree-shaders.ts';
@@ -97,10 +98,9 @@ export function leafMips(level0: Uint8Array<ArrayBuffer>, side: number): Uint8Ar
   return out;
 }
 
-async function load(url: string, anisotropy: number): Promise<DataTexture> {
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(`${url}: ${res.status}`);
-  const image = await createImageBitmap(await res.blob(), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
+async function load(folder = './textures/', anisotropy = 2): Promise<DataTexture> {
+  const url = `${folder}leaves.jpg`;
+  const image = await photoFile(url);
   const side = 2 * LEAF_CELL;
   let data: Uint8ClampedArray;
   try {
@@ -133,15 +133,8 @@ function leafTexture(levels: Uint8Array<ArrayBuffer>[], side: number, anisotropy
   return t;
 }
 
-let loading: Promise<DataTexture | undefined> | undefined;
-
 /** The photographs of the leaves, fetched at the first call; undefined when they cannot be had (a host without the file): the painted trees stay. */
-export function leafPhotos(folder = './textures/', anisotropy = 2): Promise<DataTexture | undefined> {
-  return (loading ??= load(`${folder}leaves.jpg`, anisotropy).catch((e: unknown) => {
-    console.info(`no leaves from photographs: ${e instanceof Error ? e.message : String(e)}`);
-    return undefined;
-  }));
-}
+export const leafPhotos = loadedOnce('no leaves from photographs', load);
 
 // ------------------------------------------------------------------ shapes
 

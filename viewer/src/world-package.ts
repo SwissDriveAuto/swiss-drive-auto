@@ -942,6 +942,7 @@ export class WorldStreamer implements Scenery {
   /** Real leaves (leafy-trees.ts): wanted, asked for, and their photographs once they are there. */
   private leavesWanted = true;
   private leavesAsked = false;
+  private leavesMissing = false;
   /** The trees with them, for the cards of those further away. */
   private treePictures: TreePictures | undefined;
   private leaves: DataTexture | undefined;
@@ -1922,6 +1923,8 @@ export class WorldStreamer implements Scenery {
   set photoLeaves(on: boolean) {
     if (on === this.leavesWanted) return;
     this.leavesWanted = on;
+    // (they did not come: whoever switches them on again gives it another try)
+    if (on && this.leavesMissing) this.leavesAsked = this.leavesMissing = false;
     this.trees?.setLeaves(on ? this.leaves : undefined);
   }
 
@@ -1934,6 +1937,7 @@ export class WorldStreamer implements Scenery {
     this.leavesAsked = true;
     void leafPhotos().then(async (t) => {
       this.leaves = t;
+      this.leavesMissing = !t;
       if (!t || this.closed) return;
       this.trees.setLeaves(t);
       const shapes = this.trees.leafyShapes!;
