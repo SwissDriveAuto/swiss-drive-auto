@@ -46,8 +46,8 @@ export function browserOwnObjects(): OwnObjectStore {
 }
 
 /** As an entry of the engine. A GLB alone does not say who made it: nobody but the player sees it. */
-export function entryOf({ id, kind, name, size, author, licence, sources, place, sha256, reality }: OwnObject, model: string): ExtraObject {
-  return { id, kind, name, size, author: author ?? '?', licence: licence ?? 'CC0-1.0', sources, collision: 'none', place, model, sha256, state: 'preview', ...(reality ? { reality } : {}) };
+export function entryOf({ id, kind, name, size, author, licence, sources, place, sha256, reality, garage }: OwnObject, model: string): ExtraObject {
+  return { id, kind, name, size, author: author ?? '?', licence: licence ?? 'CC0-1.0', sources, collision: 'none', place, model, sha256, state: 'preview', ...(reality ? { reality } : {}), ...(garage ? { garage } : {}) };
 }
 
 export const problemText = (p: OwnProblem): string => t(`edit.own.problem.${p.why}`, { ...p });
@@ -89,11 +89,18 @@ export function tryObjectPlugin(store: OwnObjectStore = browserOwnObjects()): Ga
         own.set(object.id, { object, url, kept });
       };
 
+      /** A garage needs a height: that of the ground; where it stood already, all is as it was. */
+      const withHeight = (place: ExtraObject['place'], was?: ExtraObject['place']): ExtraObject['place'] => {
+        if (was && place.at.every((v, i) => Math.abs(v - was.at[i]!) < 0.005) && Math.abs(place.heading - was.heading) < 0.02) return was;
+        const height = objects.heightAt?.(place.at);
+        return { ...place, ...(height === undefined ? {} : { height: Math.round(height * 100) / 100 }) };
+      };
+
       const move = async (id: string): Promise<void> => {
         await objects.move(id, async (place) => {
           const item = own.get(id);
           if (!item) return;
-          const object = { ...item.object, place };
+          const object = { ...item.object, place: item.object.garage ? withHeight(place, item.object.place) : place };
           // (what could not be kept at first is not kept now: that was told)
           if (item.kept) await store.put(object);
           keep(object, item.kept);
@@ -161,8 +168,11 @@ export function tryObjectPlugin(store: OwnObjectStore = browserOwnObjects()): Ga
           return refuse(read.problems);
         }
         const { size } = read.object;
-        const place = objects.ground(at, Math.hypot(size.width, size.length) / 2);
-        if (!place) return say([t('edit.own.noMap')]);
+        // (with a garage it goes to its own place, where this map has that)
+        const { home } = read;
+        const found = home && objects.heightAt?.(home.at) !== undefined ? home : objects.ground(at, Math.hypot(size.width, size.length) / 2);
+        if (!found) return say([t('edit.own.noMap')]);
+        const place = home && found !== home ? withHeight(found) : found;
         const glb = read.glb.buffer;
         const object: OwnObject = { ...read.object, id: newId(), place, sha256: await sha256Hex(glb), glb, added: new Date().toISOString() };
         let failed: string | undefined;

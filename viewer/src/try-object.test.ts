@@ -58,6 +58,18 @@ test('the zip of a made-up building: what is made up stays with it, also where t
   assert.deepEqual(checked.entry.reality, reality);
 });
 
+test('a zip with a garage keeps it and its own place', async () => {
+  const place = { map: 'lv95', at: [2_600_000, 1_200_000], heading: 180, height: 540 } as const;
+  const garage = { parapet: 1, floors: [{ depth: 3.2, clear: 2.5, outline: [[-20, 10], [20, 10], [20, 30], [-20, 30]] }], ways: [{ shape: 'straight', from: [42, 20], to: [20, 20], width: 5, floor: 0 }] };
+  const f = good(await readOwnFile('x.zip', zip({ ...fields, kind: 'landmark', real: true, collision: 'none', place, garage })));
+  assert.deepEqual([f.home, f.object.garage], [place, garage]);
+  const checked = checkExtraObject(entryOf({ ...f.object, id: 'own-1', place: f.home!, sha256: 'a'.repeat(64), glb: f.glb.buffer, added: '' }, 'blob:http://localhost/1'));
+  assert.ok(typeof checked === 'object', String(checked));
+  assert.deepEqual([checked.entry.garage, checked.entry.state], [garage, 'preview']);
+  // without a garage the place of the file does not count
+  assert.equal(good(await readOwnFile('x.zip', zip({ ...fields, kind: 'landmark', real: true, collision: 'none', place }))).home, undefined);
+});
+
 test('a file that cannot be shown says why, with the limit of its kind', async () => {
   const cases: [string, Uint8Array, OwnProblem[]][] = [
     ['a picture', enc.encode('<svg/>'), [{ why: 'type' }]],

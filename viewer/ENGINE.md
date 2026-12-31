@@ -65,7 +65,7 @@ Only what `src/engine.ts`, `src/user-data.ts`, `src/settings-data.ts` and `src/c
 | `locale` | The language of the game's texts, one of `LOCALES` (below). Given, the host fixes it and the settings page shows no language picker. Undefined: the player's choice on the settings page, else the browser's first supported language, else English (`gameLocale(settingsStorage)`). |
 | `dataMessage` | `(message: DataMessage) => string \| undefined`: your own text for a message about map data on its way (below, "Messages while the map loads"). `''` shows nothing, undefined the engine's text. |
 
-The `GameHandle` has `ready` (resolves when the world is loaded and the first view is ready; rejects when the load failed), `dispose()` (stops the game, frees the GPU, empties the container; `startGame` may run again), `holdInput()` (below, "A screen of your own over the game"), `shownExtraObjects()` ([Extra objects](#extra-objects)) and `debug` (the console and test object; not part of the API).
+The `GameHandle` has `ready` (resolves when the world is loaded and the first view is ready; rejects when the load failed), `dispose()` (stops the game, frees the GPU, empties the container; `startGame` may run again), `holdInput()` (below, "A screen of your own over the game"), `shownExtraObjects()` ([Extra objects](#extra-objects)), `openGarages()` ([Garages of objects](#garages-of-objects)) and `debug` (the console and test object; not part of the API).
 
 ## Summaries of races
 
@@ -317,6 +317,7 @@ When the game is disposed, the plugins' dispose functions run in reverse setup o
 | `available` | Whether this map can show them: a map in Swiss coordinates. Known from `worldReady` on. |
 | `show(list)` | Shows these [`ExtraObject`](#extra-objects)s in place of those that this plugin showed before. Works from `setup` on. With `insteadOf` one of them stands for an extra object of yours, with `hidesBuildings` it hides the plain buildings under it, see below. |
 | `ground(at?, reach?)` | A `place` on the ground under a point of the window (`clientX`, `clientY`), else in front of the player. With `reach` (m around the middle of the object) it is never so near that the player would stand in it. Undefined while there is no ground. |
+| `heightAt?(at)` | The height of the ground of the map at `[east, north]`, in metres (LN02): for `place.height` of an object with a garage. Undefined where no ground is loaded. Always set by the engine; optional in the type. |
 | `move(id, save)` | Lets the player move and turn a shown object with the mouse, the keys or the gamepad. The map and the settings close, and the player goes there when it is far away. `save(place)` is called when the player saves; when it rejects, the tool stays open and says so. Resolves with `true` when the tool was closed and with `false` when it did not open, for example during a race. |
 | `buildingsUnder?(id)` | The plain buildings that a shown object stands on, see below. Always set by the engine; optional in the type like `openMenuPage`. |
 
@@ -740,8 +741,18 @@ An experiment. `garages` is a list of `Garage` (`viewer/src/garage.ts`): numbers
 - **Examples:** `viewer/public/models/garages/`. `lugano-piazza-castello.json` is at a real place. Its outline, the middle and the direction of its ramp, its two floors, the places of its stairs and the order of its parking places and pillars are real, but measured roughly, and it has about 40 parking places less than the real one. The way from the ramp to the second floor, the depth of the floors, the lamps, the inside of the stairs and which way they go are invented. `straight.json` is invented.
 - **What it does not do yet:** the traffic, the parked cars and the ghosts do not know garages, and the small map shows the streets above. Keep garages at least 1 km from each other: a camera opens the ground only for the nearest one. The ground over a hall must be higher than its ceiling, else it is not drawn. This list of the engine can still change in every version. What people write is the field `garage` of the object standard ([Make a 3D object](../docs/make-an-object.md#an-underground-garage)), and that format stays: the engine makes a `Garage` from it (`viewer/src/object-garage.ts`), but does not load the garages of objects yet.
 - **Walls of the map:** those that stand in an opening are gone, for the eye and as obstacles. `noWalls` is a list of areas (rings of corners in the garage's frame) where they are gone, too: a survey can have the wall of the garage itself, deep in the ground, and the map then shows it on the street.
-- **Races:** a garage and its `noWalls` are there during a race, too, and can open a shorter way. The build of the map that a time is kept with does not name them, so leave `garages` out where times are compared.
-- **A model over a garage:** an object with solid parts, or a building of the map, that stands on a ramp still stops the car. Leave the lanes free up to 2.3 m. A model may bring its own low walls around the ramp: they should be at most as high as `parapet`, else they hide the car from the camera.
+- **Races:** a garage and its `noWalls` are there during a race, too, and can open a shorter way. The build of the map that a time is kept with does not name them, so leave `garages` out where times are compared, or close them for the race (`openGarages`).
+- **A model over a garage:** solid parts of an object, the buildings and the walls of the map stop nobody who is in a hall below them. On a ramp, near the street, they still stop the car. Leave the lanes free up to 2.3 m. A model may bring its own low walls around the ramp: they should be at most as high as `parapet`, else they hide the car from the camera.
+
+### Garages of objects
+
+An [extra object](#extra-objects) and an object of a plugin can bring a garage (`garage` of its `object.json`). It needs no option of its own.
+
+- **When it is there:** that of an extra object from the moment that its area is known, that of a plugin's object (always a preview) while its model is drawn: not in a race, and not while the player moves it.
+- **Nothing opens or closes around somebody.** It waits while a player or their vehicle is in the garage, or within about 3 m of the place where the ground opens. A parked empty vehicle does not count.
+- **A new version** with the same model and another garage shows at once. Two garages in the same place are never open together: the second one waits until the first has gone.
+- **Walls of the map** over the openings and in `noWalls` go, also in tiles that are loaded already, and come back when the garage goes.
+- **Which are open:** `handle.openGarages()` gives them as `{ id, key? }`. `handle.openGarages(['town-hall'])` lets only these be open from now on, by the id of the object or by its key (`garageKey` in `./tools/object-check`), `[]` none, and `'all'` all again. Use it to have the same garages open for everybody in a race.
 
 ## Extra objects
 
@@ -771,7 +782,7 @@ An `ExtraObject` has fields of [`object.json`](../docs/make-an-object.md#objectj
 | `kind`, `name`, `size`, `author`, `licence`, `sources`, `collision` | As in `object.json`. Every kind but `vehicle`. Other fields of the file may be there too and are ignored. |
 | `place` | `{ map: 'lv95', at, heading, height?, replaces? }`, as in `object.json`, without `clears`. An object with another `map` (`wgs84`) is left out without a note. One with `replaces` and without `height` stands on the finest ground of the map at its middle; until that is loaded, the plain buildings stay. When the server refuses a file of that ground three times (for example 403 or 500), the next coarser ground counts, or without any the plain buildings stay; the file is asked for again after 5 minutes, and at once with Retry. Here an invented object (`real: false`) has one too: the host says where it stands. |
 | `reality` | As in `object.json`, for a [made-up or a former building](../docs/make-an-object.md#a-made-up-or-a-former-building). Pass it on: the engine does not look at `real` here, so without `reality` it takes such a building for a real one. Leave the field out when there is none: `null` is refused, as a mistake. A made-up building of your own may also stand on free ground here (without `replaces`); an object for the workshop may not. |
-| `garage` | As in `object.json`, for an [underground garage](../docs/make-an-object.md#an-underground-garage). It is checked, and a mistake leaves the object out. The game does not show it yet. |
+| `garage` | As in `object.json`, for an [underground garage](../docs/make-an-object.md#an-underground-garage). It is checked, and a mistake leaves the object out. It opens and closes with the object, see [Garages of objects](#garages-of-objects). |
 | `id` | Of this object at this place. The same model at two places is two entries with two ids. |
 | `model` | The address of `model.glb`, relative to the page: http, https or blob, on another origin with CORS. |
 | `sha256` | Of `model.glb`, in lowercase hex. |

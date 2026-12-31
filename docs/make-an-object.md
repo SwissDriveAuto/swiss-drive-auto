@@ -253,7 +253,7 @@ The map can be older than the landmark: a building was pulled down for it, or th
 
 A building can bring the garage below it, or below the square beside it. You write numbers, and the game builds the halls, the ramps and the stairs from them, and opens the ground there. Do not model the garage.
 
-**Today the check knows the garage and a release keeps it, but the game does not show it yet** ([#578](https://github.com/SwissDriveAuto/swiss-drive-auto/issues/578)). A game from before this field shows the building without its garage.
+**To try it:** drop the zip on the game. The object goes to its own place when that is on your map, and you go there with it. Leave the tool with Escape, step away from the ramp, and the ground opens. A preview is not solid. A game from before this field shows the building without its garage.
 
 ```json
 "kind": "landmark",
