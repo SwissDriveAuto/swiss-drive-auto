@@ -1,7 +1,7 @@
 /** Vehicles on roofs, with real collision meshes of fictional houses. */
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { BoxGeometry, BufferAttribute, BufferGeometry } from 'three';
+import { BoxGeometry, BufferAttribute, BufferGeometry, type Vector3 } from 'three';
 import { Bike } from './bike.ts';
 import { Collider } from './collider.ts';
 import { Vehicle, type DriveVehicle, type VehicleEnv, type VehicleInput } from './vehicle.ts';
@@ -317,6 +317,62 @@ describe('roofs', () => {
         return v.position.z < -20 && v.grounded;
       });
       assert.ok(peak > 6 + 20 * Math.tan(Math.PI / 6) + 0.3 && v.position.y < 0.1, `${name} jumps from the upper edge (${peak.toFixed(1)})`);
+    }
+  });
+
+  it('let a vehicle come free that is caught at a wall below a steep slope', () => {
+    for (const [name, make] of makers) {
+      // down the slope of 40 degrees with the nose at a wall
+      const wall = new BufferGeometry().setAttribute('position', new BoxGeometry(12, 12, 1).toNonIndexed().translate(0, 8, 0.5).attributes.position!);
+      const v = make(worldOf(house(40), wall));
+      drop(v, -4, 40, 0.2, 1, Math.PI);
+      run(v, 4, coast);
+      const z = v.position.z;
+      assert.ok(v.roof.carried && z > -3 && z < 0, `${name} stands at the wall`);
+      run(v, 5, { ...coast, throttle: -1, steer: 0.5 });
+      assert.ok(Math.hypot(v.position.z - z, v.position.x) > 1.5, `${name} came free (${v.position.x.toFixed(1)}, ${(v.position.z - z).toFixed(1)})`);
+    }
+  });
+
+  it('hold a vehicle over a gap that is narrower than it, in which direction it stands', () => {
+    for (const [name, make] of makers)
+      for (const [yaw, wide] of [[0, 1.7], [Math.PI / 2, 0.8]] as const) {
+        const v = make(worldOf(house(0), house(0).translate(0, 0, -20 - (name === 'car' ? wide : wide / 2))));
+        drop(v, -20 - (name === 'car' ? wide : wide / 2) / 2, 0, 0.3, 0, yaw);
+        run(v, 2, coast);
+        assert.ok(v.roof.carried && v.position.y > 5.9, `${name}, ${yaw}`);
+      }
+  });
+
+  it('never push a vehicle through a wall between two houses', () => {
+    for (const [name, make] of makers)
+      for (const wide of [0.6, 1, 1.4, 2, 3]) {
+        const v = make(worldOf(house(0), house(0).translate(0, 0, -20 - wide)));
+        // from the street, in the gap
+        v.place(0, -20 - wide / 2, Math.PI / 2);
+        run(v, 6, full, () => {
+          const { x, z } = v.position;
+          assert.ok(Math.abs(x) >= 6 || (z < -19.99 && z > -20.01 - wide), `${name} in a gap of ${wide} m: ${x.toFixed(1)}, ${z.toFixed(1)}`);
+        });
+        assert.ok(Math.abs(v.position.x) > 3, `${name} gets out of ${wide} m (${v.position.x.toFixed(1)})`);
+      }
+  });
+
+  it('leave two trunks that stand closer than a car as they are: nobody gets through', () => {
+    for (const speed of [5, 20, 33]) {
+      const trunk = (x: number, b: Vector3, r: number) => {
+        const [dx, dz] = [b.x - x, b.z + 20];
+        const d = Math.hypot(dx, dz);
+        return d < r + 0.2 ? { x: (dx / d) * (r + 0.2 - d), z: (dz / d) * (r + 0.2 - d) } : undefined;
+      };
+      const pushOut = (b: Vector3, _t: Vector3, r: number) => {
+        const [a, c] = [trunk(-0.7, b, r), trunk(0.7, b, r)];
+        return a && c ? { x: Math.abs(a.x) > Math.abs(c.x) ? a.x : c.x, z: Math.abs(a.z) > Math.abs(c.z) ? a.z : c.z } : (a ?? c);
+      };
+      const v = new Vehicle({ groundAt: () => 0, surfaceAt: () => 'paved', obstacles: { pushOut, blocks: () => false } });
+      v.place(0, 0, 0);
+      v.vz = -speed;
+      run(v, 5, full, () => assert.ok(v.position.z > -19.5, `${speed} m/s`));
     }
   });
 

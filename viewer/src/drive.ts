@@ -79,6 +79,12 @@ export const AIR_CAMERA = { after: 0.3, elevMax: 1.45, follow: 0.8, pullBack: 0.
 /** How far the chase camera looks down over the vehicle on the ground, rad. */
 const CHASE_ELEV_MAX = 1.2;
 
+/**
+ * On a roof and in the fall from one the building is close behind the vehicle, or higher than the camera. The camera then
+ * looks from further above, by the first of these elevations, rad, with nothing in the way; it goes up and comes down at these rates, 1/s.
+ */
+const OVER_WALL = { elevations: [0.7, 1, 1.25, 1.45], up: 9, down: 1.5 } as const;
+
 /** A surface of a building this far over the ground is a roof for who gets into a vehicle there, m; lower ones are stairs and terraces. */
 const ROOF_LOW = 2.5;
 /** On a roof one gets into the vehicle that stands within this distance, m. */
@@ -125,6 +131,8 @@ export class Driving {
   private readonly camLevelAt = new Vector3();
   /** How far the chase camera is in its jump mode (0 on the ground … 1 in a jump, `AIR_CAMERA`). */
   private airLook = 0;
+  /** How much further above the camera is for the building behind the vehicle (`OVER_WALL`), rad. */
+  private overWall = 0;
   /** The height over the ground that the camera pulls back for: softened, since a bridge or a roof passes below at once, m. */
   private airHeight = 0;
 
@@ -540,11 +548,19 @@ export class Driving {
     this.airHeight += (height - this.airHeight) * (1 - Math.exp(-A.blendOut * dt));
     const distance = CHASE.distance * (1 + air * A.pullBack * Math.min(1, this.airHeight / A.fullHeight));
     const elevMax = CHASE_ELEV_MAX + air * (A.elevMax - CHASE_ELEV_MAX);
-    const elev = Math.max(-0.1, Math.min(elevMax, Math.atan2(CHASE.height - CHASE.lookHeight, CHASE.distance) - orbitPitch + air * A.follow * fall));
+    const level = Math.max(-0.1, Math.min(elevMax, Math.atan2(CHASE.height - CHASE.lookHeight, CHASE.distance) - orbitPitch + air * A.follow * fall));
     const tx = p.x;
     const ty = p.y + CHASE.lookHeight;
     const tz = p.z;
-    const want = new Vector3(tx + Math.sin(yaw) * Math.cos(elev) * distance, ty + Math.sin(elev) * distance, tz + Math.cos(yaw) * Math.cos(elev) * distance);
+    const from = (elev: number) => new Vector3(tx + Math.sin(yaw) * Math.cos(elev) * distance, ty + Math.sin(elev) * distance, tz + Math.cos(yaw) * Math.cos(elev) * distance);
+    const roof = this.vehicle.roof;
+    if (roof.carried || v.airTime > 0.2) {
+      const look = new Vector3(tx, ty, tz);
+      const clear = [level, ...OVER_WALL.elevations.filter((e) => e > level)].find((e) => this.freeWay(look, from(e)) === 1) ?? A.elevMax;
+      const more = clear - level - this.overWall;
+      this.overWall += more * (1 - Math.exp(-(more > 0 ? OVER_WALL.up : OVER_WALL.down) * dt));
+    } else this.overWall *= Math.exp(-OVER_WALL.down * dt);
+    const want = from(level + this.overWall);
     if (!this.camReady) {
       this.cam.copy(want);
       this.camLevel = v.level;
@@ -603,19 +619,23 @@ export class Driving {
     }
     // nor behind a wall: walk out from the car and stop short of the first building in the way
     const eye = this.cam.clone();
-    const probe = new Vector3();
-    const probeFoot = new Vector3();
-    for (let i = 1; i <= CAMERA_PROBES; i++) {
-      probe.set(tx, ty, tz).lerp(this.cam, i / CAMERA_PROBES);
-      probeFoot.copy(probe).setY(probe.y - 0.01);
-      if ((this.world.cameraObstacles ?? this.world.obstacles).pushOut(probeFoot, probe, 0.35)) {
-        eye.set(tx, ty, tz).lerp(this.cam, Math.max(0.15, (i - 1) / CAMERA_PROBES));
-        break;
-      }
-    }
+    const free = this.freeWay(new Vector3(tx, ty, tz), this.cam);
+    if (free < 1) eye.set(tx, ty, tz).lerp(this.cam, Math.max(0.15, free));
     // the bike's chase camera follows a little of its lean (not while it lies on its side)
     const roll = bike && !this.bike.crash ? v.roll * 0.25 : 0;
     return lookFrom(eye, tx, ty, tz, roll);
+  }
+
+  /** The part of the way from the vehicle to a camera before the first building, 1: all of it. */
+  private freeWay(from: Vector3, to: Vector3): number {
+    const probe = new Vector3();
+    const foot = new Vector3();
+    for (let i = 1; i <= CAMERA_PROBES; i++) {
+      probe.copy(from).lerp(to, i / CAMERA_PROBES);
+      foot.copy(probe).setY(probe.y - 0.01);
+      if ((this.world.cameraObstacles ?? this.world.obstacles).pushOut(foot, probe, 0.35)) return (i - 1) / CAMERA_PROBES;
+    }
+    return 1;
   }
 }
 

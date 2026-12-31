@@ -310,6 +310,7 @@ export class Vehicle implements DriveVehicle {
   private fixedStep(dt: number, input: VehicleInput): void {
     const S = this.specs;
     const p = this.position;
+    this.roof.comeFree(this, input.throttle, input.steer, dt);
     const fx = -Math.sin(this.yaw);
     const fz = -Math.cos(this.yaw);
     const rx = Math.cos(this.yaw);
@@ -525,7 +526,7 @@ export function underRoof(v: Pick<DriveVehicle, 'position' | 'vy' | 'level'>, en
   v.vy = Math.min(v.vy, 0);
 }
 
-/** Walls that push a body further than this in one step may have pushed it through one of them, m. */
+/** Walls that push a body further than this in one step stand too close together for it, or pushed it through one of them, m. */
 const WEDGED = 0.3;
 
 /** Resolve the vehicle's overlapping body circles each fixed substep, before sampling wheels.
@@ -544,6 +545,7 @@ export function collideBody(
   const fz = -Math.cos(vehicle.yaw);
   let obstacleHit = false;
   const [mx, mz] = [p.x, p.z];
+  let pushed = 0;
   let nx = 0;
   let nz = 0;
   for (let iter = 0; iter < 3; iter++) {
@@ -561,22 +563,29 @@ export function collideBody(
       p.z += push.z;
       nx += push.x;
       nz += push.z;
+      pushed += Math.hypot(push.x, push.z);
       moved = true;
     }
     if (!moved) break;
   }
   const len = Math.hypot(nx, nz);
-  if (len < 1e-9) return 0;
+  if (pushed < 1e-9) return 0;
   vehicle.hit = true;
-  if (obstacleHit && Math.hypot(p.x - mx, p.z - mz) > WEDGED && world?.blocks?.(bottom.set(ox, top.y, oz), top.set(p.x, top.y, p.z))) {
-    // between two walls closer than the body they push it through one of them: it moves on between them, never through
+  const low = p.y + (rise?.(p.x, p.y, p.z) ?? 0) + body.bodyLow;
+  const wallTo = (x: number, z: number, tx: number, tz: number) => !!world?.blocks?.(bottom.set(x, low, z), top.set(tx, low, tz));
+  /** Walls (no trunks) on both sides, nearer than the body is wide. */
+  const between = (dx: number, dz: number) => wallTo(mx, mz, mx + dx, mz + dz) && wallTo(mx, mz, mx - dx, mz - dz);
+  const r = body.bodyRadius;
+  if (obstacleHit && pushed > WEDGED && ((len < pushed / 2 && (between(-fz * r, fx * r) || between(fx * r, fz * r))) || wallTo(ox, oz, p.x, p.z))) {
+    // two walls closer than the body push it to and fro, or through one of them: it moves on between them, never through
     [p.x, p.z] = [mx, mz];
-    if (world.blocks(bottom, top.set(mx, top.y, mz))) {
+    if (wallTo(ox, oz, mx, mz)) {
       [p.x, p.z] = [ox, oz];
       vehicle.vx = vehicle.vz = 0;
     }
     return 0;
   }
+  if (len < 1e-9) return 0;
   nx /= len;
   nz /= len;
   const vn = vehicle.vx * nx + vehicle.vz * nz;

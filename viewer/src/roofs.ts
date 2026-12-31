@@ -27,6 +27,8 @@ export const ROOF = {
   slope: 0.087,
   /** Speed away from the building that a vehicle has at least when its middle leaves the roof, m/s: its tail must be out before it is below the edge. */
   slide: 3,
+  /** A vehicle that cannot move on a roof (its nose at a wall below a steep slope, a corner) after so many seconds comes free, over so many metres, at this speed at most, m/s, pulled by so much more than its engine, m/s², and turns on the spot, rad/s. */
+  free: { after: 1, way: 3, speed: 2.5, pull: 12, turn: 1.2 },
   /** How far around the middle the roof is looked for, to know where the building is, m. */
   around: 0.8,
 } as const;
@@ -57,7 +59,6 @@ interface Body {
   vz: number;
   vy: number;
   grounded: boolean;
-  hit: boolean;
 }
 
 const heightOn = (r: RoofPlane, x: number, z: number): number => r.height + r.alongX * (x - r.x) + r.alongZ * (z - r.z);
@@ -68,6 +69,9 @@ export class RoofRide {
   carried = false;
   /** How far the vehicle has driven up on the roof, without a step or a flat part in between, m. */
   private run = 0;
+  /** How long the driver has tried in vain to move, s; and what is left of the way that it is helped, m. */
+  private tried = 0;
+  private helped = 0;
   /** The roof of the last step ended here, or goes on lower by a step. */
   private ended = false;
   /** The roof under the middle at the last step: it carries the vehicle, or the vehicle is over it in the air. */
@@ -115,8 +119,8 @@ export class RoofRide {
     const down = v.grounded ? ROOF.down : ROOF.sight + Math.max(0, -v.vy * dt);
     const last = this.under;
     let now = this.planeAt(x, z, y + up, up + down);
-    // (over a gap that is too narrow to fall into, or when it touches the walls in one)
-    if (!now && ((last && y - last.height < this.bodyLow) || (v.hit && !v.grounded))) now = this.across(v, y + up, up + down);
+    // (over a gap that is too narrow to fall into)
+    if (!now) now = this.across(v, y + up, up + down);
     if (now && now.height < ground) now = undefined;
     this.under = now;
     this.ended = !now;
@@ -130,6 +134,25 @@ export class RoofRide {
     const step = Math.min(higher, later) > ROOF.step;
     this.ended = Math.max(higher, later) < -ROOF.step;
     return this.groundOn(now, v, step);
+  }
+
+  /** Before a step of `dt` s: helps a vehicle that is caught on the roof to come free the way its driver wants. */
+  comeFree(v: Body, throttle: number, steer: number, dt: number): void {
+    const wants = this.carried && Math.abs(throttle) > 0.3;
+    const speed = Math.hypot(v.vx, v.vz);
+    this.tried = wants && speed < 0.5 ? this.tried + dt : 0;
+    if (this.tried > ROOF.free.after) this.helped = ROOF.free.way;
+    if (!wants || this.helped <= 0) {
+      this.helped = 0;
+      return;
+    }
+    this.helped -= speed * dt;
+    v.yaw -= steer * ROOF.free.turn * dt;
+    if (speed > ROOF.free.speed) return;
+    // (gently: at a wall it only presses against it)
+    const push = -Math.sign(throttle) * ROOF.free.pull * dt;
+    v.vx += push * Math.sin(v.yaw);
+    v.vz += push * Math.cos(v.yaw);
   }
 
   /** Off the roof in this step? The vertical speed to leave it with, or undefined: the vehicle stays on it. As `TakeOff.leaves`, by the rule above, in races too. */

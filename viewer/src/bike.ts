@@ -323,6 +323,7 @@ export class Bike implements DriveVehicle {
   private fixedStep(dt: number, input: VehicleInput): void {
     if (this.crash) return this.crashStep(dt);
     const p = this.position;
+    this.roof.comeFree(this, input.throttle, input.steer, dt);
     const fx = -Math.sin(this.yaw);
     const fz = -Math.cos(this.yaw);
     const rx = Math.cos(this.yaw);
