@@ -214,7 +214,14 @@ export class Tunnels {
   /** Portals whose cell lies within r of (x, z). */
   private near(x: number, z: number, r: number, fn: (p: TunnelPortal) => void): void {
     for (let cx = Math.floor((x - r) / CELL); cx <= Math.floor((x + r) / CELL); cx++)
-      for (let cz = Math.floor((z - r) / CELL); cz <= Math.floor((z + r) / CELL); cz++) for (const i of this.grid.get(this.key(cx, cz)) ?? []) fn(this.portals[i]!);
+      for (let cz = Math.floor((z - r) / CELL); cz <= Math.floor((z + r) / CELL); cz++) {
+        const list = this.grid.get(this.key(cx, cz));
+        if (!list) continue;
+        for (const i of list) {
+          const p = this.portals[i]!;
+          if (Math.abs(p.x - x) <= r && Math.abs(p.z - z) <= r) fn(p);
+        }
+      }
   }
 
   // ---------------------------------------------------------------- tubes
