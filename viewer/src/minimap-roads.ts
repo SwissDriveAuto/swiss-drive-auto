@@ -77,7 +77,9 @@ export class RoadPicture {
     c.translate(half, half);
     c.rotate(view.yaw);
     c.imageSmoothingEnabled = true;
-    c.imageSmoothingQuality = 'medium';
+    // (not finer: for that Chrome copies the whole picture in every frame, and once a second it waits until the graphics
+    // card has nothing to do, to throw the copies away. With twice the pixels each one drawn is the mean of four anyway)
+    c.imageSmoothingQuality = 'low';
     c.drawImage(this.canvas!, (m.x - reach - view.x) * scale, (m.z - reach - view.z) * scale, 2 * reach * scale, 2 * reach * scale);
     c.restore();
   }

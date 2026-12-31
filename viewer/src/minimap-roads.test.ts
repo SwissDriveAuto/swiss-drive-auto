@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { roadStrokes, type MapRoads } from './minimap-roads.ts';
+import { RoadPicture, roadStrokes, type MapRoads } from './minimap-roads.ts';
 import type { Segment } from './roadnet.ts';
 
 type Piece = [ax: number, az: number, bx: number, bz: number, surface?: Segment['surface'], half?: number];
@@ -25,6 +25,24 @@ test('thousands of pieces are drawn in a few strokes', () => {
 test('streets lie over tracks and paths, and wide ones over narrow ones', () => {
   const strokes = roadStrokes(roads([0, 0, 1, 0, 'paved', 8], [0, 0, 1, 0, 'path'], [0, 0, 1, 0, 'paved', 3], [0, 0, 1, 0, 'track']), { x: 0, z: 0 }, 100, 1, 2, 260);
   assert.deepEqual(strokes.map((s) => `${s.surface} ${s.width}`), ['path 6', 'track 6', 'paved 6', 'paved 16']);
+});
+
+test('a frame draws the kept picture once, with the smoothing that needs no copy of it', () => {
+  const calls: string[] = [];
+  const context = (name: string): CanvasRenderingContext2D => new Proxy({}, { get: (_, k) => () => void calls.push(`${name}.${String(k)}`), set: (_, k, v) => (calls.push(`${name}.${String(k)}=${v}`), true) }) as CanvasRenderingContext2D;
+  const had = Object.getOwnPropertyDescriptor(globalThis, 'document');
+  Object.defineProperty(globalThis, 'document', { configurable: true, value: { createElement: () => ({ getContext: () => context('kept') }) } });
+  try {
+    const picture = new RoadPicture();
+    const map = roads([0, 0, 10, 0]);
+    for (const [x, now] of [[0, 0], [1, 20], [2, 40]] as const) picture.draw(context('map'), { x, z: 0, yaw: 0.1 * x, range: 260 }, map, 90, now);
+  } finally {
+    if (had) Object.defineProperty(globalThis, 'document', had);
+    else Reflect.deleteProperty(globalThis, 'document');
+  }
+  assert.equal(calls.filter((c) => c === 'kept.stroke').length, 1);
+  assert.equal(calls.filter((c) => c === 'map.drawImage').length, 3);
+  assert.deepEqual([...new Set(calls.filter((c) => c.includes('SmoothingQuality')))], ['map.imageSmoothingQuality=low']);
 });
 
 test('from high up there are no paths, and every road can still be seen', () => {
