@@ -199,27 +199,43 @@ function codes(metres: Float32Array): Uint8Array {
 const ALWAYS = 1e9;
 
 /** Per side of the square the triangles from the largest to those of one cell: the two ends of the long side of each (x, y, x, y). */
-const triangleTables = new Map<number, Uint16Array>();
-function trianglesOf(side: number): Uint16Array {
-  const known = triangleTables.get(side);
-  if (known) return known;
+const triangleTables = new Map<number, { ends: Uint16Array; built: number }>();
+function* trianglesOf(side: number, slice: number): Generator<undefined, Uint16Array, void> {
   const count = Math.max(0, side * side * 2 - 2);
-  const out = new Uint16Array(count * 4);
-  for (let i = 0; i < count; i++) {
-    // the way down to the triangle is in the bits of its number
-    let id = i + 2;
-    let [ax, ay, bx, by, cx, cy] = id & 1 ? [0, 0, side, side, side, 0] : [side, side, 0, 0, 0, side];
-    while ((id >>= 1) > 1) {
+  let table = triangleTables.get(side);
+  if (!table) {
+    const ends = new Uint16Array(count * 4);
+    if (count) ends.set([side, side, 0, 0, 0, 0, side, side]);
+    table = { ends, built: Math.min(2, count) };
+    triangleTables.set(side, table);
+  }
+  const { ends } = table;
+  while (table.built < count) {
+    const end = Math.min(table.built + slice, count);
+    for (let i = table.built; i < end; i++) {
+      // Read the path from the low bits up. The bit below the leading 1 chooses this child.
+      const id = i + 2;
+      const child = 1 << (30 - Math.clz32(id));
+      const p = ((child | (id & (child - 1))) - 2) * 4;
+      const ax = ends[p]!;
+      const ay = ends[p + 1]!;
+      const bx = ends[p + 2]!;
+      const by = ends[p + 3]!;
       const mx = (ax + bx) >> 1;
       const my = (ay + by) >> 1;
-      if (id & 1) [ax, ay, bx, by] = [cx, cy, ax, ay];
-      else [ax, ay, bx, by] = [bx, by, cx, cy];
-      [cx, cy] = [mx, my];
+      const cx = mx + my - ay;
+      const cy = my + ax - mx;
+      const left = id & child;
+      ends[i * 4] = left ? cx : bx;
+      ends[i * 4 + 1] = left ? cy : by;
+      ends[i * 4 + 2] = left ? ax : cx;
+      ends[i * 4 + 3] = left ? ay : cy;
     }
-    out.set([ax, ay, bx, by], i * 4);
+    // Another tile can pick up here even if this one is unloaded before it resumes.
+    table.built = end;
+    yield;
   }
-  triangleTables.set(side, out);
-  return out;
+  return ends;
 }
 
 /** How far the middle of a cell lies over the heights where its diagonal runs from the north-west to the south-east, not as in `terrainIndices`. */
@@ -244,7 +260,7 @@ export function thinPosts(heights: ArrayLike<number>, n: number, keep?: readonly
   }
 }
 
-/** The same a part at a time, for a game that has other things to do: each `next()` looks through `slice` triangles. The posts in `keep` are never left out. */
+/** Prepare the shared table and then look through a tile, at most `slice` triangles per step. The posts in `keep` are never left out. */
 export function* thinPostsSteps(heights: ArrayLike<number>, n: number, keep: readonly number[] = [], slice = 2000): Generator<undefined, ThinPosts, void> {
   const s = n + 1;
   let side = 1;
@@ -256,7 +272,7 @@ export function* thinPostsSteps(heights: ArrayLike<number>, n: number, keep: rea
     const m = Math.floor(k / s) * w + (k % s);
     above[m] = below[m] = ALWAYS;
   }
-  const triangles = trianglesOf(side);
+  const triangles = yield* trianglesOf(side, slice);
   const count = triangles.length / 4;
   /** The first of the smallest ones, whose halves are half a cell each. */
   const smallest = count - side * side;

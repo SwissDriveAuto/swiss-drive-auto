@@ -132,6 +132,30 @@ describe('terrain in few triangles', () => {
     }
   });
 
+  it('builds a cold triangle table in slices and shares unfinished work with other tiles', () => {
+    const n = 250;
+    const h = new Float32Array((n + 1) ** 2).map((_, i) => Math.sin(i));
+    const slice = 2000;
+    const first = thinPostsSteps(h, n, [], slice);
+    let heightsRead = 0;
+    const heights = new Proxy(h, { get: (a, k: string) => (heightsRead++, a[Number(k)]) });
+    const second = thinPostsSteps(heights, n, [], slice);
+    assert.equal(first.next().done, false);
+    assert.equal(second.next().done, false);
+    assert.equal(heightsRead, 0, 'both steps were spent on the shared table');
+    const finish = (steps: ReturnType<typeof thinPostsSteps>) => {
+      let yields = 0;
+      for (let step = steps.next(); ; step = steps.next(), yields++) {
+        if (step.done) return { yields, above: step.value.above, below: step.value.below };
+      }
+    };
+    const cold = finish(first);
+    const warm = finish(second);
+    assert.deepEqual([cold.above, cold.below], [warm.above, warm.below]);
+    const slices = Math.ceil((2 * 256 ** 2 - 2) / slice);
+    assert.deepEqual([cold.yields, warm.yields], [2 * slices - 2, slices]);
+  });
+
   it('is never off by more than what is asked for, over or under, and has no gaps', () => {
     const posts = thinPosts(town, n);
     let last = Infinity;
