@@ -48,6 +48,8 @@ interface Room {
   low: number;
   high: number;
   what: string;
+  /** On a way down: `low` and `high` where this ring lies in the room. */
+  along?: (ring: readonly Vec2[]) => Pick<Room, 'low' | 'high'>;
 }
 
 function checkMeaning(o: Fields, garage: ObjectGarage, bad: Bad): void {
@@ -241,7 +243,7 @@ function checkRound(g: Garage, r: RoundRamp, where: string, rings: readonly Vec2
     if (overlap(disc, ring)) no(where, `the ramp lies in the hall of floors[${i}]`, `The outline of each floor goes around the ramp with an arc: { "around": [${around[0]}, ${+(0 - around[1]).toFixed(3)}], "radius": ${outside}, "from": …, "to": … }.`);
     // (a hall can end before the landing does: there is a wall then)
     else if (!angles.some((a) => insideRings([ring], ...onCircle(around, outside + 0.3, a)))) no(where, `floors[${i}] does not touch the ramp at its "landing"`, `Its outline needs an arc around the same point with the radius ${outside}, where the ramp is flat: between ${landing[0]} and ${landing[1]} degrees.`);
-    else if (!angles.some((a) => insideRings([ring], ...onCircle(around, outside + TINY, a)))) no(where, `floors[${i}] ends before the ramp: a wall stays between the two`, `The arc of its outline around the ramp needs the same "radius" as "outside": ${outside}.`);
+    else if (!angles.some((a) => insideRings([ring], ...onCircle(around, outside + TINY, a))) || ring.some((p) => isBeside(p, r))) no(where, `floors[${i}] ends before the ramp: a wall stays between the two`, `The arc of its outline around the ramp needs the same "radius" as "outside": ${outside}.`);
     else {
       const busy = [...boxes, ...(g.floors[i]!.rows ?? []).map(rowBox)];
       let [run, best] = [0, 0];
@@ -281,7 +283,11 @@ function checkSolid(o: Fields, g: Garage, rings: readonly Vec2[][], stairs: read
     const corners: Vec2[] = shape.shape === 'cylinder' ? circle([shape.at[0], 0 - shape.at[1]], shape.radius) : boxAround([shape.at[0], 0 - shape.at[1]], shrunk(shape.width), shrunk(shape.length));
     const ring = corners.map((p) => toGarage(g, p));
     const [high, low] = [ground - shape.height, ground - (shape.shape === 'ramp' ? Math.min(0, shape.low) : 0)];
-    const room = rooms.find((r) => high < r.low - TINY && low > r.high + TINY && overlap(ring, r.ring));
+    const room = rooms.find((r) => {
+      if (high >= r.low - TINY || low <= r.high + TINY || !overlap(ring, r.ring)) return false;
+      const there = r.along?.(ring);
+      return !there || (high < there.low - TINY && low > there.high + TINY);
+    });
     if (room) bad('', `the solid part ${where} of the object stands in ${room.what}`, `Leave the garage free of "collision": the halls, the stairs, and ${MAX.over} m over the ramps. Make it smaller or lower, or cut it into parts around the garage. Pillars of the garage itself belong into "rows".`);
   }
 }
@@ -303,10 +309,20 @@ function straightRooms(g: Garage, r: StraightRamp, name: string): Room[] {
   // (each part goes a little over the next one: nothing thin stands between two)
   const over = 2 * TINY;
   const rooms: Room[] = [{ ring: stripe(r, -MAX.before, over), low: 0, high: -MAX.over, what: `the ${MAX.before} m in front of ${name}` }];
-  for (let s = 0; s < length; s++) {
-    const t = Math.min(length, s + 1);
-    rooms.push({ ring: stripe(r, s - over, t + over), low: depthAt(t), high: s < open ? depthAt(s) - MAX.over : f.depth - f.clear, what: name });
-  }
+  const part = (s: number, t: number, highAt: (s: number) => number): void => {
+    const ring = stripe(r, s - over, t + over);
+    rooms.push({
+      ring, low: depthAt(t), high: highAt(s), what: name,
+      along: (shape) => {
+        // the part of the shape over the ramp, and how far down that lies
+        const over = ring.reduce<Vec2[]>((rest, p, i) => clip(rest, p, ring[(i + 1) % ring.length]!, true), [...shape]);
+        const ways = over.map((p) => ((p[0] - r.from[0]) * (r.to[0] - r.from[0]) + (p[1] - r.from[1]) * (r.to[1] - r.from[1])) / length);
+        return ways.length ? { low: depthAt(Math.min(length, Math.max(...ways))), high: highAt(Math.max(0, Math.min(...ways))) } : { low: -Infinity, high: Infinity };
+      },
+    });
+  };
+  if (open > 0) part(0, open, (s) => depthAt(s) - MAX.over);
+  if (open < length) part(open, length, () => f.depth - f.clear);
   return rooms;
 }
 
@@ -314,8 +330,9 @@ function roundRooms(g: Garage, r: RoundRamp, name: string): Room[] {
   const spiral = spiralOf(r, g.floors);
   const sector = (from: number, to: number, inside: number, outside: number): Vec2[] => [onCircle(r.around, inside, from), onCircle(r.around, outside, from), onCircle(r.around, outside, to), onCircle(r.around, inside, to)];
   const rooms: Room[] = [];
-  for (let a = spiral.start; a < spiral.end; a += ARC) {
-    const b = Math.min(spiral.end, a + ARC);
+  // (small steps: the depth is nearly the same in each)
+  for (let a = spiral.start; a < spiral.end; a++) {
+    const b = Math.min(spiral.end, a + 1);
     const cell = sector(a, b, r.core, r.outside);
     const ring = r.street && a < r.top[1] + 10 ? clip(cell, r.street.from, r.street.to) : cell;
     if (ring.length > 2) rooms.push({ ring, low: spiral.depthAt(b), high: spiral.depthAt(a) - MAX.over, what: name });
@@ -345,6 +362,13 @@ const boundsOf = (ring: readonly Vec2[]): { x: Range; y: Range } => {
   const [xs, ys] = [ring.map((p) => p[0]), ring.map((p) => p[1])];
   return { x: [Math.min(...xs), Math.max(...xs)], y: [Math.min(...ys), Math.max(...ys)] };
 };
+
+/** A corner of a hall at the landing that lies a little too far away from the ramp. */
+function isBeside([x, y]: Vec2, { around, outside, landing }: RoundRamp): boolean {
+  const away = Math.hypot(x - around[0], y - around[1]) - outside;
+  const angle = (Math.atan2(y - around[1], x - around[0]) * 180) / Math.PI;
+  return away > TINY + 1e-6 && away < 0.3 && [angle - 360, angle, angle + 360].some((a) => a > landing[0] && a < landing[1]);
+}
 
 /** The part of a ramp from `s` to `t` metres after its top, a little smaller: it may touch what lies beside it. */
 function stripe(r: StraightRamp, s: number, t: number): Vec2[] {

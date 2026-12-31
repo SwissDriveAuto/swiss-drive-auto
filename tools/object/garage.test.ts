@@ -110,6 +110,16 @@ const BROKEN: [name: string, o: Json, where: string, problem: RegExp, fix?: RegE
 ];
 for (const [name, o, where, problem, fix] of BROKEN) test(`a garage is refused: ${name}`, () => void fails(o, where, problem, fix));
 
+test('a hall around a large round ramp is refused when only its corners lie too far away', () => {
+  const large = (radius: number): Json => changed((_, g) => {
+    Object.assign(g, { at: [0, 0], turn: 0, stairs: [], noWalls: [], floors: [{ depth: 5, clear: 2.5, outline: [[-70, 0], [-radius, 0], { around: [0, 0], radius, from: 180, to: 90 }, [0, -70], [-70, -70]] }] });
+    g.ways = [{ shape: 'round', around: [0, 0], core: 26, divider: 30, outside: 35, top: [100, 185], landing: [92.5, 157.5] }];
+  }, CASTELLO);
+  passes(large(35));
+  passes(large(35.04));
+  fails(large(35.08), 'garage.ways[0]', /ends before the ramp/);
+});
+
 test('each mistake has a sentence of its own', () => {
   const said = BROKEN.map(([, o]) => check(o).problems[0]!.problem);
   assert.ok(new Set(said).size >= 30, `${new Set(said).size}`);
@@ -167,6 +177,15 @@ test('nothing of the object is solid in its garage, on the ramps and in front of
   // a thin wall across the ramp, wherever it stands
   // (nearer to the hall a wall at the street is more than 2.3 m over the ramp)
   for (const width of [0.02, 0.1, 0.12]) for (let x = 33; x < 53.5; x += 0.0625) stands(solid(box(x, 19, { width, length: 6 })), /ways\[0\]/, `${width} m wide at ${x}`);
+  // a thin wall over a long ramp: the height counts where it stands
+  const over = (top: number): string[] => said(changed((o, g) => {
+    Object.assign(g.floors[0], { depth: 4.4, clear: 2.6 });
+    g.ways[0].from = [51, 19];
+    g.stairs = [];
+    o.collision = [box(51 - top, 19, { width: 0.12, length: 6 })];
+  }));
+  assert.deepEqual(over(14.035), []);
+  stands(over(13), /ways\[0\]/);
   stands(solid(box(-23, 20)), /stairs\[0\]/);
   stands(solid(box(-23, 22.8)), /1\.5 m in front of stairs\[0\]/);
   stands(solid(box(10, 0), { shape: 'ramp', at: [45, 19], width: 4, length: 1, low: 0, height: 1, up: '-z' }), /collision\[1\]/);

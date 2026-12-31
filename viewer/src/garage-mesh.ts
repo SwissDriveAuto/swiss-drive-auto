@@ -339,7 +339,8 @@ function roundRamp(b: Builder, g: Garage, r: RoundRamp, at: (depth: number) => n
     spiral.landings.forEach(([l0, l1], n) => {
       if (t <= l0 || s >= l1) return;
       const floor = at(g.floors[n]!.depth);
-      const [inside, beyond] = [r.outside - SILL.half, r.outside + SILL.half];
+      // (so far also in the middle of a step, where a straight line is nearer)
+      const [inside, beyond] = [r.outside - SILL.half, (r.outside + SILL.half) / Math.cos((ARC_STEP / 2) * (Math.PI / 180))];
       b.sheet([point(inside, s), point(beyond, s), point(beyond, t), point(inside, t)], [], (x, y) => Math.min(floor, heightOf(x, y)) - SILL.below, true, COLOURS.ramp, KIND.plain, HALL);
     });
     // the low wall between the lanes, not where they cross
