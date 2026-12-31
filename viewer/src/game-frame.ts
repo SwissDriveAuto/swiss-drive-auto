@@ -458,10 +458,12 @@ export function makeGameFrame(host: GameFrameHost) {
       const apart = parts.length > 1 && parts.length === seats.length;
       // (one picture of the shore for one camera)
       if (apart || renderer.xr.isPresenting) graphics.waterMirror.none();
-      else graphics.waterMirror.draw(camera, game.worldPkg);
       if (apart) drawParts(dt, worldDt);
       // (the first picture waits behind the loading screen for all its shaders at once)
-      else if (game.loaded || renderer.xr.isPresenting || shaders.ready(scene, camera)) renderer.render(scene, camera);
+      else if (game.loaded || renderer.xr.isPresenting || shaders.ready(scene, camera)) {
+        if (!renderer.xr.isPresenting) graphics.waterMirror.draw(camera, game.worldPkg?.water);
+        renderer.render(scene, camera);
+      }
     }
     if (timed) bench.gpuTimer.end();
     markProgress();

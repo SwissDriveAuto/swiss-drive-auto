@@ -227,7 +227,7 @@ export function makeGamePicture(host: GamePictureHost) {
       const gl = renderer.getContext();
       // (a browser gives a smaller buffer when the card has no room)
       if (gl.isContextLost() || gl.drawingBufferWidth !== size.width || gl.drawingBufferHeight !== size.height) throw new Error(`the graphics card draws ${gl.drawingBufferWidth} × ${gl.drawingBufferHeight} pixels`);
-      host.waterMirror.draw(camera, host.game.worldPkg, true);
+      host.waterMirror.draw(camera, host.game.worldPkg?.water, true);
       renderer.render(scene, camera);
       const canvas = Object.assign(document.createElement('canvas'), size);
       // (opaque: the soft edges of leaves and grass are partly clear in the canvas of the game)

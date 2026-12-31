@@ -104,6 +104,7 @@ import { Collider } from './collider.ts';
 import { createWallMaterial, type WallMaterial } from './wall-material.ts';
 import { cutWalls, type GoneWalls } from './gone-walls.ts';
 import { isBarrier, WallBarriers, wallExtras } from './walls.ts';
+import { mirroredOf, type WaterWorld } from './water-mirror.ts';
 import { createBarrierMaterial, type BarrierMaterial } from './barrier-material.ts';
 import type { WallExtras } from '../../tools/map/world/walls-format.ts';
 import type { ExtraObjects } from './extra-objects.ts';
@@ -2384,12 +2385,14 @@ export class WorldStreamer implements Scenery {
     return this.finestHeight(x, z);
   }
 
-  /** What water can mirror (water-mirror.ts): the ground, the buildings, the bridges and the trees that are drawn now. */
-  mirrored(): Object3D[] {
-    const out: Object3D[] = this.roads.children.filter((o) => o.name === 'bridge');
-    for (const it of this.items.values()) if (it.object?.visible && (it.kind === 'terrain' || it.kind === 'buildings')) out.push(it.object);
-    if (this.trees.root.visible) out.push(this.trees.root);
-    return out;
+  /** What water can mirror (water-mirror.ts). */
+  mirrored(x: number, z: number, reach: number): Object3D[] {
+    return mirroredOf(this.items.values(), [this.trees.root, this.cards.root, this.landmarks?.root], x, z, reach);
+  }
+
+  /** This map for the mirror in its water; undefined in the looks with an image, whose water mirrors nothing. */
+  get water(): WaterWorld | undefined {
+    return this.look === 'game' ? this : undefined;
   }
 
   /** The land cover has more than `share` of water at (x, z); false where it is not loaded (the aerial image needs none). */

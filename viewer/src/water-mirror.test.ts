@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { Group, HemisphereLight, Mesh, PerspectiveCamera, Plane, Scene, Vector3, Vector4, type WebGLRenderer } from 'three';
-import { cutProjection, REACH, WaterMirror, waterLevel, waterMirrorUniforms, type WaterWorld } from './water-mirror.ts';
+import { Group, HemisphereLight, Mesh, PerspectiveCamera, Plane, Scene, Vector3, Vector4, type WebGLRenderer, type WebGLRenderTarget } from 'three';
+import { cutProjection, mirroredOf, REACH, WaterMirror, waterLevel, waterMirrorUniforms, type WaterWorld } from './water-mirror.ts';
 
 /** A river along z, 40 m wide from x = 20 on, whose level is 100 m. */
 const river = { waterAt: (x: number) => x > 20 && x < 60, groundHeight: (x: number) => (x > 20 && x < 60 ? 100 : 104) };
@@ -88,6 +88,49 @@ test('only the lights and what stands at the water are drawn, by an eye below it
   // all is as before
   assert.ok(scene.children.includes(other) && renderer.shadowMap.autoUpdate);
   assert.deepEqual([state.target, state.alpha], [null, 1]);
+});
+
+test('the ground, the buildings, the bridges and the layers without tiles are mirrored, as far as they are drawn and near', () => {
+  const thing = (name: string, visible = true): Group => Object.assign(named(new Group(), name), { visible });
+  const box = { minX: 0, maxX: 500, minY: 0, maxY: 50, minZ: 0, maxZ: 500 };
+  const tiles = [
+    { kind: 'terrain', box, object: thing('ground') },
+    { kind: 'terrain', box, object: thing('ground of another level', false) },
+    { kind: 'terrain', box: { ...box, minX: 500, maxX: 1000 }, object: thing('ground behind it') },
+    { kind: 'terrain', box: { ...box, minX: 1000, maxX: 1500 }, object: thing('far ground') },
+    { kind: 'buildings', box, object: thing('houses') },
+    { kind: 'roads', box, object: thing('roads'), bridge: { mesh: thing('bridge') } },
+    { kind: 'roads', box, object: thing('roads without a bridge') },
+    { kind: 'roads', box, object: thing('hidden roads', false), bridge: { mesh: thing('hidden bridge') } },
+    { kind: 'walls', box, object: thing('walls') },
+    { kind: 'buildings', box },
+  ];
+  const list = mirroredOf(tiles, [thing('trees near'), thing('trees far'), undefined, thing('landmarks', false)], 300, 100, 320);
+  assert.deepEqual(list.map((o) => o.name), ['trees near', 'trees far', 'ground', 'ground behind it', 'houses', 'bridge']);
+});
+
+test('switched off, or at a level without it, the pictures are given back', () => {
+  const { uniforms, mirror, camera, world } = setup();
+  let gone = 0;
+  const picture = (): void => {
+    mirror.draw(camera, world, true);
+    for (const p of (mirror as unknown as { pictures: WebGLRenderTarget[] }).pictures) p.addEventListener('dispose', () => gone++);
+  };
+  picture();
+  // (on the split screen it only rests)
+  mirror.none();
+  mirror.draw(camera, undefined);
+  assert.equal(gone, 0);
+  mirror.wanted = false;
+  mirror.draw(camera, world);
+  assert.equal(gone, 2);
+  assert.equal(uniforms.vtMirrorEye.value.w, 0);
+  mirror.wanted = true;
+  picture();
+  assert.ok(mirror.shows);
+  mirror.level = undefined;
+  mirror.draw(camera, world);
+  assert.equal(gone, 4);
 });
 
 test('a point on the water is found at its own place in the picture', () => {

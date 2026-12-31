@@ -12,6 +12,7 @@
  */
 import { DataTexture, LinearFilter, LinearMipmapLinearFilter, Matrix4, PerspectiveCamera, Plane, SRGBColorSpace, Vector3, Vector4, WebGLRenderTarget, type Object3D, type Scene, type Texture, type WebGLRenderer } from 'three';
 import type { Quality } from './graphics.ts';
+import { boxDistanceXz, type Box3Like } from './tiles.ts';
 
 /** How far from the camera water is looked for, and how far from it things are mirrored, m. */
 export const REACH = 160;
@@ -67,8 +68,24 @@ export interface WaterWorld {
   waterAt(x: number, z: number, share?: number): boolean;
   /** The height of the ground there, as fine as the map has it; undefined while it is not loaded. */
   groundHeight(x: number, z: number): number | undefined;
-  /** What can be mirrored, as it is drawn now. */
-  mirrored(): Object3D[];
+  /** What can be mirrored less than `reach` m from (x, z), as it is drawn now. */
+  mirrored(x: number, z: number, reach: number): Object3D[];
+}
+
+/**
+ * What of a map is mirrored: the ground, the buildings and the bridges of its tiles, and the `layers` without tiles
+ * (trees, landmarks), all of it as far as it is drawn now. (three.js asks only for the ball around a tile, and that of
+ * many a tile comes much nearer than the tile.)
+ */
+export function mirroredOf(tiles: Iterable<{ kind: string; box: Box3Like; object?: Object3D; bridge?: { mesh: Object3D } }>, layers: readonly (Object3D | undefined)[], x: number, z: number, reach: number): Object3D[] {
+  const out = layers.filter((o): o is Object3D => !!o?.visible);
+  for (const { kind, box, object, bridge } of tiles) {
+    if (!object?.visible || boxDistanceXz(box, x, z) > reach) continue;
+    if (kind === 'terrain' || kind === 'buildings') out.push(object);
+    // (of the roads only what stands over the water)
+    else if (bridge) out.push(bridge.mesh);
+  }
+  return out;
 }
 
 /** The level of the water nearest to (x, z) in the half of the world that the camera looks to (`fx`, `fz`: its way in plan); undefined when there is none within `REACH`. */
@@ -175,7 +192,8 @@ export class WaterMirror {
 
   /** The picture for what `camera` sees next. `now`: a new one in any case (for a picture that the player saves). */
   draw(camera: PerspectiveCamera, world: WaterWorld | undefined, now = false): void {
-    if (!this.wanted || !this.level || !world) return this.none();
+    if (!this.wanted || !this.level) return this.dispose();
+    if (!world) return this.none();
     camera.updateWorldMatrix(true, false);
     const e = camera.matrixWorld.elements;
     if (now || this.frame++ % SEARCH === 0) this.search(e[12], e[14], -e[8], -e[10], world);
@@ -202,7 +220,7 @@ export class WaterMirror {
     const was = { target: renderer.getRenderTarget(), children: scene.children, background: scene.background, moves: scene.matrixWorldAutoUpdate, shadows: renderer.shadowMap.autoUpdate, clear: renderer.getClearAlpha(), info: renderer.info.autoReset };
     try {
       // (the same scene, so that its lights stay the same ones for the materials)
-      scene.children = [...was.children.filter((o) => 'isLight' in o), ...world.mirrored()];
+      scene.children = [...was.children.filter((o) => 'isLight' in o), ...world.mirrored(eye.position.x, eye.position.z, SEEN)];
       scene.background = null;
       scene.matrixWorldAutoUpdate = false;
       renderer.shadowMap.autoUpdate = false;
@@ -224,6 +242,7 @@ export class WaterMirror {
     this.pictures = [this.pictures[1] ?? newPicture(), picture];
   }
 
+  /** Gives the memory of the pictures back; the next `draw` makes new ones. */
   dispose(): void {
     this.none();
     this.uniforms.vtMirrorPic.value = NONE;
