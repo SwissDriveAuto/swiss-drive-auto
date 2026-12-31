@@ -18,6 +18,7 @@ import { isSafePath, isSystemFile, unpackZip } from './unpack.ts';
 export type { ModelFacts } from './model.ts';
 export type { Finding, Rule } from './report.ts';
 export type { VehicleParts } from './vehicle.ts';
+export { GARAGE_LIMITS, garageKey, type ObjectGarage } from './garage-format.ts';
 export { mapFor, metresBetween, placeAt, PLACE_MAPS, WGS84, type PlaceMap } from './place.ts';
 export * from './standard.ts';
 

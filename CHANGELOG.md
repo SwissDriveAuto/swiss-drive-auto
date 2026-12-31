@@ -4,10 +4,27 @@ The engine's public API is what `viewer/src/engine.ts` exports (the package's `.
 
 ## Unreleased
 
-**What a host must do:** nothing. Maps that are built already stay as they are; a map from OpenStreetMap shows the two points below after a new import and build.
+### What a host must do
 
+Nothing. Maps that are built already stay as they are; a map from OpenStreetMap shows its new buildings after a new import and build. `RACE_RULES_VERSION` stays 1, and old times and ghosts stay as they are. A race can now have a shorter way over the roofs; all its gates must be passed as before.
+
+### New for players
+
+- **Vehicles land on roofs.** A car, a motorbike or a go-kart that comes from above lands on a roof, drives on it, and falls over the edge, in free driving and in races. A roof grips like a road. It throws a vehicle only as a hill does: after a few metres up on a slope, at the top. From the street, buildings stop vehicles as before.
+- Who gets out on a roof stands on the roof. After a crash on a roof the motorbike stands up there again. The reset key (U) goes to the nearest road, as everywhere.
+- A vehicle between two walls that stand closer together than it is wide is no longer pushed through one of them.
 - **Old public buildings look like it, outside Switzerland.** The OpenStreetMap import recognises palaces, town halls, theatres and clock towers, and the viewer draws them with tall windows, pilasters and a cornice. Blocks of flats without mapped storeys take those of the most similar block nearby, not always four. A file of facts (`--looks`) gives single buildings their real colours, storeys and roofs ([tools/osm-import/README.md](tools/osm-import/README.md#looks-of-single-buildings)). Only new imports have it. In every map, church and clock towers with walls higher than 30 m now have ledges and narrow windows; nothing else changes in other maps. Use a viewer of this version for such a map: an older one draws their walls wrongly, like those of church towers.
 - **Real roofs on houses with wings and courtyards**, in maps made from OpenStreetMap: the slopes meet in ridges, hips and valleys. Before, such a roof was flat on top, and parts of it stuck out where a wing was narrow. A map that you built before shows that after you import and build it again.
+
+### New for hosts and people who make objects
+
+- **The menu has an icon before each entry.** `PluginPage` and `PluginAction` have the optional `icon` (a name of the engine's icons, or an `<svg>` string), and an action with `last: true` stays the last entry and is set apart, for example "Sign out". A host needs to change nothing: an entry without an icon keeps its place empty.
+- **An object can bring an underground garage, as numbers.** `object.json` has the new optional field `garage` ([how to write it](docs/make-an-object.md#an-underground-garage)). The check explains each mistake (rule `garage`), a release keeps the field, and `garageKey(object)` gives a key that is the same as long as the garage is the same. New in `./tools/object-check`: `garageKey`, `GARAGE_LIMITS` and the type `ObjectGarage`. The game opens the garage with its object and closes it again, but never around somebody ([viewer/ENGINE.md](viewer/ENGINE.md#garages-of-objects)). `handle.openGarages()` says which garages are open and which may be, and plugins have `objects.heightAt`. `ExtraObject` has the optional `garage` too, and it is checked. An engine from before shows the object without its garage.
+- A vehicle waits for the buildings within 40 m of it, as it waits for the terrain and the roads: it never stands inside a building that loads a moment later, and nobody falls through a roof that is not there yet. A teleport into a dense town can take a little longer.
+
+### Better and corrected
+
+- **Underground garages:** buildings, walls and solid objects that stand over a hall stop nobody in it any more. At the door between a round ramp and a hall, a wheel no longer falls through a hairline gap, and at a ramp that is open all around it no longer jumps to the height of the street.
 
 ## 0.5.0 — 2026-12-31
 

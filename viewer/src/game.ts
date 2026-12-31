@@ -257,6 +257,8 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   /** Who plays: everybody, and the first one, who does alone what one person does (`GameState.walker`). */
   const seat = makeSeat(scene, { desktop, gamepad, driveHud, wheelieMeter });
   const seats: [Seat, ...Seat[]] = [seat];
+  /** Which garages may be open (`GameHandle.openGarages`). */
+  let garagesAllowed: 'all' | readonly string[] = 'all';
   const { rig, camera } = seat;
   hud.attachTo(camera);
   /** The controls on a touch screen. */
@@ -818,7 +820,11 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     objectArea,
     mapArea,
     raceArea,
-    useWorld: (w) => void (scenery = worldPkg = w),
+    useWorld(w) {
+      scenery = worldPkg = w;
+      w.garages?.allow(garagesAllowed);
+      if (w.garages) w.garages.people = () => seats.flatMap((s) => (s.driving?.active ? s.driving.vehicle.position : (s.walker?.position ?? [])));
+    },
     useWalker: (w) => void (seat.walker = w),
     useAddresses: (tiles) => void (addressTiles = tiles),
     showRoads: () => controlArea.showRoads,
@@ -1189,6 +1195,13 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     holdInput,
     openPicture: openPicture.open,
     shownExtraObjects: () => objectArea.shownExtraObjects(),
+    openGarages(which) {
+      if (which) {
+        garagesAllowed = which;
+        worldPkg?.garages?.allow(which);
+      }
+      return worldPkg?.garages?.list ?? [];
+    },
     debug: gameDebug({
       game,
       ready,

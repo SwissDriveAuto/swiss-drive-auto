@@ -28,7 +28,9 @@ export interface DriveWorld {
   /** Terrain height at (x, z), undefined outside the map. */
   terrainHeightAt(x: number, z: number): number | undefined;
   /** Buildings and the house (and tree trunks). */
-  obstacles: Pick<CollisionWorld, 'pushOut'>;
+  obstacles: Pick<CollisionWorld, 'pushOut' | 'blocks'>;
+  /** The buildings and the house whose roofs carry a vehicle that lands on them (roofs.ts); absent: none does. */
+  roofs?: Pick<CollisionWorld, 'groundAt'>;
   /** What the chase camera stops short of (default `obstacles`): thin trunks are left out, so the camera does not jump behind every tree. */
   cameraObstacles?: Pick<CollisionWorld, 'pushOut'>;
   /** Walls beside the roads: the vehicle slides along them as on the guardrails of a bridge (`WallBarriers`). */
@@ -77,8 +79,19 @@ export const AIR_CAMERA = { after: 0.3, elevMax: 1.45, follow: 0.8, pullBack: 0.
 /** How far the chase camera looks down over the vehicle on the ground, rad. */
 const CHASE_ELEV_MAX = 1.2;
 
+/**
+ * On a roof and in the fall from one the building is close behind the vehicle, or higher than the camera. The camera then
+ * looks from further above, by the first of these elevations, rad, with nothing in the way; it goes up and comes down at these rates, 1/s.
+ */
+const OVER_WALL = { elevations: [0.7, 1, 1.25, 1.45], up: 9, down: 1.5 } as const;
+
+/** On a roof one gets out where it is at most this much higher or lower than under the vehicle, m. */
+const ROOF_SPOT = 3;
+
 export class Driving {
   readonly world: DriveWorld;
+  /** The roofs of the world, for a vehicle that is not in a garage. */
+  private readonly roofs: DriveWorld['roofs'];
   readonly car: Vehicle;
   readonly bike: Bike;
   readonly kart: Vehicle;
@@ -118,17 +131,23 @@ export class Driving {
   private readonly camLevelAt = new Vector3();
   /** How far the chase camera is in its jump mode (0 on the ground … 1 in a jump, `AIR_CAMERA`). */
   private airLook = 0;
+  /** How much further above the camera is for the building behind the vehicle (`OVER_WALL`), rad. */
+  private overWall = 0;
   /** The height over the ground that the camera pulls back for: softened, since a bridge or a roof passes below at once, m. */
   private airHeight = 0;
 
   constructor(world: DriveWorld) {
     this.world = world;
+    const { roofs } = world;
+    // (in a garage the building above is no roof to land on)
+    this.roofs = roofs && { groundAt: (x, z, fromY, depth, normal) => (world.underground?.holds(this.vehicle.position.x, this.vehicle.position.y, this.vehicle.position.z) ? undefined : roofs.groundAt(x, z, fromY, depth, normal)) };
     const env = {
       groundAt: (x: number, z: number, nearY: number, level?: Level, airborne?: boolean) => this.groundAt(x, z, nearY, level, airborne),
       levelAt: (x: number, z: number, y: number, last: Level | undefined, airborne: boolean) => world.roads.levelAt(x, z, y, world.terrainHeightAt(x, z), last, airborne),
       roofAt: (x: number, z: number, y: number, level: Level | undefined) => (level === 'tunnel' ? world.roads.flatRoofAt(x, z, y) : undefined) ?? world.collarRoofAt?.(x, z, y, level) ?? world.underground?.ceilingAt(x, z, y + 0.5),
       surfaceAt: (x: number, z: number, race: boolean) => (world.underground?.holds(x, this.vehicle.position.y, z) ? 'paved' : world.roads.surfaceAt(x, z, race)),
       obstacles: world.obstacles,
+      ...(this.roofs ? { roofs: this.roofs } : {}),
       railPush: (x: number, y: number, z: number, radius: number, dx: number, dz: number) => world.roads.railPush(x, y, z, radius, dx, dz) ?? world.barriers?.push(x, y, z, radius, dx, dz) ?? this.extraWalls?.(x, y, z, radius) ?? world.underground?.push(x, y, z, radius) ?? this.tunnelWall(x, y, z, radius),
     };
     this.car = new Vehicle(env);
@@ -294,7 +313,9 @@ export class Driving {
     const near = on ? this.world.roads.heightOn(on.segment, on.t) : (level === 'tunnel' || below) && nearY !== undefined ? nearY : (t ?? 0);
     const to = on?.segment.tunnel ? 'tunnel' : level;
     const y = this.groundAt(x, z, near, to, to === 'tunnel') ?? near;
-    this.vehicle.place(x, z, yaw, y + 0.3, to);
+    // (from a roof, for example after a crash: back onto it)
+    const roof = nearY === undefined ? undefined : this.vehicle.roof.heightAt(x, nearY, z);
+    this.vehicle.place(x, z, yaw, (roof ?? y) + 0.3, to);
     this.camReady = false;
   }
 
@@ -330,6 +351,7 @@ export class Driving {
   /** Back on the nearest road when the vehicle stands inside a building. */
   private outOfWalls(): void {
     const p = this.vehicle.position;
+    if (this.vehicle.roof.carried) return;
     this.probeLow.set(p.x, p.y + 0.3, p.z);
     this.probeHigh.set(p.x, p.y + 1.4, p.z);
     if (this.world.obstacles.pushOut(this.probeLow, this.probeHigh, this.kind === 'bike' ? 0.45 : (this.kind === 'kart' ? KART : CAR).width / 2)) this.reset();
@@ -385,12 +407,21 @@ export class Driving {
     const bottom = new Vector3();
     const top = new Vector3();
     const o = walker.options;
-    // (blocked on all sides: beside the vehicle, but in a garage where it stands, for behind its wall is nothing)
-    let spot: readonly [number, number] = this.world.underground?.holds(v.position.x, v.position.y, v.position.z) ? [0, 0] : spots[0];
+    const aloft = v.roof.carried || !v.grounded;
+    /** The ground there, or from a roof or out of the air the roof there: nobody comes out inside a building. */
+    const standOn = (x: number, z: number): number => {
+      const ground = this.groundAt(x, z, v.position.y, v.level) ?? v.position.y;
+      const roof = aloft ? this.roofs?.groundAt(x, z, v.position.y + ROOF_SPOT, 1000) : undefined;
+      return roof === undefined ? ground : Math.max(roof, ground);
+    };
+    // (blocked on all sides: beside the vehicle, but in a garage or on a roof where it stands, for behind its wall is nothing)
+    let spot: readonly [number, number] = v.roof.carried || this.world.underground?.holds(v.position.x, v.position.y, v.position.z) ? [0, 0] : spots[0];
     for (const s of spots) {
       const x = v.position.x + s[0];
       const z = v.position.z + s[1];
-      const g = this.groundAt(x, z, v.position.y, v.level) ?? v.position.y;
+      const g = standOn(x, z);
+      // (not down from the roof, nor into the higher house beside it)
+      if (v.roof.carried && (Math.abs(g - v.position.y) > ROOF_SPOT || this.roofs?.groundAt(x, z, v.position.y + ROOF_SPOT, 2 * ROOF_SPOT) === undefined)) continue;
       bottom.set(x, g + o.maxStep + o.radius, z);
       top.set(x, g + o.height - o.radius, z);
       // (in a garage a wall can stand between the vehicle and the spot)
@@ -402,7 +433,7 @@ export class Driving {
     }
     const x = v.position.x + spot[0];
     const z = v.position.z + spot[1];
-    const g = this.groundAt(x, z, v.position.y, v.level) ?? v.position.y;
+    const g = standOn(x, z);
     walker.fly = false;
     walker.teleport(x, g + 0.2, z);
     this.park();
@@ -512,16 +543,25 @@ export class Driving {
     this.airLook += ((jumping ? 1 : 0) - this.airLook) * (1 - Math.exp(-(jumping ? A.blendIn : A.blendOut) * dt));
     const air = this.airLook;
     const fall = Math.max(0, -Math.atan2(v.vy, Math.max(1, Math.hypot(v.vx, v.vz))));
-    const under = air > 0 ? this.groundAt(p.x, p.z, p.y, v.level, true) : undefined;
+    const under = air > 0 ? this.vehicle.roof.height ?? this.groundAt(p.x, p.z, p.y, v.level, true) : undefined;
     const height = under === undefined ? 0 : Math.max(0, p.y - under);
     this.airHeight += (height - this.airHeight) * (1 - Math.exp(-A.blendOut * dt));
     const distance = CHASE.distance * (1 + air * A.pullBack * Math.min(1, this.airHeight / A.fullHeight));
     const elevMax = CHASE_ELEV_MAX + air * (A.elevMax - CHASE_ELEV_MAX);
-    const elev = Math.max(-0.1, Math.min(elevMax, Math.atan2(CHASE.height - CHASE.lookHeight, CHASE.distance) - orbitPitch + air * A.follow * fall));
+    const level = Math.max(-0.1, Math.min(elevMax, Math.atan2(CHASE.height - CHASE.lookHeight, CHASE.distance) - orbitPitch + air * A.follow * fall));
     const tx = p.x;
     const ty = p.y + CHASE.lookHeight;
     const tz = p.z;
-    const want = new Vector3(tx + Math.sin(yaw) * Math.cos(elev) * distance, ty + Math.sin(elev) * distance, tz + Math.cos(yaw) * Math.cos(elev) * distance);
+    const from = (elev: number) => new Vector3(tx + Math.sin(yaw) * Math.cos(elev) * distance, ty + Math.sin(elev) * distance, tz + Math.cos(yaw) * Math.cos(elev) * distance);
+    const roof = this.vehicle.roof;
+    if (roof.carried || v.airTime > 0.2) {
+      const look = new Vector3(tx, ty, tz);
+      const clear = [level, ...OVER_WALL.elevations.filter((e) => e > level)].find((e) => this.freeWay(look, from(e)) === 1) ?? A.elevMax;
+      const more = clear - level - this.overWall;
+      this.overWall += more * (1 - Math.exp(-(more > 0 ? OVER_WALL.up : OVER_WALL.down) * dt));
+    } else this.overWall *= Math.exp(-OVER_WALL.down * dt);
+    // (never over the top to the other side)
+    const want = from(Math.min(level + this.overWall, Math.max(level, A.elevMax)));
     if (!this.camReady) {
       this.cam.copy(want);
       this.camLevel = v.level;
@@ -580,19 +620,23 @@ export class Driving {
     }
     // nor behind a wall: walk out from the car and stop short of the first building in the way
     const eye = this.cam.clone();
-    const probe = new Vector3();
-    const probeFoot = new Vector3();
-    for (let i = 1; i <= CAMERA_PROBES; i++) {
-      probe.set(tx, ty, tz).lerp(this.cam, i / CAMERA_PROBES);
-      probeFoot.copy(probe).setY(probe.y - 0.01);
-      if ((this.world.cameraObstacles ?? this.world.obstacles).pushOut(probeFoot, probe, 0.35)) {
-        eye.set(tx, ty, tz).lerp(this.cam, Math.max(0.15, (i - 1) / CAMERA_PROBES));
-        break;
-      }
-    }
+    const free = this.freeWay(new Vector3(tx, ty, tz), this.cam);
+    if (free < 1) eye.set(tx, ty, tz).lerp(this.cam, Math.max(0.15, free));
     // the bike's chase camera follows a little of its lean (not while it lies on its side)
     const roll = bike && !this.bike.crash ? v.roll * 0.25 : 0;
     return lookFrom(eye, tx, ty, tz, roll);
+  }
+
+  /** The part of the way from the vehicle to a camera before the first building, 1: all of it. */
+  private freeWay(from: Vector3, to: Vector3): number {
+    const probe = new Vector3();
+    const foot = new Vector3();
+    for (let i = 1; i <= CAMERA_PROBES; i++) {
+      probe.copy(from).lerp(to, i / CAMERA_PROBES);
+      foot.copy(probe).setY(probe.y - 0.01);
+      if ((this.world.cameraObstacles ?? this.world.obstacles).pushOut(foot, probe, 0.35)) return (i - 1) / CAMERA_PROBES;
+    }
+    return 1;
   }
 }
 

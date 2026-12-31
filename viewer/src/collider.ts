@@ -7,8 +7,8 @@ import { MeshBVH } from 'three-mesh-bvh';
 
 /** What the walker needs from the world. */
 export interface CollisionWorld {
-  /** Highest upward-facing surface at (x, z) between `fromY` and `fromY - depth`, or undefined. */
-  groundAt(x: number, z: number, fromY: number, depth: number): number | undefined;
+  /** Highest upward-facing surface at (x, z) between `fromY` and `fromY - depth`, or undefined; `normal` takes which way it faces. */
+  groundAt(x: number, z: number, fromY: number, depth: number, normal?: Vector3): number | undefined;
   /**
    * Horizontal push that moves a vertical capsule (axis from `bottom` to
    * `top`, `radius`) out of the geometry, or undefined when it touches nothing.
@@ -100,13 +100,15 @@ export class Collider implements CollisionWorld {
     return this.geometry.index!.count / 3;
   }
 
-  groundAt(x: number, z: number, fromY: number, depth: number): number | undefined {
+  groundAt(x: number, z: number, fromY: number, depth: number, normal?: Vector3): number | undefined {
     this.ray.origin.set(x, fromY, z);
     this.ray.direction.set(0, -1, 0);
     let best: number | undefined;
     for (const hit of this.bvh.raycast(this.ray, DoubleSide, 0, depth)) {
       if (!hit.face || hit.face.normal.y < 0.5) continue; // only surfaces one can stand on
-      if (best === undefined || hit.point.y > best) best = hit.point.y;
+      if (best !== undefined && hit.point.y <= best) continue;
+      best = hit.point.y;
+      normal?.copy(hit.face.normal);
     }
     return best;
   }

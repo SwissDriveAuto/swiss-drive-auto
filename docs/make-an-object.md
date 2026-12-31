@@ -82,6 +82,7 @@ These are the largest values. Use less when you can: a good bench needs 100 to 7
 | `reality` | Optional, only for a building at a place: which side of it is real, made up or gone. See [below](#a-made-up-or-a-former-building) |
 | `place` | Optional, only for a real object that exists once, or with `reality`: `{ "map": "lv95", "at": [east, north], "heading": 90 }`. Swiss coordinates (LV95) in metres, and the direction of the front in degrees from north, clockwise. For a place in another country see [below](#a-place-anywhere-in-the-world). A landmark that stands for buildings of the map also has `replaces`, and `height` when it is known: see [below](#a-landmark-in-the-place-of-plain-buildings). One [on free ground](#a-landmark-on-free-ground) can have `height`. Both can have [`clears`](#what-is-gone) |
 | `collision` | What stops a car: `"none"`, `"box"` (a box of the whole size), or a list of at most 24 shapes on the ground, with x and z of the model. `"replaced"` only for a landmark with `replaces`; a landmark with a `place` and without `replaces` cannot use `"box"` |
+| `garage` | Optional: an [underground garage](#an-underground-garage) that players drive into. Only for a real `landmark` or `structure` with a `place` in Swiss coordinates and a `height` |
 
 The shapes are `{ "shape": "box", "at": [x, z], "width": 2, "length": 1, "height": 1 }`, `{ "shape": "cylinder", "at": [x, z], "radius": 0.5, "height": 1 }` and `{ "shape": "ramp", "at": [x, z], "width": 2, "length": 4, "low": 0, "height": 1, "up": "-z" }`. A ramp is a box with a sloping top, on which people walk up stairs, stands and slopes, and which stops vehicles as a box does: `height` is its high side, which `up` names (`-x`, `+x`, `-z` or `+z`), and `low` the height of the side across from it (down to -5).
 
@@ -247,6 +248,74 @@ The map can be older than the landmark: a building was pulled down for it, or th
 - Each list has 1 to 32 entries. Write the same `clears` in the line of `index.json`.
 
 `replaces` is for a model with the walls that the map has; `clears` with shapes of its own is for one that has other walls. An example is [`lugano-stadium.mjs`](../tools/object/landmarks/lugano-stadium.mjs).
+
+## An underground garage
+
+A building can bring the garage below it, or below the square beside it. You write numbers, and the game builds the halls, the ramps and the stairs from them, and opens the ground there. Do not model the garage.
+
+**To try it:** drop the zip on the game. The object goes to its own place when that is on your map, and you go there with it. Leave the tool with Escape, step away from the ramp, and the ground opens. A preview is not solid. A game from before this field shows the building without its garage.
+
+```json
+"kind": "landmark",
+"real": true,
+"place": { "map": "lv95", "at": [2600000, 1200000], "heading": 180, "height": 541.2 },
+"collision": "none",
+"garage": {
+  "floors": [
+    {
+      "depth": 3.2,
+      "clear": 2.4,
+      "outline": [[-25, 10], [25, 10], [25, 28], [-25, 28]],
+      "lamps": [19],
+      "rows": [
+        { "from": [-20, 15], "to": [19, 15], "count": 14, "length": 5, "pillarEvery": 3 },
+        { "from": [19, 23], "to": [-20, 23], "count": 14, "length": 5, "pillarEvery": 3 }
+      ]
+    }
+  ],
+  "ways": [{ "shape": "straight", "from": [49, 19], "to": [25, 19], "width": 6, "floor": 0 }],
+  "stairs": [{ "at": [-23, 19], "width": 2.6, "length": 6, "up": "+z" }],
+  "parapet": 0.9
+}
+```
+
+This is one hall of 50 × 18 m in front of the building, with 28 places. One drives in from the right.
+
+**Points** are `[x, z]` in metres from the origin of the model, seen from above, as in `collision`: +x is right and +z is the front. **Depths** go down from the height 0 of the model. **Angles** are degrees against the clock: 0 points to +x, 90 to the back (-z). The point of a circle at the angle a is `[x + r * cos(a), z - r * sin(a)]`. **Left** of a line is left for a person who walks from `from` to `to`.
+
+| Field | Write |
+|---|---|
+| `floors` | 1 to 4 floors, first the highest |
+| `floors[].depth` | How far the floor is below the height 0 of the model |
+| `floors[].clear` | The free height, 2.1 to 6 m. It stands on the sign at the entrance |
+| `floors[].outline` | The corners around the hall. An arc is `{ "around": [x, z], "radius": 13.6, "from": 270, "to": 90 }` |
+| `floors[].rows` | Optional. Parking places side by side: their open ends are on the line, and they lie to the left of it. `count` places, each `length` deep. `pillarEvery: 3` puts a solid pillar at the open end after every third place |
+| `floors[].lamps` | Optional. The z of each row of lamps. The rows go along x. At most 4 rows in the whole garage |
+| `ways` | 1 to 4 ways in for vehicles, each with a `shape`. See below |
+| `stairs` | Optional, at most 4. A box in the hall with a flight of steps for each floor, one beside the other along x. `at` is its middle, `up` (`+z` or `-z`) the side where one comes out at the ground. The doors are in the middle of its two ends |
+| `parapet` | The height of the low walls around the openings, 0 to 1.5 m. 0 when your model has its own |
+| `ground` | Optional. How much higher than the height 0 of the model the ground over the garage is. Without it: 0. When the building stands 2 m lower than the square with the ramp, write 2 |
+| `at`, `turn` | Optional. A frame of its own for the garage when it is not parallel to the building: its middle, and how many degrees it is turned against the clock. All other points are then in this frame |
+| `noWalls` | Optional. Areas (lists of corners) where the map shows walls of the garage itself on the street, and where they must go |
+
+**The ways in:**
+
+- `{ "shape": "straight", "from": [x, z], "to": [x, z], "width": 6, "floor": 0 }` goes from the ground down to the edge of a floor. `floor` is its number in `floors`; the first is 0. It ends at a right angle to a straight side of the hall.
+- `{ "shape": "round", "around": [x, z], "core": 4.2, "divider": 9.2, "outside": 13.6, "top": [100, 185], "landing": [80, 158] }` is a spiral with two lanes in a disc beside the halls. It goes down against the clock, to all floors. `core`, `divider` and `outside` are the radii of the inner wall, the line between the lanes and the outer wall. `top` is where one drives in, `landing` where one drives into each hall. The outline of each floor goes around the disc with an arc of the same radius. Optional: `street` (a line `{ "from", "to" }` from the side -x to the side +x; the ground stays closed to the left of it, and one drives in from there) and `rim` (a flat border around the hole, m).
+
+Other shapes come later: a ramp between two floors, and a level way in at the side of a hill. The check refuses a shape or a field that it does not know, so no game opens a garage that it understands only in part.
+
+**What the check asks for:**
+
+- A ramp has at most 20 %. A straight one is flat over its first and last 1.5 m: for a drop of 3.2 m it is at least 19 m long.
+- The free height is at least 2.1 m: the body of a car in the game reaches that high. At the foot of a straight ramp, a car still points down and needs more: 2.4 m for a slope of 15 %, 2.46 m for 20 %. A round ramp needs 2.2 m under the edge of the street.
+- A lane is at least 2.5 m wide, in a round ramp 3 m. The middle of its inner lane is at least 5 m from the middle of the ramp.
+- The ceiling of the first floor is at least 0.5 m below the ground, and there are at least 0.3 m between a floor and the ceiling below it. So two floors are at least 2.4 m apart.
+- A vehicle reaches each floor. Behind the foot of a straight ramp, 5 m are free. A hall has at least 50 m².
+- All together is at most 200 m long, at most 20 m deep, and at most 100 m away from the origin of the model.
+- **Nothing of `collision` stands in the garage:** not in the halls and the stairs, not up to 2.3 m over a ramp, and not in the 5 m in front of a ramp or the 1.5 m in front of stairs. The reason: a race through the garage keeps working when a new version of the building has other solid parts. A pillar of the garage belongs into `rows`.
+
+**What only a person sees:** if the ramp begins at the real street, if the ground over the hall is higher than its ceiling, and if a house or a tree stands in the way. Measure what you can, and say in `sources` where the numbers come from. When you guess the inside, say that too.
 
 ## Light by night
 

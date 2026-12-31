@@ -107,6 +107,8 @@ A test starts with the default settings if it says nothing else. After a test, s
 | D32 | Make a race over a dirt road, a narrow path, a square and a car park. Drive it with the car, the motorbike and the go-kart. Leave the path onto the grass once. | All of it is as fast as a road and fun to drive, also with the go-kart. You can stay on the path at speed. Only the grass slows you down. |
 | D33 | Stand on a free, flat place and press G. Drive over the hill slowly, then fast, from several sides, also with the motorbike and the go-kart. | You see the hill at once, by day and at night. You feel the boost, each jump is high and fun, and it feels the same from every side. The landing is soft. |
 | D34 | Put a hill in front of you and press I (left on the D-pad) before each jump, five times. | Each strength feels clearly different, and the text on the screen says which one it is. The strongest is wild, but the vehicle lands without a crash. |
+| D35 | Jump onto roofs in a town, for example from a strong hill (G) or a slope: a flat one, and one with a ridge. Land low on the slope and drive over the ridge, then land close to the ridge. Do it with the car and the go-kart. | It is fun. After a run up the slope you jump at the ridge, else you slide on and fall over the edge. You see the vehicle well all the time, also in the fall beside the house. You never get stuck. |
+| D36 | Get out of the vehicle on a flat and on a steep roof, in the middle and at the edge. | You stand on the roof beside the vehicle. |
 
 ## B: Motorbike
 
@@ -123,6 +125,7 @@ A test starts with the default settings if it says nothing else. After a test, s
 | B9 | With the "Lucertola", press X and ride. | The view over the bars is good to ride with. |
 | B10 | Choose the red motorbike and look at the rider from all sides. Switch "Xmas Edition" on and off. | The helmet looks like one of a real race, without a face. The Santa hat comes and goes at once, sits well and moves in the wind. |
 | B11 | Do D21 with the motorbike. | It jumps a little higher than the car. The jump looks right for the size of the bump. |
+| B12 | Do D35 with the motorbike. Hold its nose along the roof with Q and E before you land. | You can land without a crash after a little practice. After a crash you stand up on the roof again. |
 
 ## M: Map and routes
 
@@ -367,6 +370,7 @@ Choose places that you know. Compare with the real road or with an official map.
 | J93 | Open the game with `?garages=lugano-piazza-castello` and drive down the round ramp to both floors. Park, and drive out on the inner lane. | You find the way without help. The camera shows the car all the time, and nothing stops it in the lanes. |
 | J94 | In the same garage, get out, walk up the stairs and look from the square down into the ramp. Do it at night too. | You see no sky and no grass in the hole. The light looks like that of a garage, by day and by night. |
 | J95 | Open the garage of J93 on a map with walls beside the roads. Drive in from the street, then look at the ends of the walls nearby. | No wall of the map stands in the way in. The other walls are whole, and their ends are closed. |
+| J96 | Drop the zip of an object with a garage on the game ([how to write one](make-an-object.md#an-underground-garage)). Close the tool with Escape, and drive in. Then remove the object while you stand in the hall, and walk out. | The game takes you to its place. The ramp fits the street and the hall its building. The garage closes only after you have left it. |
 
 A map built some time ago does not have the newest roads. Build its roads again first: [Rebuild some layers](../tools/blocks/README.md#rebuild-some-layers).
 

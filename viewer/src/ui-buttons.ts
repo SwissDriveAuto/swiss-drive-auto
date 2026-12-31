@@ -49,6 +49,14 @@ export const ICONS = {
   handbrake: '<circle cx="12" cy="12" r="7"/><path d="M10.2 15.5v-7h2.3a2 2 0 0 1 0 4.2h-2.3"/><path d="M3 6.5a10.5 10.5 0 0 0 0 11M21 6.5a10.5 10.5 0 0 1 0 11"/>',
   history: '<path d="M4.5 12a7.5 7.5 0 1 1 2.6 5.7"/><path d="M2 9.5l2.5 3 3-2.5"/><path d="M12 8v4.5l3 1.8"/>',
   splitScreen: '<rect x="3.5" y="5" width="17" height="14" rx="2"/><path d="M12 5v14"/>',
+  settings: '<circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="6.6"/><path d="M12 2.8v2.6M12 18.6v2.6M2.8 12h2.6M18.6 12h2.6M5.5 5.5l1.8 1.8M16.7 16.7l1.8 1.8M18.5 5.5l-1.8 1.8M7.3 16.7l-1.8 1.8" stroke-width="2.4"/>',
+  info: '<circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.5"/><circle cx="12" cy="7.8" r="1.1" fill="currentColor" stroke="none"/>',
+  flag: '<path d="M5.5 21V4M5.5 4.5h13l-3 4.25 3 4.25h-13"/>',
+  pause: '<path d="M8.5 5.5v13M15.5 5.5v13" stroke-width="3"/>',
+  person: '<circle cx="12" cy="8" r="3.8"/><path d="M4.5 20c.6-4 3.6-6 7.5-6s6.9 2 7.5 6"/>',
+  shield: '<path d="M12 3.5l7 2.5v5.5c0 4.2-2.8 7.3-7 9-4.2-1.7-7-4.8-7-9V6z"/><path d="M9 11.8l2.2 2.2 3.8-4"/>',
+  picture: '<rect x="3.5" y="5" width="17" height="14" rx="2"/><circle cx="8.5" cy="9.8" r="1.6"/><path d="M4 17l5-4.5 3.5 3 3.5-4 4.5 4.5"/>',
+  building: '<path d="M3.5 20h17M5.5 20V9.5L12 4.5l6.5 5V20"/><path d="M10 20v-5.5h4V20"/>',
 } as const;
 
 export type IconName = keyof typeof ICONS;
