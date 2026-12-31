@@ -99,8 +99,10 @@ test('a tower with eight corners has a pointed roof', () => {
   assert.deepEqual([roofs.length, gables.length], [8, 0]);
   assert.ok(Math.abs(plan(roofs.map((r) => [r])) - signedArea(ring)) < 1e-6);
   assert.ok(Math.max(...roofs.flat().map((p) => p[2])) > 42);
-  // the middle of an L lies beside its walls: slopes to a flat top as before
-  assert.ok(pitchedRoof([[0, 0], [20, 0], [20, 4], [4, 4], [4, 20], [0, 20]], 40, 'pyramidal').roofs.length === 7);
+  // the middle of an L lies beside its walls: a slope for each wall, up to a ridge
+  const wings = pitchedRoof([[0, 0], [20, 0], [20, 4], [4, 4], [4, 20], [0, 20]], 40, 'pyramidal').roofs;
+  assert.equal(wings.length, 6);
+  assert.ok(wings.every((f) => f.some((p) => p[2] > 41)));
 });
 
 /** The area of the faces in the plan, all turned up. */
@@ -124,7 +126,11 @@ test('a representative building with small steps in its walls still gets a roof 
   const outer: P2[] = [[0, 0], ...street, [50.8, 0], [50.8, 40], [0, 40]];
   const yard = box(20, 10, 15, 15);
   assert.equal(mansardRoof(outer, [yard], 14), undefined);
-  assert.equal(courtyardRoof(outer, [yard], 14), undefined);
+  // the edge of the roof runs straight over the piers, with a flat part under it that closes them
+  const [under, ...over] = courtyardRoof(outer, [yard], 14)!;
+  assert.equal(under!.length, 2);
+  assert.ok(under!.flat().every((p) => p[2] === 14));
+  assert.ok(over.length < 12, `${over.length} faces, not one for each side of each pier`);
   for (const tags of [{}, { 'roof:shape': 'mansard' }] as Record<string, string>[]) {
     const m = buildingModel('osm-r1', { building: 'palace', height: '14', ...tags }, [outer, [...yard].reverse()], () => 0)!;
     const tops = m.roofs.flat(2).map((p) => p[2]);
