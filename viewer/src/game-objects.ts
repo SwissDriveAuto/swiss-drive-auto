@@ -286,6 +286,10 @@ export function makeGameObjects(host: GameObjectsHost) {
       void showOwnObjects();
     },
     ground: groundPlace,
+    heightAt([e, n]: ExtraObject['place']['at']) {
+      const w = game.worldPkg;
+      return w?.terrainHeightAt(e - w.origin.e0, w.origin.n0 - n);
+    },
     move: moveOwnObject,
     buildingsUnder: (id: string) => game.worldPkg?.buildingsUnder(id),
   };

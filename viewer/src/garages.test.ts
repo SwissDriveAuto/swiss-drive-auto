@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { Vector3 } from 'three';
+import { GARAGE_LIMITS } from '../../tools/object/garage-format.ts';
 import { Driving } from './drive.ts';
 import { flightsOf, frameOf, insideRings, onCircle, openingsOf, ringOf, spiralOf, stairFrame, type Garage, type RoundRamp } from './garage.ts';
 import { Garages } from './garages.ts';
@@ -27,7 +28,7 @@ function scene(name: string, change?: (g: Garage) => Garage) {
   const world = new CompositeWorld();
   const big = { min: { x: -1e9, y: -1e9, z: -1e9 }, max: { x: 1e9, y: 1e9, z: 1e9 } };
   world.add({ name: 'terrain', box: big, make: () => ({ pushOut: () => undefined, groundAt: (x, z, from, depth) => (garages.hidesTerrain(x, z) || terrain(x, z) > from || terrain(x, z) < from - depth ? undefined : terrain(x, z)) }) });
-  for (const p of garages.parts()) world.add(p);
+  world.add(garages.part());
   const d = new Driving({ roads: new RoadNetwork([{ kind: '6m Strasse', surface: 'paved', width: 7, carried: false, points: [-200, 0, -60, 200, 0, -60] }]), terrainHeightAt: terrain, obstacles: { pushOut: () => undefined }, underground: garages });
   return { g, garages, terrain, world, d, ...frame };
 }
@@ -84,6 +85,21 @@ test('a car drives down a straight ramp, around the hall and out again', () => {
   assert.ok(Math.abs(s.d.car.position.y - s.terrain(s.d.car.position.x, s.d.car.position.z)) < 0.03);
 });
 
+test('a car gets through the narrowest, steepest and lowest ways in that the check of objects allows', () => {
+  const { slope, lane, footClear, footSlope, clear: [clear] } = GARAGE_LIMITS;
+  for (const steep of [0.05, 0.1, slope]) {
+    const top = 3.2 / steep + 3;
+    const s = scene('straight', (g) => ({ ...g, floors: [{ ...g.floors[0]!, clear: footClear + footSlope * steep }], ramps: [{ kind: 'straight', from: [top, 0], to: [0, 0], width: lane, floor: 0 }] }));
+    const way = [[top + 8, 0], [top, 0], [0, 0], [-40, 0]] as const;
+    put(s, way[0], way[1]);
+    assert.equal(drive(s, way).hits, 0, `${steep}`);
+  }
+  const s = scene('lugano-piazza-castello', (g) => ({ ...g, floors: g.floors.map((f) => ({ ...f, clear })) }));
+  const way: [number, number][] = [[-22, 9.6], [-15, 10], [-12, 7.5], ...circle(11.4, 160, 440), [-6, 11], [-14, 9], [-24, 8]];
+  put(s, way[0]!, way[1]!);
+  assert.equal(drive(s, way).hits, 0);
+});
+
 test('a car drives on the outer lane to both floors, and out on the inner lane', () => {
   const s = scene('lugano-piazza-castello');
   const [first, second] = s.g.floors.map((f) => s.g.height - f.depth);
@@ -99,6 +115,58 @@ test('a car drives on the outer lane to both floors, and out on the inner lane',
   assert.ok(two.hits < 15, `${two.hits}`);
   assert.ok(two.jump < 0.03, `${two.jump}`);
   assert.ok(Math.abs(s.d.car.position.y - s.terrain(s.d.car.position.x, s.d.car.position.z)) < 0.03);
+});
+
+test('a round ramp that is open all around: no wheel falls or jumps at the door of a hall', () => {
+  // the outline of the hall leaves the circle between two of its steps, where a hairline gap was
+  const open = (rim: number, to: number, floors: number) => (g: Garage): Garage => ({
+    ...g,
+    ramps: g.ramps.map((r) => ({ ...(r as RoundRamp), street: undefined, rim })),
+    floors: g.floors.slice(0, floors).map((f) => ({ ...f, outline: f.outline.map((p) => ('around' in p ? { ...p, from: 360 - to, to } : p)) })),
+  });
+  for (const rim of [0, 2.5]) for (const to of [90, 88, 91.7]) for (const floors of [1, 2]) {
+    const s = scene('lugano-piazza-castello', open(rim, to, floors));
+    const { around, outside } = s.g.ramps[0] as RoundRamp;
+    for (const f of s.g.floors) {
+      const y = s.g.height - f.depth;
+      // (at less than `to` the rock is behind the wall: a wheel there stays as high as the others)
+      for (let a = 82; a < 156; a += 0.31) for (let r = outside - 0.05; r < outside + 0.03; r += 0.002) {
+        const [x, z] = s.toWorld(...onCircle(around, r, a));
+        const ground = s.garages.groundAt(x, z, y, s.terrain(x, z))!;
+        assert.ok(Math.abs(ground - y) < 0.05, `rim ${rim}, hall to ${to}: ${(ground - y).toFixed(2)} m at ${a.toFixed(1)} degrees, ${r.toFixed(3)} m`);
+      }
+    }
+  }
+  // angles below 0, with a corner of the hall between two steps (it is on the other side of the ramp then)
+  const below = scene('lugano-piazza-castello', (g) => ({
+    ...g,
+    stairs: [],
+    ramps: g.ramps.map((r) => ({ ...(r as RoundRamp), street: undefined, rim: 0, landing: [-100, -20] as [number, number] })),
+    floors: g.floors.map((f) => ({ depth: f.depth, clear: f.clear, outline: [[60, -30], [60, 0], [13.6, 0], { around: [0, 0], radius: 13.6, from: 0, to: -88 }, [0.4746, -30]] })),
+  }));
+  for (const f of below.g.floors) for (let a = -86; a < -22; a += 0.31) for (let r = 13.55; r < 13.63; r += 0.002) {
+    const [x, z] = below.toWorld(...onCircle([0, 0], r, a));
+    const y = below.g.height - f.depth;
+    assert.ok(Math.abs(below.garages.groundAt(x, z, y, below.terrain(x, z))! - y) < 0.05, `a fall at ${a.toFixed(1)} degrees, ${r.toFixed(3)} m`);
+  }
+  const s = scene('lugano-piazza-castello', open(2.5, 91.7, 2));
+  const way: [number, number][] = [[9, 21], [0, 17], [-5, 13], [-9, 7.5], ...circle(11.4, 160, 428), [-1.5, 12.2], [-6, 14], [-14, 11], [-24, 8]];
+  put(s, way[0]!, way[1]!);
+  const { jump, lowest } = drive(s, way);
+  assert.ok(jump < 0.03, `${jump}`);
+  assert.ok(Math.abs(lowest - (s.g.height - s.g.floors[0]!.depth)) < 0.03, `${lowest - s.g.height}`);
+});
+
+test('a straight ramp that ends 4 cm before its hall has a floor there', () => {
+  const s = scene('straight', (g) => ({ ...g, ramps: g.ramps.map((r) => (r.kind === 'straight' ? { ...r, to: [r.to[0] + 0.04, r.to[1]] as [number, number] } : r)) }));
+  const r = s.g.ramps[0]!;
+  assert.ok(r.kind === 'straight');
+  const y = s.g.height - s.g.floors[r.floor]!.depth;
+  for (let x = -0.2; x < 0.2; x += 0.003) {
+    const [wx, wz] = s.toWorld(r.to[0] + x, r.to[1]);
+    const floor = s.world.groundAt(wx, wz, y + 0.5, 3);
+    assert.ok(floor !== undefined && Math.abs(floor - y) < 0.05, `${x.toFixed(3)}: ${floor}`);
+  }
 });
 
 test('a person walks down the stairs to both floors, along the hall, and out by the ramp', () => {

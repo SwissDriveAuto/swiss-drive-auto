@@ -483,6 +483,11 @@ export interface PluginObjects {
    */
   ground(at?: { x: number; y: number }, reach?: number): ExtraObject['place'] | undefined;
   /**
+   * The height of the ground of the map at a place (LN02, m), for the `height` of an object with a garage, which needs one.
+   * Undefined where the map has no ground, or none is loaded. The engine always sets it; optional as `buildingsUnder`.
+   */
+  heightAt?(at: ExtraObject['place']['at']): number | undefined;
+  /**
    * Lets the player move and turn an object that is shown, with the tool that places the house; what covers the view
    * closes first, and the player goes there when it is far away. `save` is called when the player saves; when it rejects
    * the tool stays open and says why. Resolves when the tool was closed; false when it did not open (a race, for example).
@@ -626,6 +631,7 @@ export class PluginHost<Handle = unknown> {
                   return objects.available;
                 },
                 ground: (at, reach) => objects.ground(at, reach),
+                heightAt: (at) => objects.heightAt?.(at),
                 move: async (id, save) => live && objects.move(id, save),
                 buildingsUnder: (id) => objects.buildingsUnder?.(id),
                 show: (list) => {

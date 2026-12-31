@@ -6,7 +6,8 @@
  * the point `at`, turned by `heading`. Heights are depths below `height`, downwards positive. The top of a ramp or a
  * stair meets the ground of the map where it really is, so `height` may be off by some decimetres.
  *
- * This is no public format yet: the object standard does not know garages.
+ * This is not the public format: people write the field `garage` of the object standard (tools/object/garage-format.ts), and
+ * `object-garage.ts` makes these numbers from it.
  */
 import type { Vec2 } from '../../tools/house/types.ts';
 
@@ -105,6 +106,10 @@ export const ARC_STEP = 5;
 export const SLAB = 0.3;
 /** The street over a garage is this thick, m. */
 export const STREET = 0.5;
+/** Edges of openings that the terrain's shader tests, for one garage. */
+export const MAX_EDGES = 96;
+/** Rows of lamps that the shader of a garage has, for all its floors together. */
+export const MAX_LAMPS = 4;
 const rad = Math.PI / 180;
 
 export const onCircle = (around: Vec2, radius: number, degrees: number): Vec2 => [around[0] + radius * Math.cos(degrees * rad), around[1] + radius * Math.sin(degrees * rad)];
@@ -185,7 +190,7 @@ export interface Spiral {
 }
 
 /** Degrees over which a bend of the spiral is rounded, and metres on a straight ramp. */
-const ROUND = 6;
+export const ROUND = 6;
 export const ROUND_STRAIGHT = 1.5;
 
 export function spiralOf(r: RoundRamp, floors: readonly GarageFloor[]): Spiral {

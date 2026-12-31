@@ -366,6 +366,7 @@ Choose places that you know. Compare with the real road or with an official map.
 | J93 | Open the game with `?garages=lugano-piazza-castello` and drive down the round ramp to both floors. Park, and drive out on the inner lane. | You find the way without help. The camera shows the car all the time, and nothing stops it in the lanes. |
 | J94 | In the same garage, get out, walk up the stairs and look from the square down into the ramp. Do it at night too. | You see no sky and no grass in the hole. The light looks like that of a garage, by day and by night. |
 | J95 | Open the garage of J93 on a map with walls beside the roads. Drive in from the street, then look at the ends of the walls nearby. | No wall of the map stands in the way in. The other walls are whole, and their ends are closed. |
+| J96 | Drop the zip of an object with a garage on the game ([how to write one](make-an-object.md#an-underground-garage)). Close the tool with Escape, and drive in. Then remove the object while you stand in the hall, and walk out. | The game takes you to its place. The ramp fits the street and the hall its building. The garage closes only after you have left it. |
 
 A map built some time ago does not have the newest roads. Build its roads again first: [Rebuild some layers](../tools/blocks/README.md#rebuild-some-layers).
 

@@ -44,6 +44,22 @@ export function cutWalls(geometry: BufferGeometry, sides: number, areas: readonl
   const position = geometry.getAttribute('position');
   if (!index || !areas.length) return undefined;
   const at = (c: Corner): Vec2 => c.reduce<[number, number]>((p, [i, w]) => [p[0] + position.getX(i) * w, p[1] + position.getZ(i) * w], [0, 0]);
+  // most walls are far from all areas: they are found without making a corner of them
+  geometry.computeBoundingBox();
+  const { min, max } = geometry.boundingBox!;
+  areas = areas.filter(({ box }) => box.minX <= max.x && box.maxX >= min.x && box.minZ <= max.z && box.maxZ >= min.z);
+  if (!areas.length) return undefined;
+  const isNear = (first: number, count: number): boolean => {
+    let [minX, maxX, minZ, maxZ] = [Infinity, -Infinity, Infinity, -Infinity];
+    for (let k = first; k < first + count; k++) {
+      const [x, z] = [position.getX(index.getX(k)), position.getZ(index.getX(k))];
+      minX = Math.min(minX, x);
+      maxX = Math.max(maxX, x);
+      minZ = Math.min(minZ, z);
+      maxZ = Math.max(maxZ, z);
+    }
+    return areas.some(({ box }) => maxX >= box.minX && minX <= box.maxX && maxZ >= box.minZ && minZ <= box.maxZ);
+  };
   let cut = false;
   /** What is left of a convex face outside of all areas. (An upright side is only cut across: it stays a quad.) */
   const rest = (face: Corner[]): Corner[][] => {
@@ -86,11 +102,18 @@ export function cutWalls(geometry: BufferGeometry, sides: number, areas: readonl
   const corner = (k: number): Corner => [[index.getX(k), 1]];
   const upright: Corner[][] = [];
   const others: Corner[][] = [];
+  /** Those of the top that are far from all areas. */
+  const far: Corner[][] = [];
   for (let i = 0; i < sides; i++) {
     const [a, b, c, d] = [corner(i * 6), corner(i * 6 + 1), corner(i * 6 + 2), corner(i * 6 + 5)];
-    for (const f of rest([a, b, c, d])) if (f.length === 4) upright.push(fromFoot(f, at, a));
+    if (!isNear(i * 6, 6)) upright.push([a, b, c, d]);
+    else for (const f of rest([a, b, c, d])) if (f.length === 4) upright.push(fromFoot(f, at, a));
   }
-  for (let k = sides * 6; k + 2 < index.count; k += 3) others.push(...rest([corner(k), corner(k + 1), corner(k + 2)]));
+  for (let k = sides * 6; k + 2 < index.count; k += 3) {
+    const face = [corner(k), corner(k + 1), corner(k + 2)];
+    if (isNear(k, 3)) others.push(...rest(face));
+    else far.push(face);
+  }
   if (!cut) return undefined;
 
   // the open ends: under each edge of the top that now looks into an area
@@ -137,7 +160,7 @@ export function cutWalls(geometry: BufferGeometry, sides: number, areas: readonl
     known.set(key, corners.length);
     return corners.push(c) - 1;
   };
-  const triangles = [...upright, ...others].flatMap((f) => {
+  const triangles = [...upright, ...others, ...far].flatMap((f) => {
     const n = f.map(add);
     return n.slice(2).flatMap((c, i) => [n[0]!, n[i + 1]!, c]);
   });
