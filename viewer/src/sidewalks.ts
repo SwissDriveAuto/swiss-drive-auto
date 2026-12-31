@@ -86,6 +86,17 @@ const pieceOf = (a: End, b: End): Kerb => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) 
 /** The land cover is coarse: the width of a pavement at a point between two others, evened out. */
 const even = (before: number | undefined, wide: number, after: number | undefined): number => (wide && before && after ? (before + 2 * wide + after) / 4 : wide);
 
+/** Whether (x, z) lies in a junction's patch (its middle, then its ring; x, y, z each). */
+function inPatch(patch: ArrayLike<number>, x: number, z: number): boolean {
+  let inside = false;
+  const n = patch.length / 3 - 1;
+  for (let k = 0, j = n - 1; k < n; j = k++) {
+    const [ax, az, bx, bz] = [patch[3 + 3 * k]!, patch[5 + 3 * k]!, patch[3 + 3 * j]!, patch[5 + 3 * j]!];
+    if (az > z !== bz > z && x < ax + ((z - az) / (bz - az)) * (bx - ax)) inside = !inside;
+  }
+  return inside;
+}
+
 /** The kerbs on both sides of a street's segment, up to the junctions at its ends: the pieces whose middle is `wanted`. */
 export function kerbsAlong(src: KerbSource, s: Segment, wanted: (x: number, z: number) => boolean): Kerb[] {
   const { roads } = src;
@@ -97,9 +108,10 @@ export function kerbsAlong(src: KerbSource, s: Segment, wanted: (x: number, z: n
       const u = roads.edgeOf(s, t);
       return { x: s.ax + (s.bx - s.ax) * t + mx * u, y: roads.surfaceOn(s, t, side * u), z: s.az + (s.bz - s.az) * t + mz * u, nx: mx, nz: mz, along: s.s0 + t * s.length };
     };
+    // where its middle is in a junction the street is not drawn: the patch there can be narrower than the street
     const free = (t: number): boolean => {
       const p = at(t);
-      return roads.junctionAt(p.x, p.z) === undefined;
+      return roads.junctionAt(p.x, p.z) === undefined && roads.junctionAt(s.ax + (s.bx - s.ax) * t, s.az + (s.bz - s.az) * t) === undefined;
     };
     /** Whether the street is there, and how wide its pavement is, after each piece. */
     const [opens, widths] = [new Map<number, boolean>(), new Map<number, number>()];
@@ -159,7 +171,10 @@ export function kerbsAround(src: KerbSource, patch: ArrayLike<number>): Kerb[] {
     const [x, z] = [(ax + bx) / 2 + nx * 0.2, (az + bz) / 2 + nz * 0.2];
     let on = Math.hypot(bx - ax, bz - az) < 0.05;
     src.roads.forEachNear(x, z, 0.5, (s) => {
-      if (!s.tunnel && RoadNetwork.project(s, x, z).distance < s.half + 0.3) on = true;
+      if (on || s.tunnel) return;
+      // (a street that comes in here is drawn as the patch, not beside it)
+      const at = RoadNetwork.project(s, x, z);
+      on = at.distance < s.half + 0.3 && !inPatch(patch, at.x, at.z);
     });
     return on;
   });

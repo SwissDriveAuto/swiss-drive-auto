@@ -45,6 +45,22 @@ test('the kerbs of a street end at the junction, and others go around it from st
   assert.ok(from < -5 && to > 5, `${from} ${to}`);
 });
 
+test('where a wide street goes on as a narrow one, the kerb follows the junction, not the width of the wide street', () => {
+  // from the west 11 m wide, to the east 7 m, and a street to the south; the patch narrows on its north side
+  const ring = [-10, 10, 5.95, -10, 10, 0, -10, 10, -5.95, 3, 10, -3.95, 3, 10, 0, 3, 10, 3.95, 3, 10, 8, 0, 10, 8, -3, 10, 8, -3, 10, 5.95];
+  const roads = new RoadNetwork([street({ width: 11, points: [-40, 10, 0, 0, 10, 0] }), street({ width: 7, points: [0, 10, 0, 40, 10, 0] }), street({ points: [0, 10, 0, 0, 10, 40] })], 32, [{ points: [-2, 10, 1, ...ring] }]);
+  const src: KerbSource = { roads, ground: () => ({ paved: 1, clear: 9 }), terrain: () => 10 };
+  const wide = segmentsOf(roads).filter((s) => s.half === 5.5);
+  const along = wide.flatMap((s) => kerbsAlong(src, s, everywhere)).flatMap(ends);
+  assert.ok(along.length > 0 && along.every((e) => e.x < -10 + 0.05), `${Math.max(...along.map((e) => e.x))}`);
+  const around: Kerb[] = [];
+  roads.forEachJunction(0, 0, 10, (patch) => around.push(...kerbsAround(src, patch)));
+  const north = around.flatMap(ends).filter((e) => e.z < 0);
+  assert.ok(Math.min(...north.map((e) => e.x)) < -9.5 && Math.max(...north.map((e) => e.x)) > 2.5, 'from street to street');
+  // (none across a street)
+  for (const k of around) assert.ok(Math.abs(k.z) > 3 && !(k.z > 7), `${k.x} ${k.z}`);
+});
+
 test('the shape faces up and towards the street on both sides of it', () => {
   const roads = new RoadNetwork([street()]);
   const src: KerbSource = { roads, ground: () => ({ paved: 1, clear: 9 }), terrain: () => 10 };
