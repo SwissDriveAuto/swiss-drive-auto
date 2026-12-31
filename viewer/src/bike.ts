@@ -36,6 +36,7 @@
 import { Euler, Vector3 } from 'three';
 import type { Level } from './roadnet.ts';
 import { onSlope, openGround, raceGround, steepness } from './car-specs.ts';
+import { RoofRide, type RoofGround } from './roofs.ts';
 import { StepMotion, wrapAngle } from './step-motion.ts';
 import { TakeOff } from './take-off.ts';
 import { airSpeed, CAR, collideBody, underRoof, landsTooFast, stepParts, type DriveVehicle, type Surface, type SurfaceGrip, type VehicleEnv, type VehicleInput, type VehiclePose } from './vehicle.ts';
@@ -199,6 +200,7 @@ export class Bike implements DriveVehicle {
   snug = false;
   raceRules = false;
   private readonly takeOff = new TakeOff();
+  readonly roof: RoofRide;
   /** The ground's pitch under the wheels (smoothed), rad. */
   groundPitch = 0;
   /** How much the ground rises across the bike (smoothed), rad: read off the road outside races only, where steep ground holds it back. */
@@ -229,6 +231,7 @@ export class Bike implements DriveVehicle {
 
   constructor(env: VehicleEnv) {
     this.env = env;
+    this.roof = new RoofRide(env.roofs, BIKE.bodyLow);
     this.motion = new StepMotion<Bike>(this, ['groundPitch', 'wheelie', 'compress']);
   }
 
@@ -247,11 +250,17 @@ export class Bike implements DriveVehicle {
     this.roll = 0;
     this.compress = 0;
     this.wheelieRun = { time: 0, distance: 0 };
-    const g = this.wheelGround(nearY === Infinity ? 1e5 : nearY);
+    const bare = this.wheelGround(nearY === Infinity ? 1e5 : nearY);
+    const g = this.roof.place(this, nearY, bare?.height) ?? bare;
     this.position.y = g?.height ?? (Number.isFinite(nearY) ? nearY : 0);
     this.groundPitch = this.pitch = g?.pitch ?? 0;
-    this.surface = this.env.surfaceAt(x, z, this.raceRules);
+    this.surface = this.surfaceHere();
     this.motion.reset();
+  }
+
+  /** A roof grips like a paved road. */
+  private surfaceHere(): Surface {
+    return this.roof.carried ? 'paved' : this.env.surfaceAt(this.position.x, this.position.z, this.raceRules);
   }
 
   get drawn(): Bike {
@@ -320,7 +329,7 @@ export class Bike implements DriveVehicle {
     const rz = -Math.sin(this.yaw);
     let vf = this.vx * fx + this.vz * fz;
     let vr = this.vx * rx + this.vz * rz;
-    const surface = (this.surface = this.env.surfaceAt(p.x, p.z, this.raceRules));
+    const surface = (this.surface = this.surfaceHere());
     const s = this.raceRules ? RACE_SURFACES[surface] : onSlope(OPEN_SURFACES[surface], BIKE_SURFACES[surface], steepness(this.groundPitch, this.groundTilt));
     const throttle = Math.max(-1, Math.min(1, input.throttle));
     const steerIn = Math.max(-1, Math.min(1, input.steer));
@@ -404,7 +413,7 @@ export class Bike implements DriveVehicle {
     const oz = p.z;
     p.x += this.vx * dt;
     p.z += this.vz * dt;
-    const impact = collideBody(this, this.env, ox, oz, this.bottom, this.top, BIKE, BIKE.bodyCircles, 0.1);
+    const impact = collideBody(this, this.env, ox, oz, this.bottom, this.top, BIKE, BIKE.bodyCircles, 0.1, this.roof.rise);
     if (impact > BIKE.crash.wallSpeed) {
       this.startCrash('wall');
       return;
@@ -417,7 +426,9 @@ export class Bike implements DriveVehicle {
       this.vx = this.vz = 0;
       return;
     }
-    this.vertical(dt, g);
+    const roof = this.roof.step(this, dt, g.height);
+    this.vertical(dt, roof ? onRoof(roof) : g);
+    this.roof.carried = !!roof && this.grounded;
   }
 
   /** The wheelie (or stoppie) angle: a damped spring towards what the rider asks for, gravity past the balance points. */
@@ -502,7 +513,7 @@ export class Bike implements DriveVehicle {
         ? (g.height - p.y) / dt < this.vy - (CAR.gravity + BIKE.suspension) * dt && g.height < p.y - 0.02
           ? Math.max(this.vy, this.kick)
           : undefined
-        : this.takeOff.leaves(p.y, Math.hypot(this.vx, this.vz), g.height, dt, BIKE.airGravity, (t, y) => this.wheelGround(y, p.x + this.vx * t, p.z + this.vz * t)?.height);
+        : this.takeOff.leaves(p.y, Math.hypot(this.vx, this.vz), g.height, dt, BIKE.airGravity, (t, y) => this.roof.heightAt(p.x + this.vx * t, y, p.z + this.vz * t) ?? this.wheelGround(y, p.x + this.vx * t, p.z + this.vz * t)?.height);
       if (vy !== undefined) {
         // off a crest or a lip
         this.leaveGround();
@@ -599,9 +610,11 @@ export class Bike implements DriveVehicle {
     const oz = p.z;
     p.x += this.vx * dt;
     p.z += this.vz * dt;
-    collideBody(this, this.env, ox, oz, this.bottom, this.top, BIKE, BIKE.bodyCircles, 0.1);
+    collideBody(this, this.env, ox, oz, this.bottom, this.top, BIKE, BIKE.bodyCircles, 0.1, this.roof.rise);
     this.level = this.env.levelAt?.(p.x, p.z, p.y, this.level, !this.grounded);
-    const g = this.wheelGround(p.y + 1);
+    const bare = this.wheelGround(p.y + 1);
+    const roof = bare && this.roof.step(this, dt, bare.height);
+    const g = roof ?? bare;
     if (!g) {
       p.x = ox;
       p.z = oz;
@@ -617,6 +630,7 @@ export class Bike implements DriveVehicle {
       }
       this.groundPitch += (g.pitch - this.groundPitch) * Math.min(1, dt * 10);
       this.pitch += (g.pitch - this.pitch) * Math.min(1, dt * 8);
+      this.roof.carried = !!roof && this.grounded;
     }
     this.roll += (c.side * 1.45 - this.roll) * Math.min(1, dt * 6);
     this.steer += (c.side * 0.5 - this.steer) * Math.min(1, dt * 4);
@@ -628,7 +642,7 @@ export class Bike implements DriveVehicle {
     r.y += r.vy * dt;
     r.z += r.vz * dt;
     // on the bike's level: in a low underpass the thrown rider is as high as the road over it
-    const under = this.env.groundAt(r.x, r.z, Math.min(r.y + 1, p.y + 0.5), this.level, this.level === 'tunnel');
+    const under = this.roof.heightAt(r.x, r.y, r.z) ?? this.env.groundAt(r.x, r.z, Math.min(r.y + 1, p.y + 0.5), this.level, this.level === 'tunnel');
     if (under !== undefined && r.y <= under) {
       r.y = under;
       r.vy = 0;
@@ -645,6 +659,9 @@ export class Bike implements DriveVehicle {
     }
   }
 }
+
+/** A roof as the bike's wheels feel it: only a step between two roofs is too steep to throw the bike. */
+const onRoof = (r: RoofGround) => ({ height: r.height, pitch: r.pitch, steep: r.step ? Infinity : 0 });
 
 /** The chase camera for the bike: closer and lower than the car's. */
 export const BIKE_CHASE = { distance: 5.2, height: 2.0, lookHeight: 1.05, follow: 6 } as const;

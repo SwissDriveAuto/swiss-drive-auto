@@ -29,6 +29,8 @@ export interface DriveWorld {
   terrainHeightAt(x: number, z: number): number | undefined;
   /** Buildings and the house (and tree trunks). */
   obstacles: Pick<CollisionWorld, 'pushOut'>;
+  /** The buildings and the house whose roofs carry a vehicle that lands on them (roofs.ts); absent: none does. */
+  roofs?: Pick<CollisionWorld, 'groundAt'>;
   /** What the chase camera stops short of (default `obstacles`): thin trunks are left out, so the camera does not jump behind every tree. */
   cameraObstacles?: Pick<CollisionWorld, 'pushOut'>;
   /** Walls beside the roads: the vehicle slides along them as on the guardrails of a bridge (`WallBarriers`). */
@@ -129,6 +131,7 @@ export class Driving {
       roofAt: (x: number, z: number, y: number, level: Level | undefined) => (level === 'tunnel' ? world.roads.flatRoofAt(x, z, y) : undefined) ?? world.collarRoofAt?.(x, z, y, level) ?? world.underground?.ceilingAt(x, z, y + 0.5),
       surfaceAt: (x: number, z: number, race: boolean) => (world.underground?.holds(x, this.vehicle.position.y, z) ? 'paved' : world.roads.surfaceAt(x, z, race)),
       obstacles: world.obstacles,
+      ...(world.roofs ? { roofs: world.roofs } : {}),
       railPush: (x: number, y: number, z: number, radius: number, dx: number, dz: number) => world.roads.railPush(x, y, z, radius, dx, dz) ?? world.barriers?.push(x, y, z, radius, dx, dz) ?? this.extraWalls?.(x, y, z, radius) ?? world.underground?.push(x, y, z, radius) ?? this.tunnelWall(x, y, z, radius),
     };
     this.car = new Vehicle(env);
@@ -294,7 +297,9 @@ export class Driving {
     const near = on ? this.world.roads.heightOn(on.segment, on.t) : (level === 'tunnel' || below) && nearY !== undefined ? nearY : (t ?? 0);
     const to = on?.segment.tunnel ? 'tunnel' : level;
     const y = this.groundAt(x, z, near, to, to === 'tunnel') ?? near;
-    this.vehicle.place(x, z, yaw, y + 0.3, to);
+    // (from a roof, for example after a crash: back onto it)
+    const roof = nearY === undefined ? undefined : this.vehicle.roof.heightAt(x, nearY, z);
+    this.vehicle.place(x, z, yaw, (roof ?? y) + 0.3, to);
     this.camReady = false;
   }
 
@@ -330,6 +335,7 @@ export class Driving {
   /** Back on the nearest road when the vehicle stands inside a building. */
   private outOfWalls(): void {
     const p = this.vehicle.position;
+    if (this.vehicle.roof.carried) return;
     this.probeLow.set(p.x, p.y + 0.3, p.z);
     this.probeHigh.set(p.x, p.y + 1.4, p.z);
     if (this.world.obstacles.pushOut(this.probeLow, this.probeHigh, this.kind === 'bike' ? 0.45 : (this.kind === 'kart' ? KART : CAR).width / 2)) this.reset();
@@ -390,7 +396,7 @@ export class Driving {
     for (const s of spots) {
       const x = v.position.x + s[0];
       const z = v.position.z + s[1];
-      const g = this.groundAt(x, z, v.position.y, v.level) ?? v.position.y;
+      const g = v.roof.heightAt(x, v.position.y, z) ?? this.groundAt(x, z, v.position.y, v.level) ?? v.position.y;
       bottom.set(x, g + o.maxStep + o.radius, z);
       top.set(x, g + o.height - o.radius, z);
       // (in a garage a wall can stand between the vehicle and the spot)
@@ -402,7 +408,7 @@ export class Driving {
     }
     const x = v.position.x + spot[0];
     const z = v.position.z + spot[1];
-    const g = this.groundAt(x, z, v.position.y, v.level) ?? v.position.y;
+    const g = v.roof.heightAt(x, v.position.y, z) ?? this.groundAt(x, z, v.position.y, v.level) ?? v.position.y;
     walker.fly = false;
     walker.teleport(x, g + 0.2, z);
     this.park();
