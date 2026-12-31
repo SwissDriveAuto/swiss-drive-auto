@@ -449,6 +449,18 @@ describe('ground tile from swissTLM3D', () => {
     }
   });
 
+  it('paves the ground around the houses of a town, and lays gravel around those elsewhere', () => {
+    const rect = { minE: E, minN: N, maxE: E + 100, maxN: N + 100 };
+    const house = { c: [E + 40, N + 40, E + 60, N + 40, E + 60, N + 60, E + 40, N + 60] };
+    const beside = (share?: number) => {
+      const { tile } = groundTile(rect, 100, { buildings: [house], trees: false, ...(share === undefined ? {} : { built: () => share }) });
+      return (['asphalt', 'gravel'] as const).map((c) => Math.round(groundShare(tile, c, 61, 50)));
+    };
+    assert.deepEqual(beside(0.2), [1, 0]);
+    assert.deepEqual(beside(0.01), [0, 1]);
+    assert.deepEqual(beside(), [0, 1]);
+  });
+
   it('gives the area of a road the surface of the road on the ground beside it, and nothing of a bridge to the ground', async () => {
     const dir = await mkdtemp(path.join(tmpdir(), 'ground-'));
     try {

@@ -18,7 +18,7 @@ import { goreAreas, mergeConnectors } from '../road-connectors.ts';
 import { SHIFT_REACH, shiftCarriageways } from '../road-shift.ts';
 import { laySlipLanes, SLIP_REACH } from '../slip-lanes.ts';
 import { centreStreets } from '../street-shift.ts';
-import { isStreet, partsOf, PAVEMENT_REACH, pavementAreas, ringsOf, stretchesOf, type BuiltShare, type StreetAttributes } from '../pavements.ts';
+import { isStreet, partsOf, PAVEMENT_REACH, pavementAreas, ringsOf, stretchesOf, TOWN, type BuiltShare, type StreetAttributes } from '../pavements.ts';
 import { centredRows, roadRowsInRect } from '../road-rows.ts';
 import { classifyRoad, ROAD_COLUMNS, sourceOf, type RoadAttributes, type RoadLine } from '../roads.ts';
 import { ROAD_SHOULDERS } from '../types.ts';
@@ -352,6 +352,8 @@ export interface GroundSources {
   gpkg?: string;
   /** Plan rectangles of the buildings near the tile. */
   buildings: readonly PlanRect[];
+  /** How much of the land around a place is built over (../pavements.ts). With it the ground around the houses of a town is paved; elsewhere, and without it, it is gravel. */
+  built?: BuiltShare;
   /** The widths measured in the cadastral survey (tools/survey), by the `uuid` of the lines. */
   widths?: ReadonlyMap<string, RoadWidth>;
   /** What OpenStreetMap says about the lanes and widths of the roads, by the same `uuid`. */
@@ -567,7 +569,9 @@ export function groundTile(rect: Rect, size: number, src: GroundSources): { tile
   // a little margin: strips and polygons reaching in from outside
   const q: Rect = { minE: rect.minE - 20, minN: rect.minN - 20, maxE: rect.maxE + 20, maxN: rect.maxN + 20 };
   for (const b of src.buildings) {
-    raster.fillPolygon([widenRect(b.c, BUILDING_MARGIN)], 'gravel', undefined, survey?.covered);
+    // the same test as for yards (survey-cover.ts)
+    const town = src.built !== undefined && src.built((b.c[0]! + b.c[4]!) / 2, (b.c[1]! + b.c[5]!) / 2) >= TOWN;
+    raster.fillPolygon([widenRect(b.c, BUILDING_MARGIN)], town ? 'asphalt' : 'gravel', undefined, survey?.covered);
     stats.buildings++;
   }
   const gpkg = src.gpkg;
