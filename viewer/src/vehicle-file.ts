@@ -115,13 +115,15 @@ function carDesign({ parts, radius }: VehicleParts, pieces: readonly Piece[]): C
     paint: paintOfPieces(pieces),
     build(b) {
       const material = gameMaterials(b.tail);
+      // (a wheel turns around its own middle, whose height says nothing about the ground)
+      const ofWheel = gameMaterials(b.tail, 0);
       const groups = new Map<string, Group>([['body', b.body]]);
       for (const name of ['wheel-front-left', 'wheel-front-right', 'wheel-rear-left', 'wheel-rear-right']) {
         const front = name.includes('front');
         const { x, y, z } = inGame(parts[name]!.at);
         groups.set(name, b.wheel(x, y, z, front, front ? radius.front : radius.rear));
       }
-      for (const p of pieces) b.add(groups.get(p.part)!, p.geometry, material(p.material));
+      for (const p of pieces) b.add(groups.get(p.part)!, p.geometry, (p.part === 'body' ? material : ofWheel)(p.material));
     },
   };
 }

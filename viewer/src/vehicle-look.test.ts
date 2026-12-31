@@ -1,10 +1,13 @@
 /** What vehicles are made of: every patch finds its place in the shaders of three.js, and a file's materials become the right ones. */
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { describe, it } from 'node:test';
-import { Color, DoubleSide, MeshPhysicalMaterial, MeshStandardMaterial, ShaderLib, type Material, type WebGLProgramParametersWithUniforms, type WebGLRenderer } from 'three';
+import { Color, DoubleSide, MeshPhysicalMaterial, MeshStandardMaterial, ShaderLib, Vector3, type Material, type Mesh, type Object3D, type WebGLProgramParametersWithUniforms, type WebGLRenderer } from 'three';
 import { BikeModel } from './bike-model.ts';
 import { CarModel } from './car.ts';
 import { KartModel } from './kart-model.ts';
+import { readVehicle } from './vehicle-file.ts';
 import { fileMaterial, glassMaterial, groundShade, metalMaterial, paintMaterial, shadeUnder, STAND } from './vehicle-look.ts';
 import { PAINT } from './vehicle-paint.ts';
 
@@ -59,6 +62,30 @@ describe('the materials of vehicles', () => {
     const m = fileMaterial(new MeshStandardMaterial({ name: PAINT, color }))! as MeshPhysicalMaterial;
     m.color.setHex(0xffffff);
     assert.equal(color.getHex(), 0x445566);
+  });
+});
+
+describe('the shade near the ground', () => {
+  it('is only on what is drawn from the ground up, not on a wheel or a mirror with a middle of its own', async () => {
+    const folder = path.resolve(import.meta.dirname, '../public/models/vehicles');
+    const file = (id: string, name: string): Uint8Array<ArrayBuffer> => new Uint8Array(readFileSync(path.join(folder, id, name)));
+    const models: [string, Object3D][] = [['coupe', new CarModel().root], ['kart', new KartModel().root], ['bike', new BikeModel().root]];
+    for (const id of ['ghepardo', 'marmotta', 'lucertola']) {
+      const { look } = await readVehicle(file(id, 'object.json'), file(id, 'model.glb'));
+      models.push([id, look.kind === 'car' ? new CarModel(look.design).root : new BikeModel(look.design).root]);
+    }
+    let shaded = 0;
+    for (const [name, root] of models) {
+      root.updateMatrixWorld(true);
+      root.traverse((o) => {
+        const mesh = o as Mesh;
+        const foot = mesh.isMesh && /vt-shine-[^|]*-([\d.]+)-(?:true|false)/.exec((mesh.material as Material).customProgramCacheKey());
+        if (!foot || !Number(foot[1])) return;
+        shaded++;
+        assert.ok(mesh.matrixWorld.equals(root.matrixWorld), `${name}: ${(mesh.material as Material).name} at ${new Vector3().setFromMatrixPosition(mesh.matrixWorld).toArray()}`);
+      });
+    }
+    assert.ok(shaded > 2, 'the bodies are');
   });
 });
 

@@ -283,8 +283,8 @@ export class CarModel {
     box(1.0, 0.13, 0.06, trim, 0, 0.36, F + 0.035);
     for (const s of [-1, 1]) box(0.08, 0.09, CAR.wheelbase - 0.95, trim, s * 0.84, 0.17, 0);
     box(1.3, 0.16, 0.3, trim, 0, 0.27, R - 0.14);
-    // the lip on the tail
-    box(1.34, 0.03, 0.16, paint, 0, BODY_SHELL.top(R - 0.13) + 0.01, R - 0.13).rotation.x = 0.2;
+    // the lip on the tail (what is painted is built at its height over the ground, where the paint is darker)
+    add(new BoxGeometry(1.34, 0.03, 0.16).rotateX(0.2).translate(0, BODY_SHELL.top(R - 0.13) + 0.01, R - 0.13), paint);
     // exhausts and mirrors
     const pipe = this.geo(new CylinderGeometry(0.05, 0.05, 0.12, 10).rotateX(Math.PI / 2));
     const metal = this.mat(metalMaterial({ color: RIM }));
@@ -292,7 +292,7 @@ export class CarModel {
       const p = new Mesh(pipe, metal);
       p.position.set(s * 0.42, 0.3, R + 0.01);
       this.root.add(p);
-      box(0.1, 0.06, 0.09, paint, s * 0.79, 0.9, -0.52);
+      add(new BoxGeometry(0.1, 0.06, 0.09).translate(s * 0.79, 0.9, -0.52), paint);
     }
     // slim headlights that follow the wings, and a tail light across the whole rear
     const head = this.mat(new MeshBasicMaterial({ color: 0xfff6d8 }));

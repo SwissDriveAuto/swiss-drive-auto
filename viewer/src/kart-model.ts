@@ -278,8 +278,8 @@ export class KartModel {
     p.tube(this.helm, v3(-cx, cy, 0), v3(cx, cy, 0), 0.014, plastic, 8);
     for (const a of [0.12, Math.PI - 0.12, -Math.PI / 2]) p.tube(this.helm, v3(0, 0, -0.015), v3(Math.cos(a) * r, Math.sin(a) * (a < 0 ? -cy : r), 0), 0.01, steel, 6);
     p.box(this.helm, 0.1, 0.065, 0.02, plastic, at(0, 0.005, 0.004));
-    // a mark at the top: one sees how far the wheel is turned
-    p.add(this.helm, new TorusGeometry(r, 0.0155, 8, 4, 0.2).rotateZ(Math.PI / 2 - 0.1), paint);
+    // a mark at the top: one sees how far the wheel is turned (its height in there says nothing about the ground)
+    p.add(this.helm, new TorusGeometry(r, 0.0155, 8, 4, 0.2).rotateZ(Math.PI / 2 - 0.1), this.mat(paintMaterial({ color: MODEL_PAINT.kart }, 0.2, 0)));
   }
 
   /** The contact shadow. */
