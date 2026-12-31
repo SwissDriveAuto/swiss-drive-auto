@@ -3,7 +3,7 @@
  * buildings, the vehicles, the help, the sound), and the keys that change one setting and remember it. The settings
  * themselves are in settings.ts, their page in settings-page.ts.
  */
-import type { WebGLRenderer } from 'three';
+import type { Object3D, WebGLRenderer } from 'three';
 import { AutoResolution } from './auto-resolution.ts';
 import type { SweepItem } from './benchmark-report.ts';
 import type { ActionId, Bindings } from './bindings.ts';
@@ -379,19 +379,31 @@ export function makeGameSettings(host: GameSettingsHost) {
     for (const seat of game.seats) {
       const { driving } = seat;
       if (!driving) continue;
-      const own = optionsOf(seat, o);
-      if (driving.setCarLook(vehicles.car(own.carModel))) graphics.adopt(driving.model.root, { lamps: 'vehicle' });
-      if (driving.setBikeLook(vehicles.bike(own.bikeModel) ?? builtInBike(own.bikeModel))) graphics.adopt(driving.bikeModel.root, { lamps: 'vehicle' });
-      driving.night = o.night;
-      driving.bikeModel.xmas = driving.kartModel.xmas = o.xmasEdition;
-      for (const [{ root }, key] of [[driving.model, 'carPaint'], [driving.bikeModel, 'bikePaint'], [driving.kartModel, 'kartPaint']] as const) paintVehicle(root, paintOf(key, own, vehicles.paint(key, own)));
-      if (driving.active) tellVehicleProblem(driving.kind, own);
+      giveLooks(driving, optionsOf(seat, o));
+      if (driving.active) tellVehicleProblem(driving.kind, optionsOf(seat, o));
     }
     if (game.races) {
       game.races.scene.ghost.setBikeLook(builtInBike(o.bikeModel));
       game.races.scene.ghost.night = o.night;
       game.races.scene.ghost.bike.xmas = game.races.scene.ghost.kart.xmas = o.xmasEdition;
     }
+  }
+
+  /** The looks that the settings `o` of the one who drives them ask for, on their vehicles. */
+  function giveLooks(driving: Driving, o: Options): void {
+    if (driving.setCarLook(vehicles.car(o.carModel))) graphics.adopt(driving.model.root, { lamps: 'vehicle' });
+    if (driving.setBikeLook(vehicles.bike(o.bikeModel) ?? builtInBike(o.bikeModel))) graphics.adopt(driving.bikeModel.root, { lamps: 'vehicle' });
+    driving.night = o.night;
+    driving.bikeModel.xmas = driving.kartModel.xmas = o.xmasEdition;
+    for (const [{ root }, key] of [[driving.model, 'carPaint'], [driving.bikeModel, 'bikePaint'], [driving.kartModel, 'kartPaint']] as const) paintVehicle(root, paintOf(key, o, vehicles.paint(key, o)));
+  }
+
+  /** The vehicles of `seat` that are not in use yet get their looks, once the files of these are read; resolves with the one that the person chose. */
+  async function dressVehicles(seat: Seat, driving: Driving): Promise<Object3D> {
+    const own = (): Options => optionsOf(seat, prefs.own());
+    await Promise.all([vehicles.available('car', own().carModel), vehicles.available('bike', own().bikeModel)]);
+    giveLooks(driving, own());
+    return { car: driving.model, bike: driving.bikeModel, kart: driving.kartModel }[chosenVehicle(own())].root;
   }
 
   /** Says once, while driving, that the chosen vehicle cannot be shown; false when there is nothing to say. */
@@ -536,6 +548,7 @@ export function makeGameSettings(host: GameSettingsHost) {
     showTrainLine,
     usePhysics,
     useVehicleLooks,
+    dressVehicles,
     useControls,
     useVehicleOptions,
     tellVehicleProblem,

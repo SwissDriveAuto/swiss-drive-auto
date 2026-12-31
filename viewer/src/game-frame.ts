@@ -5,6 +5,7 @@
 import { Vector3, type Scene, type WebGLRenderer } from 'three';
 import type { OpeningBox } from '../../tools/map/tunnels.ts';
 import type { ConfirmDialog } from './confirm-dialog.ts';
+import { EarlyShaders } from './early-shaders.ts';
 import { type EngineSound, type Heard, heardFrom, voicePan } from './engine-sound.ts';
 import type { makeGameBenchmark } from './game-benchmark.ts';
 import type { makeGameControls } from './game-controls.ts';
@@ -314,6 +315,7 @@ export function makeGameFrame(host: GameFrameHost) {
   const hidesTrains = (s: Seat): boolean => splitMaps.covers(s) || splitVehicles.busy(s);
 
   const marks = { frame: false, drivable: false };
+  const shaders = new EarlyShaders(renderer);
 
   /**
    * Performance marks for measurements (`performance.getEntriesByName(...)`): `yourmap:first-frame` once the first
@@ -457,7 +459,8 @@ export function makeGameFrame(host: GameFrameHost) {
       if (apart || renderer.xr.isPresenting) graphics.waterMirror.none();
       else graphics.waterMirror.draw(camera, game.worldPkg);
       if (apart) drawParts(dt, worldDt);
-      else renderer.render(scene, camera);
+      // (the first picture waits behind the loading screen for all its shaders at once)
+      else if (game.loaded || renderer.xr.isPresenting || shaders.ready(scene, camera)) renderer.render(scene, camera);
     }
     if (timed) bench.gpuTimer.end();
     markProgress();

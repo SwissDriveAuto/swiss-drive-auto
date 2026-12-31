@@ -70,7 +70,7 @@ export interface GameVehiclesHost {
   touch: TouchControls;
   hud: Hud;
   prefs: GameSettings;
-  applied: Pick<ReturnType<typeof makeGameSettings>, 'usePhysics' | 'useVehicleLooks' | 'useVehicleOptions' | 'tellVehicleProblem' | 'showTrainLine' | 'keyLayout'>;
+  applied: Pick<ReturnType<typeof makeGameSettings>, 'usePhysics' | 'useVehicleLooks' | 'dressVehicles' | 'useVehicleOptions' | 'tellVehicleProblem' | 'showTrainLine' | 'keyLayout'>;
   jumps: Pick<GameTeleport, 'put'>;
   hills: Pick<GameHills, 'list'>;
   /** The key of an action for a note: the sign on a touch screen, else the key. */
@@ -90,7 +90,7 @@ export interface GameVehiclesHost {
 export function makeGameVehicles(host: GameVehiclesHost) {
   const { game, renderer, scene, eyeHeight, world, graphics, touch, hud, prefs, applied, jumps } = host;
   const { storage, keys, boundKeys, showHint, placingHouse, stopAutopilot } = host;
-  const { usePhysics, useVehicleLooks, useVehicleOptions, tellVehicleProblem } = applied;
+  const { usePhysics, useVehicleLooks, dressVehicles, useVehicleOptions, tellVehicleProblem } = applied;
 
   /** The time of the trains, s: it stands still while the map is open. */
   let trainTime = 0;
@@ -153,23 +153,35 @@ export function makeGameVehicles(host: GameVehiclesHost) {
     if (why) hud.setNote(why);
   }
 
+  /** The vehicles of `seat`, made when they are first asked for, or why there are none. */
+  async function vehiclesOf(seat: Seat, around = true): Promise<Driving | string> {
+    seat.drivingLoad ??= makeDriving(seat, around).catch((err: unknown) => t('game.drive.roadsFailed', { message: err instanceof Error ? err.message : String(err) }));
+    const d = await seat.drivingLoad;
+    // not kept: the roads may come later (a neighbouring block joins)
+    if (typeof d === 'string') seat.drivingLoad = undefined;
+    return d;
+  }
+
+  /**
+   * Makes the vehicles of `seat` beside the game, with the chosen look and its shaders: so the game does not stand
+   * still when the person gets in. What goes wrong is said when they do.
+   */
+  async function prepare(seat: Seat): Promise<void> {
+    const d = await vehiclesOf(seat, false);
+    if (typeof d === 'string' || game.disposed) return;
+    const chosen = await dressVehicles(seat, d);
+    if (!game.disposed) await renderer.compileAsync(chosen, seat.camera, scene);
+  }
+
   /** Gets into the vehicle, or returns why not ('' when it is said already, or there is nothing to say). `wanted`: asked once the roads are there, false when it is too late for it. */
   async function getIn(seat: Seat, back?: { x: number; y: number; z: number; yaw: number }, wanted = () => true): Promise<string> {
     const { walker, desktop, gamepad } = seat;
     if (!walker || placingHouse()) return '';
     seat.ride = undefined;
     stopAutopilot();
-    seat.drivingLoad ??= makeDriving(seat).catch((err: unknown) => {
-      seat.drivingLoad = undefined;
-      return t('game.drive.roadsFailed', { message: err instanceof Error ? err.message : String(err) });
-    });
-    const d = await seat.drivingLoad;
+    const d = await vehiclesOf(seat);
     if (game.disposed || !wanted()) return '';
-    if (typeof d === 'string') {
-      // not kept: the roads may come later (a neighbouring block joins)
-      seat.drivingLoad = undefined;
-      return d;
-    }
+    if (typeof d === 'string') return d;
     // someone who got on a train meanwhile stays there
     if (seat.ride) return '';
     seat.driving = d;
@@ -530,5 +542,5 @@ export function makeGameVehicles(host: GameVehiclesHost) {
     camera.rotation.set(pose.pitch, 0, 0);
   }
 
-  return { makeDriving, toggleDriving, getIn, leaveCar, updateDriving, trainAction, flyAway, usedKey, aimsAtTrain, updateTrains, updateTrainHelp, updateRide };
+  return { makeDriving, prepare, toggleDriving, getIn, leaveCar, updateDriving, trainAction, flyAway, usedKey, aimsAtTrain, updateTrains, updateTrainHelp, updateRide };
 }

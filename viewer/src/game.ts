@@ -1123,6 +1123,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     alive();
     await loadArea.load();
     loaded = true;
+    void vehicleArea.prepare(seat).catch((err: unknown) => console.warn('[viewer] the vehicles are not ready:', err));
     const origin = scenery?.origin;
     plugins.events.emit('worldReady', { world: !!scenery, house: !!houseArea.house, ...(origin ? { origin: { e0: origin.e0, n0: origin.n0 } } : {}), ...(worldPkg ? { stamp: packageStamp(worldPkg.manifest as Parameters<typeof packageStamp>[0]) } : {}) });
   }
