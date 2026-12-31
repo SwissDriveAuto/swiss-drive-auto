@@ -1068,6 +1068,18 @@ test('the credits of extra objects: each work once, with the works that are in i
   ]);
 });
 
+test('the garage of an extra object: checked, and kept in the entry', () => {
+  const place = { map: 'lv95', at: [2_717_569, 1_095_982], heading: 0, height: 272 } as const;
+  const garage = { parapet: 1, floors: [{ depth: 3.2, clear: 2.5, outline: [[-20, -10], [20, -10], [20, 10], [-20, 10]] }], ways: [{ shape: 'straight', from: [42, 0], to: [20, 0], width: 5, floor: 0 }] } as const;
+  const building = extra({ kind: 'landmark', collision: 'none', place, garage });
+  const checked = checkExtraObject(building);
+  assert.ok(typeof checked === 'object', String(checked));
+  assert.deepEqual(checked.entry.garage, garage);
+  assert.match(String(checkExtraObject({ ...building, garage: { ...garage, ways: [] } })), /garage\.ways/);
+  assert.match(String(checkExtraObject({ ...building, reality: { outside: 'made-up' } })), /left out/);
+  assert.ok(!('garage' in (checkExtraObject(extra()) as { entry: object }).entry), 'nothing new without the field');
+});
+
 test('a made-up building: checked, kept in the entry, named in the credits, and behind a real one', async (t) => {
   const reality = { outside: 'made-up' } as const;
   const checked = checkExtraObject({ ...mill({ reality }), real: true });

@@ -17,10 +17,10 @@ export function checkExtraObject(raw: unknown): CheckedObject | string {
   const named = isObj(raw) ? cleanText(textOf(raw.id)) : 'an entry';
   const no = (why: string): string => `"${named}" is left out: ${why}`;
   if (!isObj(raw)) return no('it is not a list of fields');
-  const { id, kind, name, size, author, licence, sources, collision, place, model, sha256, state, reality } = raw as Record<keyof ExtraObject, unknown>;
+  const { id, kind, name, size, author, licence, sources, collision, place, model, sha256, state, reality, garage } = raw as Record<keyof ExtraObject, unknown>;
   const out = new Findings();
   // (an invented object may stand on a map of a host, also a made-up building on free ground, and a licence text is a matter of whoever passes the model on)
-  const object = checkObjectJson({ format: OBJECT_FORMAT, version: OBJECT_VERSION, id, kind, name, size, author, licence, sources, collision, place, real: !isObj(reality) || reality.outside === 'real', reality }, true, out, true);
+  const object = checkObjectJson({ format: OBJECT_FORMAT, version: OBJECT_VERSION, id, kind, name, size, author, licence, sources, collision, place, real: !isObj(reality) || reality.outside === 'real', reality, garage }, true, out, true);
   const problem = out.problems[0];
   if (problem || !object) return no(problem ? `${problem.where}: ${problem.problem}` : 'it is not an object');
   if (!object.place) return no('it has no place');
@@ -29,7 +29,7 @@ export function checkExtraObject(raw: unknown): CheckedObject | string {
   if (typeof sha256 !== 'string' || !/^[0-9a-f]{64}$/.test(sha256)) return no('"sha256" is not a SHA-256');
   if (typeof model !== 'string' || !isAddress(model)) return no('"model" is not an address');
   if (state !== undefined && state !== 'normal' && state !== 'preview') return no('"state" is not "normal" or "preview"');
-  const entry = { id: object.id, kind: object.kind, name: object.name, size: object.size, author: object.author, licence: object.licence, sources: object.sources, collision: object.collision, place: object.place, model, sha256, state: state ?? 'normal', ...(object.reality ? { reality: object.reality } : {}) } satisfies ExtraObject;
+  const entry = { id: object.id, kind: object.kind, name: object.name, size: object.size, author: object.author, licence: object.licence, sources: object.sources, collision: object.collision, place: object.place, model, sha256, state: state ?? 'normal', ...(object.reality ? { reality: object.reality } : {}), ...(object.garage ? { garage: object.garage } : {}) } satisfies ExtraObject;
   const solid = state === 'preview' ? undefined : solidOf(entry);
   return { entry, ...(solid ? { solid } : {}) };
 }
