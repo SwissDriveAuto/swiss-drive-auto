@@ -125,7 +125,8 @@ vec3 vtIron(float u, float v, float hw, float seed, float px) {
   float side = sign(u);
   k = floor(v / ${f(GRATES.every)});
   h = fract(sin((k * side + 0.37 + seed * 3.0) * vec3(26.651, 53.147, 91.73)) * 43758.5453);
-  vec2 g = abs(vec2(abs(u) - hw + 0.24, v - (k + 0.15 + 0.7 * h.y) * ${f(GRATES.every)}));
+  // (beside the gutter of a street with kerbs: sidewalks.ts)
+  vec2 g = abs(vec2(abs(u) - hw + 0.36, v - (k + 0.15 + 0.7 * h.y) * ${f(GRATES.every)}));
   if (h.x < ${f(GRATES.share)}) {
     vec2 e = g - vec2(0.17, 0.25);
     float on = smoothstep(px, -px, max(e.x, e.y));
@@ -326,7 +327,7 @@ const FRAGMENT_BODY = /* glsl */ `
       }
       // close by the asphalt breaks off in a line, and grit lies beyond it
       float soft = max(0.04, across);
-      float broken = verge - 0.04 + near * (0.3 * (fine2.g - 0.5) + 0.16 * (photo.x - 1.0));
+      float broken = verge - 0.04 + near * (0.14 * (fine2.g - 0.5) + 0.1 * (photo.x - 1.0));
       col = mix(col, vec3(0.215, 0.205, 0.185) * (0.75 + 0.5 * fine2.g), smoothstep(mix(-0.1, -0.5 * soft, near), mix(0.25, 0.5 * soft, near), broken) * 0.8 * (1.0 - iron.x));
       col *= 1.0 - 0.3 * near * smoothstep(0.05, 0.0, abs(broken + 0.01)) * smoothstep(0.08, 0.03, across);
     } else if (surface < 1.5) {
@@ -366,8 +367,8 @@ const FRAGMENT_BODY = /* glsl */ `
       float ragged = (mid - 0.5) * 0.6 + (fine2.a - 0.5) * 0.3;
       float beyond = au - hw + ragged * shoulder;
       alpha = 1.0 - smoothstep(-0.4 * shoulder, shoulder, beyond);
-      // (close by a real edge, of crumbs and tufts, where the soft one is half gone)
-      float crumbs = beyond - 0.3 * shoulder + 0.34 * (fine2.g - 0.5) + 0.3 * (fine.b - 0.5);
+      // (close by a real edge, of crumbs and tufts, where the soft one is half gone; asphalt breaks off more evenly than gravel)
+      float crumbs = au - hw - 0.3 * shoulder + (surface < 0.5 ? 0.35 : 1.0) * (ragged * shoulder + 0.34 * (fine2.g - 0.5) + 0.3 * (fine.b - 0.5));
       float thin = max(0.03, 0.5 * across);
       alpha = mix(alpha, 1.0 - smoothstep(-thin, thin, crumbs), near);
     }

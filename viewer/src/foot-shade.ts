@@ -33,6 +33,10 @@ const PIECE = 5;
 const SHORT = 0.2;
 /** A wall stands on the ground when its lower edge is not higher over it than this and its top not lower than that, m. */
 const STANDS = { low: 0.3, top: 0.6 };
+/** A wall is in the way of somebody when its lower edge is not higher over the feet than this and its top not lower than that, m. */
+const WALKS = { under: 1.5, over: 0.4 };
+/** The side of the squares in which the buildings of a tile are looked up, m. */
+const SQUARE = 16;
 /** From this angle on the outside of a corner is wide enough for two strips to meet on a line, radians; in a narrow one both darken it. */
 const NARROW = 1.75;
 
@@ -162,9 +166,13 @@ export class TileFeet {
   private readonly buildings: readonly (readonly [number, number])[];
   private readonly boxes: ArrayLike<number>;
   private readonly feet: (Foot[] | undefined)[];
+  /** The buildings whose neighbours are read, too. */
+  private readonly whole = new Set<number>();
   private readonly corners = new Map<number, Foot[]>();
   private readonly lines = new Map<number, Foot[]>();
   private readonly strips: (Strips | undefined)[];
+  /** The buildings by the squares of `SQUARE` m into which their boxes reach, once somebody asks for one by its place. */
+  private squares: Map<number, number[]> | undefined;
 
   /** `buildings`: the triangles of each, `[first, count]`; `boxes`: their boxes (building-plans.ts `buildingBoxes`). */
   constructor(walls: WallTriangles, buildings: readonly (readonly [number, number])[], boxes: ArrayLike<number>) {
@@ -177,6 +185,8 @@ export class TileFeet {
 
   /** The feet of building `i`; those of every building that touches it are known then, too. */
   private read(i: number): Foot[] {
+    if (this.whole.has(i)) return this.feet[i]!;
+    this.whole.add(i);
     const [b, o] = [this.boxes, i * BOX_STRIDE];
     for (let j = 0; j < this.buildings.length; j++) {
       const p = j * BOX_STRIDE;
@@ -190,6 +200,51 @@ export class TileFeet {
       }
     }
     return (this.feet[i] ??= []);
+  }
+
+  /**
+   * How far it is from (x, z) to the first wall in the direction (dx, dz), as a multiple of it, at most `most`: of the walls
+   * that one meets when one walks there at height `y`.
+   */
+  wallFrom(x: number, y: number, z: number, dx: number, dz: number, most: number): number {
+    let first = most;
+    for (const i of this.boxedNear(x, z, x + dx * most, z + dz * most)) {
+      for (const f of this.read(i)) {
+        if (f.low > y + WALKS.under || f.top < y + WALKS.over) continue;
+        const [ex, ez] = [f.bx - f.ax, f.bz - f.az];
+        const cross = dx * ez - dz * ex;
+        if (Math.abs(cross) < 1e-9) continue;
+        const t = ((f.ax - x) * ez - (f.az - z) * ex) / cross;
+        const s = ((f.ax - x) * dz - (f.az - z) * dx) / cross;
+        if (t >= 0 && t < first && s >= 0 && s <= 1) first = t;
+      }
+    }
+    return first;
+  }
+
+  /** The buildings whose boxes meet the box from one place to another. */
+  private boxedNear(ax: number, az: number, bx: number, bz: number): Set<number> {
+    const b = this.boxes;
+    const square = (v: number): number => Math.floor(v / SQUARE);
+    const each = (minX: number, minZ: number, maxX: number, maxZ: number, visit: (key: number) => void): void => {
+      for (let i = square(minX); i <= square(maxX); i++) for (let j = square(minZ); j <= square(maxZ); j++) visit(i * 67108864 + j);
+    };
+    if (!this.squares) {
+      const squares = (this.squares = new Map<number, number[]>());
+      for (let i = 0; i < this.buildings.length; i++) {
+        const o = i * BOX_STRIDE;
+        each(b[o]!, b[o + 2]!, b[o + 3]!, b[o + 5]!, (key) => void (squares.get(key)?.push(i) ?? squares.set(key, [i])));
+      }
+    }
+    const found = new Set<number>();
+    const [minX, minZ, maxX, maxZ] = [Math.min(ax, bx), Math.min(az, bz), Math.max(ax, bx), Math.max(az, bz)];
+    each(minX, minZ, maxX, maxZ, (key) => {
+      for (const i of this.squares!.get(key) ?? []) {
+        const o = i * BOX_STRIDE;
+        if (b[o]! <= maxX && b[o + 3]! >= minX && b[o + 2]! <= maxZ && b[o + 5]! >= minZ) found.add(i);
+      }
+    });
+    return found;
   }
 
   /** The strips of building `i` as far as they are known. */

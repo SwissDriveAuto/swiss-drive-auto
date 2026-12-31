@@ -27,6 +27,29 @@ test('a kerb stands at the edge of a street where the ground is paved, as wide a
   assert.equal(segmentsOf(roads).flatMap((s) => kerbsAlong(src, s, (x) => x > 0)).length, 10, 'only what is asked for');
 });
 
+test('a building whose box reaches over the street takes no pavement away: its walls count, and the other streets', () => {
+  const roads = new RoadNetwork([street()]);
+  /** How wide the pavements on the south side are. */
+  const wide = (wall: number | undefined, on = roads, over: Partial<KerbSource> = {}): number[] => {
+    const src: KerbSource = { roads: on, ground: (_x, z) => ({ paved: z > 0 ? 1 : 0, clear: -4 }), terrain: () => 10, wallFrom: () => wall, ...over };
+    const s = segmentsOf(on)[0]!;
+    return [...new Set(kerbsAlong(src, s, everywhere).flatMap(ends).map((e) => Number(e.wide.toFixed(6))))];
+  };
+  assert.deepEqual(wide(9), [2.7], 'no wall near');
+  assert.deepEqual(wide(1.8), [1.8], 'up to the wall');
+  assert.deepEqual(wide(0.6), [0.6], 'a narrow one');
+  assert.deepEqual(wide(0.3), [], 'no room');
+  assert.deepEqual(wide(undefined), [], 'the buildings are not known yet');
+  assert.deepEqual(wide(9, roads, { ground: () => ({ paved: 0.1, clear: -4 }) }), [], 'not paved');
+  // another street 2 m beside this one: only half a pavement, and none on it
+  const two = new RoadNetwork([street(), street({ points: [-30, 10, 8, 30, 10, 8] })]);
+  assert.deepEqual(wide(9, two), [1.7]);
+  // asked at the edge of the street, straight out of it
+  const asked: number[][] = [];
+  wide(9, roads, { wallFrom: (...of) => (asked.push(of), 9) });
+  for (const [, y, z, dx, dz] of asked) assert.ok(y === 10 && Math.abs(z! - 3) < 1e-9 && Math.abs(dx!) < 1e-9 && dz! > 0.99);
+});
+
 test('the kerbs of a street end at the junction, and others go around it from street to street', () => {
   const ring = [-6, 10, -6, -6, 10, 6, 6, 10, 6, 6, 10, -6];
   const arm = (dx: number, dz: number): RoadCentreline => street({ points: [0, 10, 0, 40 * dx, 10, 40 * dz] });
@@ -43,6 +66,21 @@ test('the kerbs of a street end at the junction, and others go around it from st
   for (const e of around.flatMap(ends)) assert.ok(e.x < -5 && e.x > -6 && e.nx < 0, `${e.x} ${e.z} ${e.nx}`);
   const [from, to] = [Math.min(...around.flatMap(ends).map((e) => e.z)), Math.max(...around.flatMap(ends).map((e) => e.z))];
   assert.ok(from < -5 && to > 5, `${from} ${to}`);
+});
+
+test('the kerb around a junction begins where the one along the street ends', () => {
+  // the corners of the patch are cut
+  const ring = [-3.45, 10, -9, 3.45, 10, -9, 5, 10, -5, 9, 10, -3.45, 9, 10, 3.45, 5, 10, 5, 3.45, 10, 9, -3.45, 10, 9];
+  const roads = new RoadNetwork([street({ points: [0, 10, 0, 40, 10, 0] }), street({ points: [0, 10, 0, 0, 10, 40] }), street({ points: [0, 10, 0, 0, 10, -40] })], 32, [{ points: [0, 10, 0, ...ring] }]);
+  const src: KerbSource = { roads, ground: () => ({ paved: 1, clear: 9 }), terrain: () => 10 };
+  const along = segmentsOf(roads).flatMap((s) => kerbsAlong(src, s, everywhere)).flatMap(ends);
+  const around: Kerb[] = [];
+  roads.forEachJunction(0, 0, 10, (patch) => around.push(...kerbsAround(src, patch)));
+  // the two corners beside the street to the east
+  for (const side of [-1, 1]) {
+    const [end, begin] = [along, around.flatMap(ends)].map((list) => list.filter((e) => Math.abs(e.z - 3 * side) < 0.01 && e.nz * side > 0.99).map((e) => e.x));
+    assert.ok(Math.abs(Math.min(...end!) - Math.max(...begin!)) < 0.02, `${Math.min(...end!)} ${Math.max(...begin!)}`);
+  }
 });
 
 test('where a wide street goes on as a narrow one, the kerb follows the junction, not the width of the wide street', () => {
@@ -69,7 +107,7 @@ test('the shape faces up and towards the street on both sides of it', () => {
   const p = g.getAttribute('position');
   const own = g.getAttribute('vtKerb');
   const index = g.getIndex()!;
-  assert.equal(index.count, kerbs.length * 4 * 6);
+  assert.equal(index.count, kerbs.length * 5 * 6);
   let [top, faces] = [-Infinity, 0];
   for (let t = 0; t < index.count; t += 3) {
     const [a, b, c] = [0, 1, 2].map((k) => index.getX(t + k)) as [number, number, number];
@@ -85,7 +123,9 @@ test('the shape faces up and towards the street on both sides of it', () => {
   assert.ok(faces >= kerbs.length * 6);
   assert.ok(Math.abs(top - 10 - KERB.height) < 1e-5);
   for (let i = 0; i < own.count; i++) {
-    assert.ok([1, 2].includes(Math.abs(own.getZ(i))), 'stone or slabs');
+    assert.ok([1, 2, 3].includes(Math.abs(own.getZ(i))), 'stone, slabs or gutter');
     assert.ok(own.getX(i) > -0.3 && own.getX(i) < 3);
+    // the setts of the gutter lie in the street, over the drawn road (0.03 m above its line) and under the top of the kerb
+    if (Math.abs(own.getZ(i)) === 3) assert.ok(own.getX(i) <= 0 && Math.abs(p.getZ(i)) < 3 + 1e-6 && p.getY(i) > 10.03 && p.getY(i) < 10 + KERB.height, `${own.getX(i)} ${p.getY(i)}`);
   }
 });

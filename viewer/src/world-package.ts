@@ -891,6 +891,8 @@ export class WorldStreamer implements Scenery {
   private readonly footShade: FootShade;
   private readonly footSource: FootSource = { version: () => this.counters.loaded + this.counters.unloaded + this.footVersion, strips: (eyes, reach, end, out) => this.footStrips(eyes, reach, end, out) };
   private footVersion = 0;
+  /** The building tiles in detail that are there (`wallFrom`), as long as none comes or goes. */
+  private walled: { version: number; tiles: Item[] } = { version: -1, tiles: [] };
   private readonly grass: Grass;
   private readonly grassSource: GrassSource;
   private readonly treeSource: TreeSource;
@@ -908,6 +910,8 @@ export class WorldStreamer implements Scenery {
   private linesVersion = 0;
   /** Counts the player's changes of crossings. */
   private crossingsVersion = 0;
+  /** Counts the building tiles loaded in detail. */
+  private wallsVersion = 0;
   /** A vehicle waits for the mapped obstacles near it, and for the land cover (`setObstacles`). */
   private obstaclesAwaited = false;
   private coverAwaited = false;
@@ -1045,7 +1049,7 @@ export class WorldStreamer implements Scenery {
     opts.graphics.adoptTerrain(this.speedTableLayer.root);
     this.root.add(this.speedTableLayer.root);
     this.addLights();
-    this.streetSource = { roads: this.network, ground: (x, z) => this.streetGround(x, z), terrain: (x, z) => this.terrainHeightAt(x, z), mapped: this.streetObjects, yellowAt: inSwitzerland(m.origin, projectionOf(m)), origin: m.origin, version: () => this.loadVersion + this.linesVersion + this.crossingsVersion, detail: () => this.groundLook?.detailB };
+    this.streetSource = { roads: this.network, ground: (x, z) => this.streetGround(x, z), terrain: (x, z) => this.terrainHeightAt(x, z), wallFrom: (x, y, z, dx, dz, most) => this.wallFrom(x, y, z, dx, dz, most), mapped: this.streetObjects, yellowAt: inSwitzerland(m.origin, projectionOf(m)), origin: m.origin, version: () => this.loadVersion + this.linesVersion + this.crossingsVersion + this.wallsVersion, detail: () => this.groundLook?.detailB };
     this.footShade = new FootShade(opts.graphics.sunlight);
     this.root.add(this.footShade.mesh);
     this.grass = new Grass(plant);
@@ -1678,14 +1682,33 @@ export class WorldStreamer implements Scenery {
     this.footVersion++;
   }
 
+  /** The lower edges of the walls of a building tile; undefined while it is not there, and for a far one. */
+  private feetOf(it: Item): TileFeet | undefined {
+    const g = it.kind === 'buildings' && it.state === 'ready' && it.extras ? it.walls?.geometry : undefined;
+    return g?.index ? (it.feet ??= new TileFeet({ position: g.getAttribute('position').array, index: g.index.array }, it.extras!.buildings.map((x) => x.walls), this.boxesOf(it))) : undefined;
+  }
+
+  /** The first wall that a way meets (`KerbSource.wallFrom`). */
+  private wallFrom(x: number, y: number, z: number, dx: number, dz: number, most: number): number | undefined {
+    const version = this.counters.loaded + this.counters.unloaded + this.footVersion;
+    if (this.walled.version !== version) this.walled = { version, tiles: [...this.items.values()].flatMap((it) => (this.feetOf(it) ? [it] : [])) };
+    let first = most;
+    let known = false;
+    for (const it of this.walled.tiles) {
+      if (boxDistanceXz(it.box, x, z) > most * Math.hypot(dx, dz)) continue;
+      known = true;
+      first = Math.min(first, this.feetOf(it)!.wallFrom(x, y, z, dx, dz, first));
+    }
+    return known ? first : undefined;
+  }
+
   /** The shade beside the buildings near the cameras (`FootSource.strips`). */
   private footStrips(eyes: readonly { x: number; z: number }[], reach: number, end: number, out: Strips[]): boolean {
     let whole = true;
     for (const it of this.items.values()) {
-      const g = it.kind === 'buildings' && it.state === 'ready' && it.extras ? it.walls?.geometry : undefined;
-      if (!g?.index || !eyes.some((e) => boxDistanceXz(it.box, e.x, e.z) <= reach)) continue;
+      const feet = eyes.some((e) => boxDistanceXz(it.box, e.x, e.z) <= reach) ? this.feetOf(it) : undefined;
+      if (!feet) continue;
       const b = this.boxesOf(it);
-      const feet = (it.feet ??= new TileFeet({ position: g.getAttribute('position').array, index: g.index.array }, it.extras!.buildings.map((x) => x.walls), b));
       for (let i = 0; i < it.extras!.buildings.length; i++) {
         const o = i * BOX_STRIDE;
         if (!eyes.some((e) => Math.hypot(Math.max(b[o]! - e.x, 0, e.x - b[o + 3]!), Math.max(b[o + 2]! - e.z, 0, e.z - b[o + 5]!)) <= reach)) continue;
@@ -3088,6 +3111,7 @@ export class WorldStreamer implements Scenery {
     }
     for (const t of it.textures) this.opts.renderer.initTexture(t);
     if (it.kind === 'ground' || it.kind === 'terrain') this.groundChanged(it.box);
+    if (it.kind === 'buildings' && it.extras) this.wallsVersion++;
     if (it.kind === 'terrain') {
       this.addIslands(it, this.islands.rings);
       this.pendingRoots.delete(it.id);

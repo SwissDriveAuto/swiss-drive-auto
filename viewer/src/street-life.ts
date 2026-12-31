@@ -59,7 +59,7 @@ import { bodyOf, CAR_BODIES, carGeometry, carMaterial, carShade, type CarBody } 
 import { CROSSING_MIN_WIDTH, type PlacedCrossing } from './road-crossings.ts';
 import { wearPaint } from './road-material.ts';
 import { RoadNetwork, type Segment } from './roadnet.ts';
-import { kerbMaterial, kerbsAlong, kerbsAround, kerbShape, PAVED, type Kerb, type KerbSource, type StreetGround } from './sidewalks.ts';
+import { kerbMaterial, kerbsAlong, kerbsAround, kerbShape, PAVED, type Kerb, type KerbSource, type StreetGround, type WallFrom } from './sidewalks.ts';
 import { besideLamps, binGeometry, decalGeometry, decalMaterial, decalsAlong, DETAIL, FALL_MS, fallOf, fell, noDetails, signCell, signGeometry, signMaterial, signsOfCrossing, signsOfWay, type Decal, type Fall, type StreetDetails } from './street-details.ts';
 import { facing, type StreetObjects } from './street-objects.ts';
 import { eachSlot, isFree, kindOf, NO_ORIGIN, placeSeed, stretchSeed, type MapOrigin } from './street-places.ts';
@@ -496,10 +496,10 @@ function* crossingSteps(src: CrossingSource, x: number, z: number, reach: number
 }
 
 /** What stands and lies along the streets within `reach` of (x, z). `yellowAt`: where crossings are yellow, asked once for each one. `pavements`: also the kerbs; `details`: also the small things (street-details.ts). It comes in small steps, so the search can go on in the next frame. */
-export function* furnishing(roads: LampRoads & CrossingRoads & KerbSource['roads'], x: number, z: number, reach: number, ground: (x: number, z: number) => StreetGround | undefined, terrain: (x: number, z: number) => number | undefined, mapped?: StreetObjects, yellowAt: (x: number, z: number) => boolean = () => false, origin: MapOrigin = NO_ORIGIN, playerCrossings: readonly PlacedCrossing[] = [], pavements = true, details = pavements): Generator<undefined, Furniture, undefined> {
+export function* furnishing(roads: LampRoads & CrossingRoads & KerbSource['roads'], x: number, z: number, reach: number, ground: (x: number, z: number) => StreetGround | undefined, terrain: (x: number, z: number) => number | undefined, mapped?: StreetObjects, yellowAt: (x: number, z: number) => boolean = () => false, origin: MapOrigin = NO_ORIGIN, playerCrossings: readonly PlacedCrossing[] = [], pavements = true, details = pavements, wallFrom?: WallFrom): Generator<undefined, Furniture, undefined> {
   const at = (px: number, pz: number, salt: number): number => placeSeed(origin, px, pz, salt);
   const near = (px: number, pz: number): boolean => Math.hypot(px - x, pz - z) <= reach;
-  const src = { roads, ground, terrain, mapped, origin };
+  const src = { roads, ground, terrain, mapped, origin, wallFrom };
   const lamps = lampsNear(src, x, z, reach, near);
   yield;
   const out: Furniture = { cars: [], lamps, kerbs: [], bars: [], bays: [], ...noDetails(), ...furnitureNear(src, x, z, reach, near) };
@@ -693,6 +693,8 @@ export interface StreetSource {
   roads: RoadNetwork;
   ground: (x: number, z: number) => StreetGround | undefined;
   terrain: (x: number, z: number) => number | undefined;
+  /** Where the walls of the buildings really stand, for the pavements (`KerbSource.wallFrom`); absent: `ground` alone says it. */
+  wallFrom?: WallFrom;
   /** The mapped objects loaded, with the roads of their tiles. */
   mapped?: StreetObjects | undefined;
   /** Where pedestrian crossings are yellow (in-switzerland.ts); absent: nowhere. */
@@ -701,7 +703,7 @@ export interface StreetSource {
   crossings?: readonly PlacedCrossing[];
   /** The place of the scene in the map, which seeds what is guessed; absent: the scene is the map. */
   origin?: MapOrigin;
-  /** Changes when roads, land cover or terrain are loaded, and when the player changes a crossing. */
+  /** Changes when roads, land cover, terrain or buildings are loaded, and when the player changes a crossing. */
   version: () => number;
   /** The ground's noise (`GroundLook.detailB`), so that the pavements have the shade of the ground around them. */
   detail?: () => Texture | undefined;
@@ -994,7 +996,7 @@ export class StreetLife implements TrunkSource {
     const begin = (): void => {
       this.origin = src.origin ?? NO_ORIGIN;
       this.detail.value = src.detail?.() ?? null;
-      c.search = { work: furnishing(src.roads, eye.x, eye.z, reach, src.ground, src.terrain, src.mapped, src.yellowAt, this.origin, src.crossings, this.raised && !plain, this.detailed && !plain), eye: new Vector3().copy(eye), version: src.version(), time: now };
+      c.search = { work: furnishing(src.roads, eye.x, eye.z, reach, src.ground, src.terrain, src.mapped, src.yellowAt, this.origin, src.crossings, this.raised && !plain, this.detailed && !plain, src.wallFrom), eye: new Vector3().copy(eye), version: src.version(), time: now };
     };
     // the first time, and with another reach, all at once
     const whole = force || reach !== c.reach;

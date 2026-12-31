@@ -44,6 +44,28 @@ describe('the feet of walls', () => {
   });
 });
 
+describe('the first wall on a way', () => {
+  // an L around a yard on its south-east side, and a house beyond it
+  const { walls, ranges, boxes } = blocks({ outline: [[0, 20], [6, 20], [6, 6], [20, 6], [20, 0], [0, 0]], low: 98, top: 107 }, { outline: rect(30, 0, 40, 20), low: 98, top: 107 });
+  const feet = (): TileFeet => new TileFeet(walls, ranges, boxes);
+
+  it('is the wall itself, not the box of the building', () => {
+    near([feet().wallFrom(12, 100, 12, -1, 0, 50)], [6]);
+    near([feet().wallFrom(12, 100, 12, 0, -1, 50)], [6]);
+    near([feet().wallFrom(12, 100, 12, 1, 0, 50)], [18]);
+    // counted in steps of the direction
+    near([feet().wallFrom(12, 100, 12, -2, 0, 50)], [3]);
+  });
+
+  it('is as far as one asked where there is none, or one that is not in the way', () => {
+    assert.equal(feet().wallFrom(12, 100, 12, 0, 1, 50), 50);
+    assert.equal(feet().wallFrom(12, 100, 12, -1, 0, 5), 5);
+    // a passage under the house, and a wall under the feet
+    assert.equal(feet().wallFrom(12, 95, 12, -1, 0, 50), 50);
+    assert.equal(feet().wallFrom(12, 107, 12, -1, 0, 50), 50);
+  });
+});
+
 describe('the corners of the shade', () => {
   const front = (feet: readonly { nz: number }[]) => feet.findIndex((f) => f.nz > 0.9);
 
