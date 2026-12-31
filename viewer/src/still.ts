@@ -11,3 +11,22 @@ export function still<T extends Object3D>(o: T): T {
   o.matrixAutoUpdate = false;
   return o;
 }
+
+/**
+ * For what is hidden most of the time, such as the vehicles that nobody drives: three.js places all its parts in every
+ * frame, seen or not. This one rests while it is hidden, and is placed as a whole when it shows again. Who asks for its
+ * places while it is hidden calls `updateMatrixWorld(true)`, as ever.
+ */
+export function restsHidden<T extends Object3D>(o: T): T {
+  const place = o.updateMatrixWorld;
+  let rested = false;
+  o.updateMatrixWorld = function (this: Object3D, force?: boolean): void {
+    if (!this.visible && !force) {
+      rested = true;
+      return;
+    }
+    place.call(this, force || rested);
+    rested = false;
+  };
+  return o;
+}

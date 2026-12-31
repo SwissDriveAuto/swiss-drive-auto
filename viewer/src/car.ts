@@ -20,6 +20,7 @@ import {
   type Material,
 } from 'three';
 import { TailLight } from './headlights.ts';
+import { restsHidden } from './still.ts';
 import { glassMaterial, groundShade, metalMaterial, paintMaterial, STAND } from './vehicle-look.ts';
 import { MODEL_PAINT } from './vehicle-paint.ts';
 import { CAR, type DrawnVehicle } from './vehicle.ts';
@@ -218,7 +219,7 @@ export function takePlace<T extends { readonly root: Group; dispose(): void }>(o
 }
 
 export class CarModel {
-  readonly root = new Group();
+  readonly root = restsHidden(new Group());
   /** The look from a file; undefined: the built-in car. */
   readonly look: CarDesign | undefined;
   private readonly pivots: Group[] = [];

@@ -1461,9 +1461,10 @@ export class TreeLayer implements TrunkSource {
 
   /** The trunks of the 3D trees drawn now (rank below the density at their distance from the nearest camera) near (x, z). */
   trunksNear(x: number, z: number, reach: number, visit: (x: number, z: number, y0: number, y1: number, r: number) => void): void {
-    const p = { x, z };
+    // (asked for dozens of times in a frame: no square roots for the cells far away)
     for (const cell of this.cells.cells.values()) {
-      if (boxDist(cell.box, p) > reach) continue;
+      const b = cell.box;
+      if (b.minX > x + reach || b.maxX < x - reach || b.minZ > z + reach || b.maxZ < z - reach) continue;
       let h = this.trunks.get(cell);
       if (!h) this.trunks.set(cell, (h = new TrunkHash(cell.planted)));
       const d = h.data;

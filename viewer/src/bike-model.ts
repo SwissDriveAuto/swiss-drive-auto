@@ -34,6 +34,7 @@ import { takePlace } from './car.ts';
 import { TailLight } from './headlights.ts';
 import { Rider, type RiderLimbs } from './rider.ts';
 import type { BikeLook } from './settings.ts';
+import { restsHidden } from './still.ts';
 import { groundShade, metalMaterial, paintMaterial, STAND } from './vehicle-look.ts';
 import type { VehiclePose } from './vehicle.ts';
 
@@ -112,7 +113,7 @@ export class BikeModel {
   /** One of the built-in looks, or that of a model file. */
   readonly look: BikeLook | BikeDesign;
   /** The container (stays at the origin): the posed bike, the shadow, and the rider when thrown. */
-  readonly root = new Group();
+  readonly root = restsHidden(new Group());
   private readonly design: BikeDesign;
   private readonly axles: NonNullable<BikeDesign['axles']>;
   readonly frame = new Group();

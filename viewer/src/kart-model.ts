@@ -12,6 +12,7 @@ import { at, Parts, skin, v3 } from './bike-parts.ts';
 import { curve, loft } from './car.ts';
 import { TailLight } from './headlights.ts';
 import { Rider } from './rider.ts';
+import { restsHidden } from './still.ts';
 import { groundShade, metalMaterial, paintMaterial, STAND } from './vehicle-look.ts';
 import { MODEL_PAINT } from './vehicle-paint.ts';
 import { KART, type DrawnVehicle, type Vehicle, type VehiclePose } from './vehicle.ts';
@@ -57,7 +58,7 @@ function bucket(): BufferGeometry {
 }
 
 export class KartModel {
-  readonly root = new Group();
+  readonly root = restsHidden(new Group());
   /** The rear light: on only at night. */
   readonly tail = new TailLight(0x5a0f0f, 0xff2a2a);
   /** The steering wheel, turning about its column. */
