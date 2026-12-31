@@ -35,7 +35,7 @@ The engine's public API is what `viewer/src/engine.ts` exports (the package's `.
 - **Saved pictures have no see-through specks** at the edges of leaves and grass any more. They showed on a page with a light background.
 - **The minimap no longer slows the game down in towns.** Its roads are drawn once and then only turned: in the middle of a dense town the game runs four times as fast while one flies (Intel Iris Xe: 5 → 19 frames per second).
 - **Shadows cost far less time.** Those of houses, trees and all else that stands are kept from frame to frame, near the camera too, and only those of what moves are drawn in every frame: 4 ms less per frame at a crossing in a town, 8 to 9 ms less in a park (Intel Iris Xe, high).
-- **The first visit starts in about half the time**, and getting into the car for the first time no longer stops the picture for 2 to 3 seconds: the browser prepares the shaders together, while the loading screen is up, and those of your vehicles right after it.
+- **Getting into the car for the first time no longer stops the picture** for 2 to 3 seconds: the browser prepares the shaders together, while the loading screen is up, and those of your vehicles right after it.
 - **Less work while you drive past grass and trees:** 4.5 ms less per frame at the edge of a park (Intel Core i7-1165G7).
 - **The ground draws faster.** Close to the camera it is made of far fewer triangles, and never off by more than a centimetre there.
 - **Less work in every frame.** What stands still is not placed again, the tiles of the map are chosen about ten times a second instead of in every frame (at once after a fast move, a turn or a load), and the displays write to the page only what changed.
