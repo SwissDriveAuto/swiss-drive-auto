@@ -97,10 +97,12 @@ export function paintMaterial(o: Common = {}, flakes = 0.42, foot = FOOT): MeshP
   return m;
 }
 
-/** Tinted glass. `opacity` 1: one cannot look through it. */
-export function glassMaterial(o: Common = {}, opacity = 0.6): MeshStandardMaterial {
-  const m = new MeshStandardMaterial({ name: 'glass', ...o, metalness: 0, roughness: 0.08, transparent: opacity < 1, opacity, depthWrite: opacity >= 1 });
-  shine(m, { faceOn: 0.07, strength: 1, metal: 0, foot: 0, glass: opacity < 1 });
+/** Tinted glass. A model can supply its own textures and alpha settings. */
+export function glassMaterial(o: Common & Partial<Pick<MeshStandardMaterial, 'map' | 'alphaMap' | 'alphaTest' | 'transparent' | 'depthWrite'>> = {}, opacity = 0.6): MeshStandardMaterial {
+  const transparent = o.transparent ?? opacity < 1;
+  const m = new MeshStandardMaterial({ name: 'glass', depthWrite: !transparent, ...o, metalness: 0, roughness: 0.08, transparent, opacity });
+  // Keep texture and vertex alpha as authored, including fully clear pixels at grazing angles.
+  shine(m, { faceOn: 0.07, strength: 1, metal: 0, foot: 0, glass: transparent && !m.map && !m.alphaMap && !m.vertexColors });
   return m;
 }
 
@@ -156,6 +158,9 @@ export function groundShade(width: number, length: number, own: (part: { dispose
 export function fileMaterial(m: MeshStandardMaterial, foot?: number): Material | undefined {
   const common = { name: m.name, color: new Color().copy(m.color), side: m.side, vertexColors: m.vertexColors };
   if (m.name === PAINT) return paintMaterial(common, undefined, foot);
-  if (m.name === 'glass') return glassMaterial(common, m.transparent ? m.opacity : 1);
+  if (m.name === 'glass') {
+    const { map, alphaMap, alphaTest, transparent, depthWrite, opacity } = m;
+    return glassMaterial({ ...common, map, alphaMap, alphaTest, transparent, depthWrite }, opacity);
+  }
   return undefined;
 }

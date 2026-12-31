@@ -110,6 +110,7 @@ A test starts with the default settings if it says nothing else. After a test, s
 | D35 | Jump onto roofs in a town, for example from a strong hill (G) or a slope: a flat one, and one with a ridge. Land low on the slope and drive over the ridge, then land close to the ridge. Do it with the car and the go-kart. | It is fun. After a run up the slope you jump at the ridge, else you slide on and fall over the edge. You see the vehicle well all the time, also in the fall beside the house. You never get stuck. |
 | D36 | Get out of the vehicle on a flat and on a steep roof, in the middle and at the edge. | You stand on the roof beside the vehicle. |
 | D39 | Start with a browser that has never played (a private window). Drive the car, look at it from all sides in the sun and in the shade, brake, and switch on "Evening sun" and "Night" in the settings, "World". | It is the red "Ghepardo". The sky and the houses show in its paint, one can see the driver through the glass, and the gaps and wheel arches are dark. The lights behind glow when it brakes. No part flickers. |
+| D40 | Import a vehicle with textured glass that uses texture alpha. Look at its windows face on and from the side in daylight. | The windows keep their texture and transparent parts. The glass reflects the sky. |
 
 ## B: Motorbike
 

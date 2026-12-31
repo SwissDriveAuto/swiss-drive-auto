@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, it } from 'node:test';
-import { Color, DoubleSide, MeshPhysicalMaterial, MeshStandardMaterial, ShaderLib, Vector3, type Material, type Mesh, type Object3D, type WebGLProgramParametersWithUniforms, type WebGLRenderer } from 'three';
+import { Color, DoubleSide, MeshPhysicalMaterial, MeshStandardMaterial, ShaderLib, Texture, Vector3, type Material, type Mesh, type Object3D, type WebGLProgramParametersWithUniforms, type WebGLRenderer } from 'three';
 import { BikeModel } from './bike-model.ts';
 import { CarModel } from './car.ts';
 import { KartModel } from './kart-model.ts';
@@ -55,6 +55,21 @@ describe('the materials of vehicles', () => {
     assert.deepEqual([glass.name, glass.opacity], ['glass', 0.6]);
     assert.equal(fileMaterial(new MeshStandardMaterial({ name: 'glass', opacity: 0.6 }))!.transparent, false, 'not see-through in the file');
     assert.equal(fileMaterial(new MeshStandardMaterial({ name: 'seats' })), undefined);
+  });
+
+  it('keeps the textures, mask and blend mode of imported glass', () => {
+    const map = new Texture();
+    const alphaMap = new Texture();
+    for (const [transparent, opacity, alphaTest] of [[true, 1, 0], [false, 0.8, 0.5]] as const) {
+      const source = new MeshStandardMaterial({ name: 'glass', map, alphaMap, alphaTest, transparent, opacity, depthWrite: !transparent });
+      const glass = fileMaterial(source) as MeshStandardMaterial;
+      assert.equal(glass.map, map);
+      assert.equal(glass.alphaMap, alphaMap);
+      assert.deepEqual([glass.alphaTest, glass.transparent, glass.opacity, glass.depthWrite], [alphaTest, transparent, opacity, !transparent]);
+      const { fragmentShader } = shaderOf(glass);
+      assert.match(fragmentShader, /vec3 vtCoat/);
+      assert.doesNotMatch(fragmentShader, /diffuseColor\.a = vtCover/);
+    }
   });
 
   it('do not change the colour of the file\'s material', () => {
