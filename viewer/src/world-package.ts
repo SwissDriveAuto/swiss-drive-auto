@@ -48,7 +48,6 @@ import { AirportFences } from './airport-fences.ts';
 import { isPitch } from './mapped-pitches.ts';
 import { AirportGround } from './airport-ground.ts';
 import {
-  BackSide,
   Box3,
   BufferAttribute,
   BufferGeometry,
@@ -993,7 +992,7 @@ export class WorldStreamer implements Scenery {
     townLightsOn(this.wallMat);
     for (const m of [this.wallMat, this.roofMat]) {
       opts.graphics.fadeAtEdge(m);
-      m.shadowSide = BackSide;
+      m.shadowSide = DoubleSide;
     }
     this.facadeMats = createFacadeMaterials(opts.renderer.capabilities.getMaxAnisotropy(), (m) => opts.graphics.fadeAtEdge(m));
     this.depthFirst = new DepthFirst(WALL_DEPTH);

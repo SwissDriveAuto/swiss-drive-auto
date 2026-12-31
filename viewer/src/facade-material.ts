@@ -45,7 +45,7 @@
  *   have a lamp; with distance the points of light of town-lights.ts take over.
  * - **Low quality:** no reflection and no roof pattern.
  */
-import { BackSide, DoubleSide, MeshLambertMaterial, type BufferGeometry, type Material, type WebGLProgramParametersWithUniforms } from 'three';
+import { DoubleSide, MeshLambertMaterial, type BufferGeometry, type Material, type WebGLProgramParametersWithUniforms } from 'three';
 import { CHURCH_WALL, CHURCH_WINDOW_SHARE, CLOCK, FACADE_PALETTES, FACADE_UNIT, FLOOR0, GRAND_CODE, GRAND_STOREY, GROUND_SILL, HALL_ACCENTS, HALL_HIGH, MODERN_COLOURS, ROOF_PATTERN_AVERAGE, SHUTTER_COLOURS, STOREY_EXTRA, TOWN_TALL, WINDOW_AVERAGE, WINDOW_CLEAR, WINDOW_MARGIN, WINDOW_SHARE, WINDOW_SIZES, type Rgb } from '../../tools/map/facade-style.ts';
 import { GROUND_KNOTS, TOP_UNIT } from './facade-ground.ts';
 import { AIRPORT_GLSL } from './facade-airport.ts';
@@ -1115,8 +1115,8 @@ export function createFacadeMaterials(anisotropy = 1, patch: (m: Material) => vo
       compile(shader);
     };
     m.customProgramCacheKey = () => `${name}${'VT_FACADE_LOW' in m.defines! ? '-low' : ''}`;
-    // as the other building materials: the faces turned away from the sun cast (no acne)
-    m.shadowSide = BackSide;
+    // as the other building materials (`Graphics.adoptBuildings`)
+    m.shadowSide = DoubleSide;
     if (snow) snowOn(m, { rims: true });
     patch(m);
     return m;

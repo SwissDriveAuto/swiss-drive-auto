@@ -51,6 +51,7 @@ import {
   Material,
   MathUtils,
   Mesh,
+  MeshDepthMaterial,
   MeshLambertMaterial,
   NoToneMapping,
   PCFShadowMap,
@@ -70,6 +71,7 @@ import {
 } from 'three';
 import { SunLight } from 'three/examples/jsm/lights/SunLight.js';
 import { filmToneMapping } from './film-tone.ts';
+import { smoothShadowEdges } from './shadow-edge.ts';
 import { byte, fbm, tilingTexture } from './procedural.ts';
 import { CachedSunShadow } from './sun-shadow.ts';
 import { Headlights, lightAtNight, nightUniforms, type HeadlightPose, type LampUniforms, type NightUniforms } from './headlights.ts';
@@ -98,6 +100,15 @@ const ATMOS = {
 
 /** The tone mapping of medium and high (its curve is in the shaders before the first material is compiled). */
 const FILM = filmToneMapping();
+smoothShadowEdges();
+
+/**
+ * How buildings throw their shadow (`Mesh.customDepthMaterial`): with all their faces, a little behind where they are,
+ * and the more so the flatter the sun shines on them. So lit walls and roofs do not shadow themselves (acne). With only
+ * the faces turned away from the sun, the inside of a house was sunny in the shadow map, and the soft edge drew a bright
+ * line along the foot of its shady walls.
+ */
+const SOLID_DEPTH = new MeshDepthMaterial({ polygonOffset: true, polygonOffsetFactor: 3, polygonOffsetUnits: 4 });
 
 /** Height of the clouds above the sea, m. */
 const CLOUD_HEIGHT = 1900;
@@ -689,9 +700,13 @@ export class Graphics {
   /** Building meshes under `root` (one tile): cast and receive, fade at the edge; `cast: false` for far boxes. */
   adoptBuildings(root: Object3D, opts: { cast?: boolean } = {}): void {
     this.adopt(root, { edge: true, cast: opts.cast ?? true });
-    // overrides adopt's two-sided casting: the walls are double-sided: let only the faces turned away from the sun cast, so lit walls and roofs never shadow themselves (acne)
     root.traverse((c) => {
-      if ((c as Mesh).isMesh) ((c as Mesh).material as Material).shadowSide = BackSide;
+      const mesh = c as Mesh;
+      if (!mesh.isMesh) return;
+      const mat = mesh.material as Material;
+      // (what has openings throws its shadow in its own way: barrier-material.ts, and leaves cut out of a picture)
+      if (!mat.alphaTest && !mat.alphaToCoverage) mesh.customDepthMaterial ??= SOLID_DEPTH;
+      mat.shadowSide = mesh.customDepthMaterial === SOLID_DEPTH ? DoubleSide : BackSide;
     });
   }
 

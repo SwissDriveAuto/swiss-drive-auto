@@ -243,7 +243,7 @@ Use the quality "High", if the test says nothing else.
 | L5 | Walk through a town. Look at the fronts of the houses. | Windows, doors and walls look believable. Nothing is cut in the middle. |
 | L6 | Fly over the town. Look at the roofs, near and far. | Colours and tiles look real. Far houses fit the near ones. |
 | L7 | Press B two times. Look at each look of the houses. | Each look is tidy and pleasant. |
-| L8 | Look at the shadows of houses and trees while you walk. | They are soft at the edge. They do not jump or shake. |
+| L8 | Look at the shadows of houses and trees while you walk. | They are soft at the edge, without dots. They do not jump or shake. On the shady side of a house the shade begins right at its wall, and sunny walls and roofs have no stripes, also with "Evening sun". |
 | L9 | Look at the sky and at the shadows of the clouds for one minute. | The clouds move slowly. It looks like a fine day. |
 | L10 | Walk through a town. Look at parked cars, lamps, kerbs and crossings. | They stand at sensible places, not in the road or in a wall. |
 | L11 | Press O until you saw all four qualities. Drive a little with each. | Each step looks good for its speed. "Lowest" is still nice to play. |
