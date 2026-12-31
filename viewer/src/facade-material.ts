@@ -51,8 +51,9 @@ import { AIRPORT_GLSL } from './facade-airport.ts';
 import { PHOTO_GLSL, photoLayer, photoScale, photoUniforms } from './photo-surfaces.ts';
 import { byte, cellular, fbm, noise, tilingTexture } from './procedural.ts';
 import { snowOn } from './snow-cover.ts';
+import { shaderTables } from './shader-tables.ts';
 import { SKY_MIRROR_GLSL } from './sky-mirror.ts';
-import { TOWN_LIGHTS_GLSL, WINDOW_LIGHT_GLSL } from './town-lights.ts';
+import { TOWN_LIGHTS_GLSL, WINDOW_LIGHT_GLSL, WINDOW_LIGHT_UNIFORMS } from './town-lights.ts';
 
 /** Side of the detail texture, px, and the wall it covers, m. */
 const TEX_SIZE = 256;
@@ -73,7 +74,7 @@ const lin = (v: number): number => {
 };
 const f = (v: number): string => (Number.isInteger(v) ? `${v}.0` : `${v}`);
 const vec3 = (c: Rgb): string => `vec3(${c.map((v) => lin(v).toFixed(4)).join(', ')})`;
-const palette = (name: string, list: readonly Rgb[]): string => `const vec3 ${name}[${list.length}] = vec3[${list.length}](${list.map(vec3).join(', ')});`;
+const linear = (list: readonly Rgb[]): number[][] => list.map((c) => c.map(lin));
 
 /**
  * The detail texture: R stone masonry (stones light, joints dark), G plaster
@@ -99,19 +100,26 @@ export function facadeTexture(anisotropy = 1): ReturnType<typeof tilingTexture> 
   return tilingTexture(data, n, anisotropy);
 }
 
+const TABLES = shaderTables({
+  VT_STONE: linear(FACADE_PALETTES.stone),
+  VT_WOOD: linear(FACADE_PALETTES.wood),
+  VT_INDUSTRIAL: linear(FACADE_PALETTES.industrial),
+  VT_HALL: linear(HALL_ACCENTS),
+  VT_MODERN: linear(FACADE_PALETTES.modern),
+  VT_MODERN_NEAR: linear(MODERN_COLOURS.flat()),
+  VT_SHED: linear(FACADE_PALETTES.shed),
+  VT_SHUTTER: linear(SHUTTER_COLOURS),
+  // the second colour of a block's loggias, as a tint of its walls
+  VT_ACCENT: [[1.02, 0.8, 0.56], [0.72, 0.84, 0.94], [0.78, 0.92, 0.74], [0.98, 0.7, 0.58]],
+  // what people painted the outside of their own flat with
+  VT_OWN: [[0.72, 0.68, 0.56], [0.62, 0.66, 0.6], [0.74, 0.6, 0.46], [0.7, 0.7, 0.68]],
+  // the share of a wall that is windows, by its material
+  VT_SHARE: [WINDOW_SHARE.plaster, WINDOW_SHARE.stone, WINDOW_SHARE.wood, WINDOW_SHARE.industrial, WINDOW_SHARE.modern, WINDOW_SHARE.shed, WINDOW_SHARE.block, WINDOW_SHARE.town],
+});
 const PALETTES = `
-${palette('VT_STONE', FACADE_PALETTES.stone)}
-${palette('VT_WOOD', FACADE_PALETTES.wood)}
-${palette('VT_INDUSTRIAL', FACADE_PALETTES.industrial)}
-${palette('VT_HALL', HALL_ACCENTS)}
-${palette('VT_MODERN', FACADE_PALETTES.modern)}
-${palette('VT_MODERN_NEAR', MODERN_COLOURS.flat())}
-${palette('VT_SHED', FACADE_PALETTES.shed)}
-${palette('VT_SHUTTER', SHUTTER_COLOURS)}
-const vec3 VT_WINDOW_AVG = ${vec3(WINDOW_AVERAGE)};
+${TABLES.glsl}const vec3 VT_WINDOW_AVG = ${vec3(WINDOW_AVERAGE)};
 // from the first to the second distance, m, a wall takes the colour that the map data gives its building, as the far boxes have it
 const vec2 VT_MAP_COLOUR = vec2(250.0, 650.0);
-const float VT_SHARE[8] = float[8](${[WINDOW_SHARE.plaster, WINDOW_SHARE.stone, WINDOW_SHARE.wood, WINDOW_SHARE.industrial, WINDOW_SHARE.modern, WINDOW_SHARE.shed, WINDOW_SHARE.block, WINDOW_SHARE.town].map(f).join(', ')});
 `;
 
 const COMMON = `
@@ -583,9 +591,8 @@ const WALL_FRAGMENT_BODY = `
     bool loggia = false;
     bool balconies = mat == 4 && !airport && E > ${f(BALCONY.eave)} && L > ${f(BALCONY.length)} && vtHash(vec2(seed, 5.9)) < ${f(BALCONY.share)};
     if ((mat == 6 || balconies) && L > 6.0 && n > 2.5) {
-      vec3 tints[4] = vec3[4](vec3(1.02, 0.80, 0.56), vec3(0.72, 0.84, 0.94), vec3(0.78, 0.92, 0.74), vec3(0.98, 0.70, 0.58));
       // (light on the modern houses that have a colour)
-      vec3 accent = mat == 4 && mod(floor(seed / 4.0), 3.0) > 0.5 ? vec3(0.76, 0.75, 0.71) * foot : base * tints[int(mod(floor(seed / 4.0), 4.0))];
+      vec3 accent = mat == 4 && mod(floor(seed / 4.0), 3.0) > 0.5 ? vec3(0.76, 0.75, 0.71) * foot : base * VT_ACCENT[int(mod(floor(seed / 4.0), 4.0))];
       float period = h2 > 0.5 ? 3.0 : 4.0;
       loggia = j >= 0.0 && j < n && mod(j + floor(h1 * 4.0), period) < 0.5 && k > 0.5 && floorY + storey <= max(E + 0.1, higher ? topAt : 0.0);
       // not in the ground, nor over the door
@@ -598,8 +605,7 @@ const WALL_FRAGMENT_BODY = `
     // in a block some people had their own flat insulated and painted, in a colour of their own
     if (mat == 6 && !airport && worn > 0.2 && n > 1.5 && j >= 0.0 && j < n && k > 0.5 && !loggia) {
       float own = vtHash(vec2(floor((j + floor(h1 * 2.0)) * 0.5) + fkey, k * 3.3));
-      vec3 paints[4] = vec3[4](vec3(0.72, 0.68, 0.56), vec3(0.62, 0.66, 0.60), vec3(0.74, 0.60, 0.46), vec3(0.70, 0.70, 0.68));
-      if (own < 0.09 && floorY + storey < topAt + 0.6) col = mix(col, paints[int(own * 44.0)] * (0.96 + 0.08 * tex.g), 0.75 * (1.0 - mapColour));
+      if (own < 0.09 && floorY + storey < topAt + 0.6) col = mix(col, VT_OWN[int(own * 44.0)] * (0.96 + 0.08 * tex.g), 0.75 * (1.0 - mapColour));
     }
     float glass = 0.0;
     float opening = 0.0;
@@ -1081,7 +1087,7 @@ export function createFacadeMaterials(anisotropy = 1, patch: (m: Material) => vo
     m.name = name;
     m.defines = {};
     m.onBeforeCompile = (shader) => {
-      Object.assign(shader.uniforms, photoUniforms(), { vtFacadeTex: { value: tex } });
+      Object.assign(shader.uniforms, photoUniforms(), TABLES.uniforms, WINDOW_LIGHT_UNIFORMS, { vtFacadeTex: { value: tex } });
       compile(shader);
     };
     m.customProgramCacheKey = () => `${name}${'VT_FACADE_LOW' in m.defines! ? '-low' : ''}`;
