@@ -26,7 +26,7 @@ const seen = (game: Game) =>
       const mesh = vt.scene.getObjectByName(name);
       return mesh?.visible ? mesh.count : 0;
     };
-    return { cars: ['car', 'estate', 'tall'].reduce((n, kind) => n + drawn(`${kind}-paint`) + drawn(`${kind}-far`), 0), lines: drawn('parking-lines') };
+    return { cars: ['hatchback', 'estate', 'saloon', 'tall', 'van'].reduce((n, kind) => n + drawn(kind) + drawn(`${kind}-far`), 0), lines: drawn('parking-lines') };
   });
 
 for (const realistic of [false, true])
