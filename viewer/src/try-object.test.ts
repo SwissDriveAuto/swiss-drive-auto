@@ -66,6 +66,12 @@ test('a zip with a garage keeps it and its own place', async () => {
   const checked = checkExtraObject(entryOf({ ...f.object, id: 'own-1', place: f.home!, sha256: 'a'.repeat(64), glb: f.glb.buffer, added: '' }, 'blob:http://localhost/1'));
   assert.ok(typeof checked === 'object', String(checked));
   assert.deepEqual([checked.entry.garage, checked.entry.state], [garage, 'preview']);
+  // one that stands for plain buildings of the map still does
+  const replaces = [{ id: 'B1', at: place.at, size: [12, 8] as const }];
+  const instead = good(await readOwnFile('x.zip', zip({ ...fields, kind: 'landmark', real: true, collision: 'replaced', place: { ...place, replaces }, garage })));
+  const shown = checkExtraObject(entryOf({ ...instead.object, id: 'own-1', place: instead.home!, sha256: 'a'.repeat(64), glb: instead.glb.buffer, added: '' }, 'blob:http://localhost/1'));
+  assert.ok(typeof shown === 'object', String(shown));
+  assert.deepEqual([shown.entry.place.replaces, shown.solid], [replaces, undefined]);
   // without a garage the place of the file does not count
   assert.equal(good(await readOwnFile('x.zip', zip({ ...fields, kind: 'landmark', real: true, collision: 'none', place }))).home, undefined);
 });
