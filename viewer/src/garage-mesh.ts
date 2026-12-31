@@ -363,8 +363,19 @@ function innerRamp(b: Builder, g: Garage, r: InnerRamp, at: (depth: number) => n
   const rail = top + RAIL.height;
   const [half, edge] = [r.width / 2, r.width / 2 + RAIL.thick];
   const light: Light = { sky: 0, lamp: 0.5 };
+  /** Where the ramp is at this height. */
+  const where = (height: number): number => {
+    let [a, c] = [0, length];
+    for (let i = 0; i < 40; i++) {
+      const m = (a + c) / 2;
+      if (h(m) > height) a = m;
+      else c = m;
+    }
+    return a;
+  };
   const cap = (points: readonly Vec2[], heights: readonly number[]) => b.face('walls', points.map((p, i): P => [p[0], p[1], heights[i]!]), COLOURS.yellow, KIND.plain, HALL);
-  const cuts = [...new Set([...Array.from({ length: Math.ceil(length) }, (_, i) => i), open, length])].sort((x, y) => x - y);
+  // (also where the ramp, and its low wall, come out of the ceiling below: else a gap stays there)
+  const cuts = [...new Set([...Array.from({ length: Math.ceil(length) }, (_, i) => i), where(ceiling), where(ceiling - RAIL.height), open, length])].sort((x, y) => x - y);
   /** The top of the low wall on the lower floor. */
   const over = (s: number): number => Math.min(h(s) + RAIL.height, ceiling);
   for (let i = 0; i + 1 < cuts.length; i++) {

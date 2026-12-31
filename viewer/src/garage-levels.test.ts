@@ -169,6 +169,22 @@ test('a person walks down the ramp between two halls, and does not get past its 
   }
 });
 
+test('the walls beside a ramp between two halls have no gap', () => {
+  const s = scene(TWO_HALLS);
+  const [r] = s.g.inner!;
+  s.garages.hidesTerrain(...s.toWorld(40, 0));
+  for (let m = 0.1; m < 22.9; m += 0.07) for (const side of [-1, 1]) {
+    const [x, z] = s.toWorld(r!.from[0] - m, 0);
+    const [tx, tz] = s.toWorld(r!.from[0] - m, side * 3);
+    // (from below the hall above, where that has a floor again)
+    const floor = s.world.groundAt(x, z, s.g.height - (m < 15 ? 2.5 : 3.7), 4)!;
+    for (const up of [0.02, 0.1, 0.3, 0.6, 0.9]) {
+      const seen = 3 * s.garages.sight(new Vector3(x, floor + up, z), new Vector3(tx, floor + up, tz));
+      assert.ok(seen < r!.width / 2 + 0.01, `${m.toFixed(2)} m along the ramp, ${up} m over it: ${seen.toFixed(2)} m`);
+    }
+  }
+});
+
 test('nothing falls through at the joints of a ramp between two halls', () => {
   const s = scene(TWO_HALLS);
   const [r] = s.g.inner!;
