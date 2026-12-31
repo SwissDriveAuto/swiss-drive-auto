@@ -275,6 +275,8 @@ export const settings: Messages<typeof en> = {
   'settings.option.photoLeaves.note': 'hojas, ramas de abeto y corteza fotografiadas en los árboles; solo media y alta, cuesta algo de tiempo en parques y bosques',
   'settings.option.pavements.label': 'Aceras elevadas',
   'settings.option.pavements.note': 'bordillos y aceras un escalón por encima de la calle, cerca de ti; solo media y alta',
+  'settings.option.streetDetails.label': 'Detalles en las calles',
+  'settings.option.streetDetails.note': 'señales de tráfico, tapas de alcantarilla y papeleras en las localidades (media y alta), y coches aparcados con todo detalle cerca de ti',
   'settings.option.softShade.label': 'Sombra suave junto a los muros',
   'settings.option.softShade.note': 'el suelo es más oscuro al pie de los edificios, para que se apoyen en él; solo media y alta',
   'settings.option.sky.label': 'Nubes y neblina',

@@ -280,6 +280,8 @@ export const settings: Messages<typeof en> = {
   'settings.option.photoLeaves.note': 'сфотографированные листья, еловые ветки и кора на деревьях; только на среднем и высоком, требует немного времени в парках и лесах',
   'settings.option.pavements.label': 'Приподнятые тротуары',
   'settings.option.pavements.note': 'бордюры и тротуары на ступеньку выше улицы рядом с тобой; только на среднем и высоком',
+  'settings.option.streetDetails.label': 'Детали на улицах',
+  'settings.option.streetDetails.note': 'дорожные знаки, люки и урны в населённых пунктах (на среднем и высоком) и припаркованные машины со всеми деталями рядом с тобой',
   'settings.option.softShade.label': 'Мягкая тень у стен',
   'settings.option.softShade.note': 'земля у основания зданий темнее, и они стоят на ней; только на среднем и высоком',
   'settings.option.sky.label': 'Облака и дымка',

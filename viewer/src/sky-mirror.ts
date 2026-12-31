@@ -54,9 +54,10 @@ vec3 vtSkyMirror(vec3 r, vec3 p) {
  * Lets a Phong material mirror the sky like a coat of clear varnish: a little
  * face on, much at grazing angles. Call it before `Graphics` adopts the
  * material, which then mirrors that game's sky (and its clouds, where it has
- * them); without, it mirrors a sunny day.
+ * them); without, it mirrors a sunny day. `share`: how much each point
+ * mirrors, 0 … 1, in GLSL.
  */
-export function mirrorSky(material: Material, faceOn: number, strength: number): void {
+export function mirrorSky(material: Material, faceOn: number, strength: number, share = '1.0'): void {
   const previous = material.onBeforeCompile;
   material.onBeforeCompile = (shader, renderer) => {
     previous.call(material, shader, renderer);
@@ -68,10 +69,10 @@ export function mirrorSky(material: Material, faceOn: number, strength: number):
     vec3 vtTo = normalize(vViewPosition);
     vec3 vtRay = (vec4(reflect(-vtTo, normal), 0.0) * viewMatrix).xyz;
     float vtFresnel = ${faceOn.toFixed(3)} + ${(1 - faceOn).toFixed(3)} * pow(1.0 - clamp(dot(vtTo, normal), 0.0, 1.0), 4.0);
-    totalEmissiveRadiance += vtSkyMirror(vtRay, cameraPosition) * vtFresnel * ${strength.toFixed(3)};
+    totalEmissiveRadiance += vtSkyMirror(vtRay, cameraPosition) * (vtFresnel * ${strength.toFixed(3)} * ${share});
   }`,
     );
   };
   const key = material.customProgramCacheKey;
-  material.customProgramCacheKey = () => `${key.call(material)}|vt-mirror-${faceOn}-${strength}`;
+  material.customProgramCacheKey = () => `${key.call(material)}|vt-mirror-${faceOn}-${strength}-${share}`;
 }

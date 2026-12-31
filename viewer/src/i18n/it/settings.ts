@@ -275,6 +275,8 @@ export const settings: Messages<typeof en> = {
   'settings.option.photoLeaves.note': 'foglie, rami d’abete e corteccia fotografati sugli alberi; solo media e alta, costa un po’ di tempo in parchi e boschi',
   'settings.option.pavements.label': 'Marciapiedi rialzati',
   'settings.option.pavements.note': 'cordoli e marciapiedi un gradino sopra la strada, vicino a te; solo media e alta',
+  'settings.option.streetDetails.label': 'Dettagli nelle strade',
+  'settings.option.streetDetails.note': 'segnali stradali, tombini e cestini dei rifiuti nelle località (media e alta), e auto parcheggiate con tutti i dettagli vicino a te',
   'settings.option.softShade.label': 'Ombra morbida ai muri',
   'settings.option.softShade.note': 'il terreno è più scuro ai piedi degli edifici, così vi poggiano sopra; solo media e alta',
   'settings.option.sky.label': 'Nuvole e foschia',

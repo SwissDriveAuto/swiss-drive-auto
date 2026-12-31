@@ -11,8 +11,8 @@
  *   country roads) and where the clearance plane (ground-format.ts) leaves
  *   room: no building, no other road. Nothing on bridges, in tunnels, at
  *   junctions and on motorways.
- * - **Cars** stand half on the pavement, on one side of a narrow street, in
- *   runs: a street's stretch is more or less full. Lamps stand at the outer
+ * - **Cars** (parked-cars.ts) stand half on the pavement, on one side of a
+ *   narrow street, in runs: a street's stretch is more or less full. Lamps stand at the outer
  *   edge of the pavement, on one side, their arm over the street. By night
  *   they shine (street-lights.ts).
  * - **Mapped or guessed:** the slots above are guesses. Where the package has
@@ -34,7 +34,8 @@
  * - **Kerbs** with raised pavements run along the paved edge of the streets
  *   (sidewalks.ts); **zebra crossings** lie before some of the junctions of
  *   streets wide enough for two cars. Both are only drawn (a vehicle rolls
- *   over them).
+ *   over them), and so are the small things: covers, signs, bins
+ *   (street-details.ts).
  * - **Drawing:** a handful of instanced meshes around the camera, filled
  *   again when it has moved `REFRESH` m or the roads or the land cover loaded
  *   changed. The search for what stands there then takes `SLICE` ms of each
@@ -49,19 +50,19 @@
  */
 import { BoxGeometry, BufferAttribute, Color, CylinderGeometry, Group, InstancedBufferAttribute, InstancedMesh, Mesh, MeshLambertMaterial, MeshPhongMaterial, Matrix4, PlaneGeometry, Sphere, Vector3, type BufferGeometry, type Material, type Texture } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { curve, loft } from './car.ts';
 import { PLACE, type MapObject, type ObjectKind } from '../../tools/map/world/objects-format.ts';
 import { snowOn } from './snow-cover.ts';
-import { mirrorSky } from './sky-mirror.ts';
 import type { Point3Like } from './tiles.ts';
 import type { Quality } from './graphics.ts';
 import type { ObstacleRules } from './obstacles.ts';
-import { hash } from './procedural.ts';
+import { bodyOf, CAR_BODIES, carGeometry, carMaterial, carShade, type CarBody } from './parked-cars.ts';
 import { CROSSING_MIN_WIDTH, type PlacedCrossing } from './road-crossings.ts';
 import { wearPaint } from './road-material.ts';
 import { RoadNetwork, type Segment } from './roadnet.ts';
 import { kerbMaterial, kerbsAlong, kerbsAround, kerbShape, PAVED, type Kerb, type KerbSource, type StreetGround } from './sidewalks.ts';
+import { besideLamps, binGeometry, decalGeometry, decalMaterial, decalsAlong, DETAIL, FALL_MS, fallOf, fell, noDetails, signCell, signGeometry, signMaterial, signsOfCrossing, signsOfWay, type Decal, type Fall, type StreetDetails } from './street-details.ts';
 import { facing, type StreetObjects } from './street-objects.ts';
+import { eachSlot, isFree, kindOf, NO_ORIGIN, placeSeed, stretchSeed, type MapOrigin } from './street-places.ts';
 import { benchGeometry, coloured, CYCLE, fountainGeometry, furnitureNear, groundHeight, lampGeometry, lightSignals, noFurniture, PHASE, postsOf, shelterGeometry, shineAtNight, signalGeometry, standing, stopGeometry, type Standing, type StreetFurniture } from './street-furniture.ts';
 import type { TrunkSource } from './trees.ts';
 import { still } from './still.ts';
@@ -74,8 +75,6 @@ const SLICE = 2;
 /** A parking slot, and the distance between two lamps, m. */
 export const CAR_SLOT = 6;
 export const LAMP_SPACING = 32;
-/** What kind of street a segment is, by the half width of its class: a measured width changes a little along a street, and what stands beside it must not come and go with that. */
-const kindOf = (s: Segment): number => s.classHalf ?? s.half;
 /** Streets between these half widths have parked cars: wider ones are main roads, narrower ones drives. */
 const PARKING = { min: 2.2, max: 3.6 };
 /** A parked car's middle from the street's edge, outwards, m. */
@@ -93,7 +92,7 @@ const PLAYER_CLEAR = 8;
 /** … and to a place where the player hid one: a rebuild with another width of the road moves a guessed one a little. */
 const HIDDEN_REACH = 4;
 
-export type { StreetGround };
+export type { MapOrigin, StreetGround };
 
 export interface Parked {
   x: number;
@@ -113,7 +112,7 @@ export interface Parked {
 /** A street lamp; it looks to the street. */
 export type Lamp = Standing;
 
-export interface Furniture extends StreetFurniture {
+export interface Furniture extends StreetFurniture, StreetDetails {
   cars: Parked[];
   lamps: Lamp[];
   kerbs: Kerb[];
@@ -134,33 +133,6 @@ export interface Strip {
   tilt?: number;
   /** A bar of a yellow crossing (Switzerland, Liechtenstein); absent: white. */
   yellow?: boolean;
-}
-
-/** Where the scene's (0, 0) lies in the map (the manifest's `origin`), m. */
-export interface MapOrigin {
-  e0: number;
-  n0: number;
-}
-const NO_ORIGIN: MapOrigin = { e0: 0, n0: 0 };
-
-/** Whole centimetres; what lies on a centimetre or half way to the next is far from the edge, so it is the same number whatever the origin. */
-const cm = (v: number): number => Math.floor(v * 100 + 0.75);
-/** A number of 0 … 1 for a square of `size` cm of the map, whichever origin the scene has. */
-const seed = (o: MapOrigin, x: number, z: number, size: number, salt: number): number => hash(Math.floor(cm(x + o.e0) / size) & 0xfffff, Math.floor(cm(z - o.n0) / size) & 0xfffff, salt);
-/** By the place, to the decimetre. */
-const placeSeed = (o: MapOrigin, x: number, z: number, salt: number): number => seed(o, x, z, 10, salt);
-/** By the stretch of street, 45 m: how full it is. */
-const stretchSeed = (o: MapOrigin, x: number, z: number): number => seed(o, x, z, 4500, 961);
-
-/** The middle of the street at each step of `step` m along a segment, for what stands beside it: the same places whatever part of the street is asked for. */
-function eachSlot(roads: Pick<RoadNetwork, 'junctionAt'>, s: Segment, step: number, within: (x: number, z: number) => boolean, fn: (d: number) => void): void {
-  for (let k = Math.ceil((s.s0 - step / 2) / step); (k + 0.5) * step < s.s0 + s.length; k++) {
-    const d = (k + 0.5) * step - s.s0;
-    if (d < 0) continue;
-    const px = s.ax + ((s.bx - s.ax) / s.length) * d;
-    const pz = s.az + ((s.bz - s.az) / s.length) * d;
-    if (within(px, pz) && roads.junctionAt(px, pz) === undefined) fn(d);
-  }
 }
 
 /** A street that has cars and lamps beside it. */
@@ -433,12 +405,6 @@ export interface Crossing {
 
 type CrossingSource = { roads: LampRoads & CrossingRoads } & Pick<StreetSource, 'ground' | 'mapped' | 'crossings' | 'origin'>;
 
-/** Free and paved around a spot beside a street. */
-const isFree = (ground: StreetSource['ground'], x: number, z: number, room: number): boolean => {
-  const g = ground(x, z);
-  return !!g && g.paved >= PAVED && g.clear >= room;
-};
-
 /** A point of the segment at `t`, `u` m to the left, along the drawn (mitred) edge. */
 const onSegment = (s: Segment, t: number, u: number): [number, number] => [s.ax + (s.bx - s.ax) * t + (s.ma[0] + (s.mb[0] - s.ma[0]) * t) * u, s.az + (s.bz - s.az) * t + (s.ma[1] + (s.mb[1] - s.ma[1]) * t) * u];
 
@@ -509,18 +475,21 @@ export function crossingsNear(src: CrossingSource, x: number, z: number, reach: 
   return out;
 }
 
-/** What stands and lies along the streets within `reach` of (x, z). `yellowAt`: where crossings are yellow, asked once for each one. `pavements`: also the kerbs. It comes in small steps, so the search can go on in the next frame. */
-export function* furnishing(roads: LampRoads & CrossingRoads & KerbSource['roads'], x: number, z: number, reach: number, ground: (x: number, z: number) => StreetGround | undefined, terrain: (x: number, z: number) => number | undefined, mapped?: StreetObjects, yellowAt: (x: number, z: number) => boolean = () => false, origin: MapOrigin = NO_ORIGIN, playerCrossings: readonly PlacedCrossing[] = [], pavements = true): Generator<undefined, Furniture, undefined> {
+/** What stands and lies along the streets within `reach` of (x, z). `yellowAt`: where crossings are yellow, asked once for each one. `pavements`: also the kerbs; `details`: also the small things (street-details.ts). It comes in small steps, so the search can go on in the next frame. */
+export function* furnishing(roads: LampRoads & CrossingRoads & KerbSource['roads'], x: number, z: number, reach: number, ground: (x: number, z: number) => StreetGround | undefined, terrain: (x: number, z: number) => number | undefined, mapped?: StreetObjects, yellowAt: (x: number, z: number) => boolean = () => false, origin: MapOrigin = NO_ORIGIN, playerCrossings: readonly PlacedCrossing[] = [], pavements = true, details = pavements): Generator<undefined, Furniture, undefined> {
   const at = (px: number, pz: number, salt: number): number => placeSeed(origin, px, pz, salt);
   const near = (px: number, pz: number): boolean => Math.hypot(px - x, pz - z) <= reach;
-  const src = { roads, ground, terrain, mapped };
+  const src = { roads, ground, terrain, mapped, origin };
   const lamps = lampsNear(src, x, z, reach, near);
   yield;
-  const out: Furniture = { cars: [], lamps, kerbs: [], bars: [], bays: [], ...furnitureNear(src, x, z, reach, near) };
+  const out: Furniture = { cars: [], lamps, kerbs: [], bars: [], bays: [], ...noDetails(), ...furnitureNear(src, x, z, reach, near) };
   /** Free and paved around a spot `off` m beyond the street's edge. */
   const free = (px: number, pz: number, room: number): boolean => isFree(ground, px, pz, room);
   /** Kerbs are small: they are drawn less far. */
   const nearby = (px: number, pz: number): boolean => Math.hypot(px - x, pz - z) <= reach * KERB_SHARE;
+  /** … and the small things. */
+  const close = Math.min(reach * DETAIL.share, DETAIL.most);
+  const beside = (px: number, pz: number): boolean => Math.hypot(px - x, pz - z) <= close;
   const patches: Float64Array[] = [];
   if (pavements) roads.forEachJunction(x, z, reach * KERB_SHARE, (patch) => void (nearby(patch[0]!, patch[2]!) && patches.push(patch)));
   for (const patch of patches) {
@@ -533,6 +502,7 @@ export function* furnishing(roads: LampRoads & CrossingRoads & KerbSource['roads
   for (const c of crossingsNear({ ...src, origin, crossings: playerCrossings }, x, z, reach * KERB_SHARE, crossings)) {
     const yellow = yellowAt(c.x, c.z);
     for (const b of c.bars) out.bars.push(yellow ? { ...b, yellow } : b);
+    if (details && beside(c.x, c.z)) out.signs.push(...signsOfCrossing(src, c, c.bars[0]!.y, ZEBRA.length));
   }
   yield;
   const own = playerPlaces({ roads, crossings: playerCrossings }, x, z, reach);
@@ -588,6 +558,10 @@ export function* furnishing(roads: LampRoads & CrossingRoads & KerbSource['roads
     yield;
     // (a wide main street has kerbs, but no parked cars and no guessed lamps)
     if (pavements && s.surface === 'paved' && !s.carried && !s.tunnel && s.length > 0.01 && RoadNetwork.project(s, x, z).distance < reach * KERB_SHARE + 10) out.kerbs.push(...kerbsAlong(src, s, nearby));
+    if (details && RoadNetwork.project(s, x, z).distance < close) {
+      decalsAlong(src, s, beside, out);
+      out.signs.push(...signsOfWay(src, s, beside));
+    }
     if (!furnished(s)) continue;
     const ux = (s.bx - s.ax) / s.length;
     const uz = (s.bz - s.az) / s.length;
@@ -617,7 +591,14 @@ export function* furnishing(roads: LampRoads & CrossingRoads & KerbSource['roads
         }
       });
   }
-  return out;
+  if (!details) return out;
+  yield;
+  besideLamps(src, lamps, out.benches, beside, out);
+  // nothing in a parked car, and no cover under the paint of a crossing
+  const clear = (o: { x: number; z: number }): boolean => !out.cars.some((c) => Math.abs(c.x - o.x) < 2.6 && Math.abs(c.z - o.z) < 2.6 && over(o, c.x, c.z, c.dx, c.dz, 2.4, 1.15));
+  const unpainted = (o: { x: number; z: number }): boolean => !out.bars.some((b) => Math.abs(b.x - o.x) < 1.6 && Math.abs(b.z - o.z) < 1.6);
+  const [signs, bins] = [out.signs.filter((o) => o.sign === 'no-parking' || clear(o)), out.bins.filter(clear)];
+  return { ...out, signs, bins, covers: out.covers.filter(unpainted), grates: out.grates.filter(unpainted), patches: out.patches.filter(unpainted) };
 }
 
 /** All of `furnishing` at once. */
@@ -631,75 +612,8 @@ export function furnish(...of: Parameters<typeof furnishing>): Furniture {
 
 // ------------------------------------------------------------------ shapes
 
-/** The kinds of parked cars, and how common they are: all as long and as wide, so that each fits every place and stops a vehicle in the same way. */
-const CAR_BODIES = [['hatchback', 0.45], ['estate', 0.25], ['tall', 0.3]] as const;
-export type CarBody = (typeof CAR_BODIES)[number][0];
-/** The kind for a number of 0 … 1. */
-function bodyOf(v: number): CarBody {
-  let left = v;
-  for (const [body, share] of CAR_BODIES) if ((left -= share) < 0) return body;
-  return 'hatchback';
-}
-
-type Outline = readonly [number, number][];
-/** How much higher the body is than that of a hatchback, m, and the outline of the windows and of the roof along the car. */
-const BODIES: Readonly<Record<CarBody, { lift: number; cabin: Outline; roof: Outline }>> = {
-  hatchback: { lift: 0, cabin: [[-1.05, 0.95], [-0.25, 1.42], [1.25, 1.45], [1.95, 1.02]], roof: [[-0.35, 1.43], [0.1, 1.51], [0.9, 1.53], [1.4, 1.49]] },
-  estate: { lift: 0, cabin: [[-1.05, 0.95], [-0.2, 1.4], [1.7, 1.42], [1.98, 1.1]], roof: [[-0.3, 1.41], [0.15, 1.49], [1.4, 1.5], [1.85, 1.46]] },
-  tall: { lift: 0.12, cabin: [[-1.15, 0.98], [-0.4, 1.6], [1.6, 1.64], [1.98, 1.2]], roof: [[-0.5, 1.6], [0, 1.7], [1.2, 1.72], [1.75, 1.66]] },
-};
-const ends = (o: Outline): { from: number; to: number } => ({ from: o[0]![0], to: o[o.length - 1]![0] });
-
-/** From this far on a parked car is drawn with a quarter of its triangles, m. */
-const FAR_CAR = 70;
-
-/** The painted shells of a car and its glass, with so many sides. */
-function carShells(kind: CarBody, ring: number, along: number): { body: BufferGeometry; roof: BufferGeometry; cabin: BufferGeometry } {
-  const { lift, cabin: glass, roof: over } = BODIES[kind];
-  const top: Outline = [[-2.05, 0.66], [-1.85, 0.8], [-0.95, 0.96], [1.75, 1.0], [2.05, 0.9]];
-  const body = loft(
-    {
-      from: -2.05,
-      to: 2.05,
-      half: curve([[-2.05, 0.66], [-1.8, 0.82], [-1.2, 0.87], [1.3, 0.87], [1.85, 0.83], [2.05, 0.74]]),
-      bottom: curve([[-2.05, 0.36], [-1.75, 0.22], [1.7, 0.22], [2.05, 0.4]]),
-      top: curve(top.map(([z, y]) => [z, y + lift])),
-      round: 0.32,
-    },
-    Math.round(14 * along),
-    ring,
-  );
-  const { from, to } = ends(glass);
-  const cabin = loft({ from, to, half: curve([[from, 0.74], [-0.2, 0.68], [1.3, 0.67], [to, 0.72]]), bottom: () => 0.82, top: curve([...glass]), round: 0.36 }, Math.round(10 * along), ring);
-  const roof = loft({ ...ends(over), half: () => 0.63, bottom: () => over[0]![1] - 0.13, top: curve([...over]), round: 0.4 }, Math.round(6 * along), ring);
-  return { body, roof, cabin };
-}
-
-/** A car for the distance, in one piece: glass and wheels are so dark that the colour of the car does not show on them. */
-export function farCarGeometry(kind: CarBody): BufferGeometry {
-  const { body, roof, cabin } = carShells(kind, 8, 0.4);
-  const wheels = [-1.3, 1.28].map((z) => coloured(new CylinderGeometry(0.31, 0.31, 1.8, 6).rotateZ(Math.PI / 2).translate(0, 0.31, z), [0.012, 0.012, 0.013]));
-  return mergeGeometries([coloured(body, [1, 1, 1]), coloured(roof, [1, 1, 1]), coloured(cabin, [0.018, 0.022, 0.027]), ...wheels])!;
-}
-
-/** A plain car, its nose towards −z, its wheels on y = 0: what is painted, and the rest (glass, wheels, lamps). */
-export function parkedCarGeometry(kind: CarBody = 'hatchback'): { paint: BufferGeometry; trim: BufferGeometry } {
-  const { body, roof, cabin } = carShells(kind, 12, 1);
-  const trim: BufferGeometry[] = [coloured(cabin, [0.018, 0.022, 0.027])];
-  for (const [x, z] of [[-0.8, -1.3], [0.8, -1.3], [-0.8, 1.28], [0.8, 1.28]] as const) {
-    trim.push(coloured(new CylinderGeometry(0.31, 0.31, 0.2, 12).rotateZ(Math.PI / 2).translate(x, 0.31, z), [0.012, 0.012, 0.013]));
-    trim.push(coloured(new CylinderGeometry(0.18, 0.18, 0.22, 8).rotateZ(Math.PI / 2).translate(x, 0.31, z), [0.3, 0.31, 0.33]));
-  }
-  for (const x of [-0.56, 0.56]) {
-    trim.push(coloured(new BoxGeometry(0.3, 0.13, 0.16).translate(x, 0.68, -1.93), [0.75, 0.77, 0.8]));
-    trim.push(coloured(new BoxGeometry(0.2, 0.24, 0.12).translate(x * 1.12, 0.78, 1.98), [0.35, 0.012, 0.01]));
-    trim.push(coloured(new BoxGeometry(0.14, 0.11, 0.1).translate(x * 1.62, 0.98, -0.62), [0.02, 0.02, 0.022]));
-  }
-  // bumpers' dark foot, and the number plates
-  trim.push(coloured(new BoxGeometry(1.2, 0.12, 0.1).translate(0, 0.36, -2.02), [0.02, 0.02, 0.022]));
-  for (const z of [-2.06, 2.06]) trim.push(coloured(new BoxGeometry(0.48, 0.11, 0.03).translate(0, 0.52, z), [0.7, 0.7, 0.68]));
-  return { paint: mergeGeometries([coloured(body, [1, 1, 1]), coloured(roof, [1, 1, 1])])!, trim: mergeGeometries(trim)! };
-}
+/** From this far on a parked car is drawn with an eighth of its triangles, m; on low and lowest quality from here on. */
+const FAR_CAR = { usual: 60, low: 30 } as const;
 
 /** How wide the lines of a car park are, m. */
 const BAY_LINE = 0.12;
@@ -776,19 +690,21 @@ export interface StreetSource {
 /** The kinds of obstacles this layer draws. */
 export type StreetRules = Pick<ObstacleRules, 'parkedCars' | 'streetLamps' | 'streetFurniture'>;
 
-const nothing = (): Furniture => ({ cars: [], lamps: [], kerbs: [], bars: [], bays: [], ...noFurniture() });
+const nothing = (): Furniture => ({ cars: [], lamps: [], kerbs: [], bars: [], bays: [], ...noFurniture(), ...noDetails() });
 
 /** The instanced meshes: what each draws, how many it has room for at first, and whether it throws a shadow. */
 const MESHES = [
-  { name: 'car-paint', list: 'cars', body: 'hatchback', room: 128, shadow: true },
-  { name: 'car-trim', list: 'cars', body: 'hatchback', room: 128, shadow: false },
-  { name: 'estate-paint', list: 'cars', body: 'estate', room: 64, shadow: true },
-  { name: 'estate-trim', list: 'cars', body: 'estate', room: 64, shadow: false },
-  { name: 'tall-paint', list: 'cars', body: 'tall', room: 64, shadow: true },
-  { name: 'tall-trim', list: 'cars', body: 'tall', room: 64, shadow: false },
-  { name: 'car-far', list: 'cars', body: 'hatchback', far: true, room: 64, shadow: true },
+  { name: 'hatchback', list: 'cars', body: 'hatchback', room: 64, shadow: true },
+  { name: 'estate', list: 'cars', body: 'estate', room: 32, shadow: true },
+  { name: 'saloon', list: 'cars', body: 'saloon', room: 32, shadow: true },
+  { name: 'tall', list: 'cars', body: 'tall', room: 32, shadow: true },
+  { name: 'van', list: 'cars', body: 'van', room: 32, shadow: true },
+  { name: 'hatchback-far', list: 'cars', body: 'hatchback', far: true, room: 64, shadow: true },
   { name: 'estate-far', list: 'cars', body: 'estate', far: true, room: 64, shadow: true },
+  { name: 'saloon-far', list: 'cars', body: 'saloon', far: true, room: 64, shadow: true },
   { name: 'tall-far', list: 'cars', body: 'tall', far: true, room: 64, shadow: true },
+  { name: 'van-far', list: 'cars', body: 'van', far: true, room: 32, shadow: true },
+  { name: 'car-shade', list: 'cars', room: 64, shadow: false },
   { name: 'lamps', list: 'lamps', room: 64, shadow: true },
   { name: 'crossings', list: 'bars', room: 128, shadow: false },
   { name: 'parking-lines', list: 'bays', room: 256, shadow: false },
@@ -797,15 +713,24 @@ const MESHES = [
   { name: 'fountains', list: 'fountains', room: 16, shadow: true },
   { name: 'bus-stops', list: 'stops', room: 16, shadow: true },
   { name: 'bus-shelters', list: 'shelters', room: 16, shadow: true },
+  { name: 'covers', list: 'covers', room: 64, shadow: false },
+  { name: 'grates', list: 'grates', room: 128, shadow: false },
+  { name: 'patches', list: 'patches', room: 64, shadow: false },
+  { name: 'road-signs', list: 'signs', room: 64, shadow: true },
+  { name: 'bins', list: 'bins', room: 32, shadow: true },
 ] as const satisfies readonly { name: string; list: keyof Furniture; body?: CarBody; far?: true; room: number; shadow: boolean }[];
 type MeshName = (typeof MESHES)[number]['name'];
-const CAR_MESHES: Readonly<Record<CarBody, Record<'near' | 'far', readonly MeshName[]>>> = {
-  hatchback: { near: ['car-paint', 'car-trim'], far: ['car-far'] },
-  estate: { near: ['estate-paint', 'estate-trim'], far: ['estate-far'] },
-  tall: { near: ['tall-paint', 'tall-trim'], far: ['tall-far'] },
-};
-/** The kinds of street-furniture.ts, whose shapes all look towards −z. */
-const isFurniture = (kind: keyof Furniture): kind is keyof StreetFurniture => kind in noFurniture();
+/** Something for the near and the far shape of every kind of car, by the names of their meshes. */
+const carsOf = <T>(near: (body: CarBody) => T, far: (body: CarBody) => T): Record<CarBody | `${CarBody}-far`, T> => Object.fromEntries(CAR_BODIES.flatMap(([body]) => [[body, near(body)], [`${body}-far`, far(body)]])) as Record<CarBody | `${CarBody}-far`, T>;
+/** The kinds whose shapes all look towards −z: those of street-furniture.ts, signs and bins. */
+const looksAhead = (kind: keyof Furniture): kind is keyof StreetFurniture | 'signs' | 'bins' => kind in noFurniture() || kind === 'signs' || kind === 'bins';
+
+/** The place of what stands and looks along −z. */
+const ahead = (m: Matrix4, s: Standing): Matrix4 => m.set(-s.dz, 0, -s.dx, s.x, 0, 1, 0, s.y, s.dx, 0, -s.dz, s.z, 0, 0, 0, 1);
+/** What falls over when a vehicle runs into it, and how high above the ground its middle lies then, m. */
+const FALLING = ['signs', 'bins'] as const;
+const FALLING_REST = { signs: 0.06, bins: 0.2 } as const;
+const placeOf = (s: Standing): string => `${s.x} ${s.z}`;
 
 /** The lists of `Furniture` whose things two circles can both have. */
 const KINDS_OF_THINGS = Object.keys(nothing()) as (keyof Furniture)[];
@@ -834,6 +759,8 @@ class Circle {
   fresh = false;
   /** Another circle met this one when it was last drawn. */
   shares = false;
+  /** At low and lowest quality: only the nearest cars in detail. */
+  plain = false;
 
   meets(o: Circle): boolean {
     return this !== o && !!this.reach && !!o.reach && Math.hypot(this.last.x - o.last.x, this.last.z - o.last.z) < this.reach + o.reach + 2 * BEYOND;
@@ -876,26 +803,26 @@ export class StreetLife implements TrunkSource {
   private rules: StreetRules = { parkedCars: { share: 1, solid: true }, streetLamps: { share: 1, solid: true }, streetFurniture: { share: 1, solid: true } };
   private origin = NO_ORIGIN;
   private raised = true;
+  private detailed = true;
+  /** The signs and bins that were run over, by their place. */
+  private readonly fallen = new Map<string, Fall>();
+  /** Until when some of them are on their way down, ms, and the time now. */
+  private falling = -Infinity;
+  private now = 0;
+  /** Where each player was in the frame before. */
+  private readonly were: { x: number; z: number; t: number }[] = [];
 
   /** `fade`: patches the materials like the rest of the world (lighting.ts); `light`: the lamps' light, black by day. */
   constructor(fade?: (m: Material) => void, light: { value: Vector3 } = { value: new Vector3() }) {
     this.root.name = 'street-life';
     still(this.root);
-    const [car, estate, tall] = [parkedCarGeometry('hatchback'), parkedCarGeometry('estate'), parkedCarGeometry('tall')];
-    const paint = new MeshPhongMaterial({ vertexColors: true, specular: 0x555555, shininess: 70, name: 'car-paint' });
-    const trim = new MeshPhongMaterial({ vertexColors: true, specular: 0x8a9099, shininess: 90, name: 'car-trim' });
+    const car = carMaterial();
+    const shade = carShade();
     // paint on the road, which itself lies a little in front of the ground in depth
     const lines = new MeshLambertMaterial({ vertexColors: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8, name: 'crossings' });
     this.geometries = {
-      'car-paint': car.paint,
-      'car-trim': car.trim,
-      'estate-paint': estate.paint,
-      'estate-trim': estate.trim,
-      'tall-paint': tall.paint,
-      'tall-trim': tall.trim,
-      'car-far': farCarGeometry('hatchback'),
-      'estate-far': farCarGeometry('estate'),
-      'tall-far': farCarGeometry('tall'),
+      ...carsOf((body) => carGeometry(body), (body) => carGeometry(body, true)),
+      'car-shade': shade.geometry,
       lamps: lampGeometry(),
       crossings: barGeometry(),
       'parking-lines': barGeometry(BAY_LINE),
@@ -903,18 +830,17 @@ export class StreetLife implements TrunkSource {
       fountains: fountainGeometry(),
       'bus-stops': stopGeometry(),
       'bus-shelters': shelterGeometry(),
+      covers: decalGeometry('covers'),
+      grates: decalGeometry('grates'),
+      patches: decalGeometry('patches'),
+      'road-signs': signGeometry(),
+      bins: binGeometry(),
     };
     const plain = new MeshLambertMaterial({ vertexColors: true, name: 'street-furniture' });
+    const decals = decalMaterial();
     this.materials = {
-      'car-paint': paint,
-      'car-trim': trim,
-      'estate-paint': paint,
-      'estate-trim': trim,
-      'tall-paint': paint,
-      'tall-trim': trim,
-      'car-far': paint,
-      'estate-far': paint,
-      'tall-far': paint,
+      ...carsOf(() => car, () => car),
+      'car-shade': shade.material,
       lamps: new MeshLambertMaterial({ vertexColors: true, name: 'lamps' }),
       crossings: lines,
       'parking-lines': lines,
@@ -923,16 +849,19 @@ export class StreetLife implements TrunkSource {
       fountains: plain,
       'bus-stops': plain,
       'bus-shelters': plain,
+      covers: decals,
+      grates: decals,
+      patches: decals,
+      'road-signs': signMaterial(),
+      bins: plain,
     };
     wearPaint(lines);
-    mirrorSky(paint, 0.05, 0.75);
-    mirrorSky(trim, 0.1, 0.75);
     shineAtNight(this.materials.lamps, light);
     lightSignals(this.materials['traffic-lights'], this.cycle);
-    // (kerbs, crossings and the lines of car parks are part of the street, which stays clear)
+    // (kerbs, crossings, covers and the lines of car parks are part of the street, which stays clear)
     fade?.(this.kerbLook);
     for (const m of new Set(Object.values(this.materials))) {
-      if (m !== lines) snowOn(m);
+      if (m !== lines && m !== decals && m !== shade.material) snowOn(m);
       fade?.(m);
     }
   }
@@ -958,9 +887,57 @@ export class StreetLife implements TrunkSource {
     for (const c of this.circles) Object.assign(c, { search: undefined, version: -1, time: -Infinity });
   }
 
+  /** Whether the small things are there (street-details.ts), and the nearest parked cars have all their detail: from the next search on. */
+  get details(): boolean {
+    return this.detailed;
+  }
+  set details(on: boolean) {
+    if (on === this.detailed) return;
+    this.detailed = on;
+    for (const c of this.circles) Object.assign(c, { search: undefined, version: -1, time: -Infinity });
+  }
+
   /** The time of the traffic lights, ms. */
   setTime(now: number): void {
     this.cycle.value = (now / 1000 / CYCLE.seconds) % 1;
+  }
+
+  /** Signs and bins that a driving player runs into fall over, and lie there. */
+  runInto(players: readonly { focus: Point3Like; drives: boolean }[], now: number): void {
+    this.now = now;
+    for (let i = 0; i < players.length; i++) {
+      const { focus, drives } = players[i]!;
+      const was = (this.were[i] ??= { x: focus.x, z: focus.z, t: now });
+      const dt = (now - was.t) / 1000;
+      const [vx, vz] = [(focus.x - was.x) / dt, (focus.z - was.z) / dt];
+      Object.assign(was, { x: focus.x, z: focus.z, t: now });
+      if (!drives || !(dt > 0 && dt < 0.5) || (!vx && !vz)) continue;
+      for (const { items } of this.circles)
+        for (const kind of FALLING)
+          for (const s of items[kind]) {
+            if (Math.abs(s.x - focus.x) > 3 || Math.abs(s.z - focus.z) > 3 || Math.abs(s.y - focus.y) > 3 || ('sign' in s && s.sign === 'no-parking')) continue;
+            const key = placeOf(s);
+            const f = this.fallen.has(key) ? undefined : fallOf(s, focus.x, focus.z, vx, vz, now);
+            if (!f) continue;
+            this.fallen.set(key, f);
+            this.falling = now + FALL_MS;
+          }
+    }
+    if (now > this.falling + 100) return;
+    for (const c of this.circles) this.lean(c);
+  }
+
+  /** Puts the signs and bins of a circle that were run over where they are now. */
+  private lean({ items, meshes }: Circle): void {
+    const m = new Matrix4();
+    for (const kind of FALLING)
+      items[kind].forEach((s, i) => {
+        const f = this.fallen.get(placeOf(s));
+        const mesh = f && meshes.get(kind === 'signs' ? 'road-signs' : kind);
+        if (!mesh) return;
+        mesh.setMatrixAt(i, fell(ahead(m, s), s, f, this.now, FALLING_REST[kind]));
+        mesh.instanceMatrix.needsUpdate = true;
+      });
   }
 
   /** Puts the cars and lamps around the cameras; cheap while each stays within `REFRESH` m and nothing new is loaded (`force`: in any case). */
@@ -997,7 +974,7 @@ export class StreetLife implements TrunkSource {
     const begin = (): void => {
       this.origin = src.origin ?? NO_ORIGIN;
       this.detail.value = src.detail?.() ?? null;
-      c.search = { work: furnishing(src.roads, eye.x, eye.z, reach, src.ground, src.terrain, src.mapped, src.yellowAt, this.origin, src.crossings, this.raised && !plain), eye: new Vector3().copy(eye), version: src.version(), time: now };
+      c.search = { work: furnishing(src.roads, eye.x, eye.z, reach, src.ground, src.terrain, src.mapped, src.yellowAt, this.origin, src.crossings, this.raised && !plain, this.detailed && !plain), eye: new Vector3().copy(eye), version: src.version(), time: now };
     };
     // the first time, and with another reach, all at once
     const whole = force || reach !== c.reach;
@@ -1019,6 +996,7 @@ export class StreetLife implements TrunkSource {
     c.time = search.time;
     c.reach = reach;
     c.fresh = true;
+    c.plain = plain;
     c.all = step.value;
     if (plain) c.all = { ...c.all, bars: [], bays: [] };
     return true;
@@ -1049,7 +1027,7 @@ export class StreetLife implements TrunkSource {
     const kept = <T extends { x: number; z: number }>(list: T[], share: number): T[] => (share >= 1 ? list : list.filter((i) => keeps(i, share, this.origin)));
     c.items = { ...all, cars: kept(parkedCars.offCrossings ? all.cars.filter((car) => !car.onCrossing) : all.cars, parkedCars.share), lamps: kept(all.lamps, streetLamps.share) };
     // (a shelter goes with its stop: all of these or none)
-    if (!streetFurniture.share) Object.assign(c.items, noFurniture());
+    if (!streetFurniture.share) Object.assign(c.items, noFurniture(), { signs: [], bins: [] });
     this.fill(c);
   }
 
@@ -1097,10 +1075,12 @@ export class StreetLife implements TrunkSource {
     const { items, last, meshes: drawn } = circle;
     const { cars, lamps, kerbs, bars, bays, signals } = items;
     const sphere = new Sphere(last.clone(), circle.reach * 1.5);
-    const bodies: Record<CarBody, Record<'near' | 'far', Parked[]>> = { hatchback: { near: [], far: [] }, estate: { near: [], far: [] }, tall: { near: [], far: [] } };
-    for (const c of cars) bodies[c.body][Math.hypot(c.x - last.x, c.z - last.z) < FAR_CAR ? 'near' : 'far'].push(c);
-    for (const { name, list, room, shadow, ...of } of MESHES) {
-      const { length } = 'body' in of ? bodies[of.body]['far' in of ? 'far' : 'near'] : items[list];
+    const bodies: Record<CarBody | `${CarBody}-far`, Parked[]> = carsOf(() => [] as Parked[], () => [] as Parked[]);
+    const close = !this.detailed ? 0 : circle.plain ? FAR_CAR.low : FAR_CAR.usual;
+    for (const c of cars) bodies[Math.hypot(c.x - last.x, c.z - last.z) < close ? c.body : (`${c.body}-far` as const)].push(c);
+    const near = CAR_BODIES.flatMap(([body]) => bodies[body]);
+    for (const { name, list, room, shadow } of MESHES) {
+      const { length } = name in bodies ? bodies[name as keyof typeof bodies] : name === 'car-shade' ? near : items[list];
       if (!length && !drawn.has(name)) continue;
       const mesh = this.meshOf(circle, name, length, room, shadow);
       mesh.count = length;
@@ -1114,29 +1094,31 @@ export class StreetLife implements TrunkSource {
     const back = new Vector3();
     const colour = new Color();
     const posts = drawn.get('lamps');
-    for (const { body, at } of CAR_BODIES.flatMap(([body]) => (['near', 'far'] as const).map((at) => ({ body, at })))) {
-      const meshes = CAR_MESHES[body][at].map((name) => drawn.get(name)!);
-      bodies[body][at].forEach((c, i) => {
+    let shaded = 0;
+    for (const name of Object.keys(bodies) as (keyof typeof bodies)[]) {
+      const mesh = drawn.get(name)!;
+      bodies[name].forEach((c, i) => {
         back.set(-c.dx, -c.dy, -c.dz);
         side.set(0, 1, 0).cross(back).normalize();
         up.crossVectors(back, side);
         m.makeBasis(side, up, back).setPosition(c.x, c.y, c.z);
-        for (const mesh of meshes) mesh.setMatrixAt(i, m);
-        // (the first one is painted)
-        meshes[0]!.setColorAt(i, paintOf(c.paint, colour));
+        mesh.setMatrixAt(i, m);
+        mesh.setColorAt(i, paintOf(c.paint, colour));
+        if (!name.endsWith('-far')) drawn.get('car-shade')!.setMatrixAt(shaded++, m);
       });
     }
     lamps.forEach((l, i) => {
       m.makeBasis(side.set(l.dx, 0, l.dz), up.set(0, 1, 0), back.set(-l.dz, 0, l.dx)).setPosition(l.x, l.y, l.z);
       posts!.setMatrixAt(i, m);
     });
-    const lay = (name: MeshName, list: readonly Strip[]): void =>
+    const lay = (name: MeshName, list: readonly (Strip & Partial<Decal>)[]): void =>
       list.forEach((k, i) => {
         // along z with its length, across as its tilt says
         back.set(k.dx, k.dy, k.dz);
         side.set(0, 1, 0).cross(back).normalize();
         if (k.tilt) side.setY(k.tilt).normalize();
         up.crossVectors(back, side).normalize();
+        if (k.wide) side.multiplyScalar(k.wide);
         drawn.get(name)!.setMatrixAt(i, m.makeBasis(side, up, back).setPosition(k.x, k.y, k.z));
       });
     circle.dropKerbs();
@@ -1149,14 +1131,19 @@ export class StreetLife implements TrunkSource {
     }
     lay('crossings', bars);
     lay('parking-lines', bays);
+    lay('covers', items.covers);
+    lay('grates', items.grates);
+    lay('patches', items.patches);
+    items.signs.forEach((o, i) => drawn.get('road-signs')!.setColorAt(i, colour.setRGB(signCell(o.sign), 0, 0)));
     bars.forEach((b, i) => drawn.get('crossings')!.setColorAt(i, b.yellow ? YELLOW : WHITE));
     for (const { name, list } of MESHES)
-      if (isFurniture(list))
+      if (looksAhead(list))
         items[list].forEach((s, i) => {
-          // looking along −z
-          m.makeBasis(side.set(-s.dz, 0, s.dx), up.set(0, 1, 0), back.set(-s.dx, 0, -s.dz)).setPosition(s.x, s.y, s.z);
-          drawn.get(name)!.setMatrixAt(i, m);
+          drawn.get(name)!.setMatrixAt(i, ahead(m, s));
         });
+    // (what lies there already; far from everyone it stands again)
+    if (this.fallen.size > 200) this.fallen.clear();
+    if (this.fallen.size) this.lean(circle);
     if (signals.length) {
       const phase = circle.signals.getAttribute(PHASE) as InstancedBufferAttribute;
       signals.forEach((s, i) => phase.setX(i, s.phase));
@@ -1179,7 +1166,10 @@ export class StreetLife implements TrunkSource {
   dispose(): void {
     for (const c of this.circles.splice(0)) c.dispose();
     for (const g of Object.values(this.geometries)) g.dispose();
-    for (const m of new Set(Object.values(this.materials))) m.dispose();
+    for (const m of new Set(Object.values(this.materials))) {
+      (m as Partial<MeshLambertMaterial>).map?.dispose();
+      m.dispose();
+    }
     this.kerbLook.dispose();
   }
 }

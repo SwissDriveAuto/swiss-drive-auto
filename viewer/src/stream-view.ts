@@ -16,6 +16,8 @@ export interface WorldView {
   height?: number;
   /** They are in the air: what they need is loaded after what those on the ground need. */
   flies?: boolean;
+  /** They drive: road signs and bins fall over where the vehicle runs into them. */
+  drives?: boolean;
 }
 
 /** A view that moved by more than this, m, or turned by more than this angle (its cosine) may need other tiles. */
@@ -29,6 +31,7 @@ export class StreamView implements View {
   focal = 0;
   /** In the air, while somebody else is on the ground: their loads wait for the others'. */
   yields = false;
+  drives = false;
   /** Where the camera will be in about `LOOKAHEAD_S`, in plan. */
   readonly ahead = { x: 0, z: 0 };
   /** Where `WorldStreamer.groundOpenings` looked last for this view, and whether it was finished. */
@@ -73,8 +76,9 @@ export class StreamView implements View {
   }
 
   /** Takes over this frame's camera; `height`: that of the whole picture, pixels. */
-  aim({ focus, height }: WorldView, whole: number, now: number): void {
+  aim({ focus, height, drives }: WorldView, whole: number, now: number): void {
     const cam = this.camera as PerspectiveCamera;
+    this.drives = drives ?? false;
     cam.getWorldPosition(this.eye);
     this.focus.copy(focus);
     this.track(now);

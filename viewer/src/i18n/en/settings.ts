@@ -273,6 +273,8 @@ export const settings = {
   'settings.option.photoLeaves.note': 'photographed leaves, fir branches and bark on the trees; medium and high only, costs some time in parks and woods',
   'settings.option.pavements.label': 'Raised pavements',
   'settings.option.pavements.note': 'kerbs and pavements a step above the street, close to you; medium and high only',
+  'settings.option.streetDetails.label': 'Street details',
+  'settings.option.streetDetails.note': 'road signs, drain covers and litter bins in towns (medium and high), and parked cars in full detail close to you',
   'settings.option.softShade.label': 'Soft shade at walls',
   'settings.option.softShade.note': 'the ground is darker at the foot of buildings, so that they stand on it; medium and high only',
   'settings.option.sky.label': 'Clouds and haze',

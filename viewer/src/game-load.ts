@@ -166,6 +166,7 @@ export function makeGameLoad(host: GameLoadHost) {
       w.pavements = wo.pavements;
       w.softShade = wo.softShade;
       w.photoLeaves = wo.photoLeaves;
+      w.streetDetails = wo.streetDetails;
       w.treeSeason = treeSeason(wo);
       w.roads.visible = showRoads();
       applied.buildingStyle = w.setBuildingStyle(applied.buildingStyle);

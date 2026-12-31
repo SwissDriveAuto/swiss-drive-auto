@@ -946,6 +946,13 @@ export class WorldStreamer implements Scenery {
   set pavements(on: boolean) {
     this.street.pavements = on;
   }
+  /** Whether covers, signs and bins are in the streets, and the nearest parked cars have all their detail. */
+  get streetDetails(): boolean {
+    return this.street.details;
+  }
+  set streetDetails(on: boolean) {
+    this.street.details = on;
+  }
   /** Whether the ground has a soft shade at the foot of buildings (medium and high). */
   get softShade(): boolean {
     return this.footShade.on;
@@ -2361,7 +2368,8 @@ export class WorldStreamer implements Scenery {
 
   /** What the land cover says beside a street: the paved share, and the room to the nearest building or road; undefined where it is not loaded, or nothing may stand. */
   private streetGround(x: number, z: number): StreetGround | undefined {
-    if (this.closedAt(x, z)) return undefined;
+    // (nor a lamp or a car on the tracks beside a street)
+    if (this.closedAt(x, z) || this.rails?.onBallast(x, z, BALLAST_HALF)) return undefined;
     const c = this.coverAt(x, z);
     const g = c && this.readyGround(c.node.id);
     if (!c || !g) return undefined;
@@ -2532,6 +2540,7 @@ export class WorldStreamer implements Scenery {
     this.treeView.now = now;
     this.treeView.worldNow = worldNow;
     this.street.setTime(worldNow);
+    this.street.runInto(this.views, now);
     const b = this.budget;
     const fresh = !this.choiceHolds(now);
     const { wanted, needed } = fresh ? this.choose(now, b) : this.choice!;

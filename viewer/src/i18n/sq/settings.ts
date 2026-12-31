@@ -275,6 +275,8 @@ export const settings: Messages<typeof en> = {
   'settings.option.photoLeaves.note': 'gjethe, degë bredhi dhe lëvore të fotografuara në pemë; vetëm mesatare dhe e lartë, kushton pak kohë në parqe dhe pyje',
   'settings.option.pavements.label': 'Trotuare të ngritura',
   'settings.option.pavements.note': 'bordura dhe trotuare një shkallë mbi rrugë, pranë teje; vetëm mesatare dhe e lartë',
+  'settings.option.streetDetails.label': 'Detaje në rrugë',
+  'settings.option.streetDetails.note': 'shenja rrugore, kapakë pusetash dhe kosha mbeturinash në vendbanime (mesatare dhe e lartë), dhe makina të parkuara me të gjitha detajet pranë teje',
   'settings.option.softShade.label': 'Hije e butë pranë mureve',
   'settings.option.softShade.note': 'toka është më e errët në këmbë të ndërtesave, që ato të qëndrojnë mbi të; vetëm mesatare dhe e lartë',
   'settings.option.sky.label': 'Retë dhe mjegulla',

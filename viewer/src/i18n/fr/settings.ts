@@ -275,6 +275,8 @@ export const settings: Messages<typeof en> = {
   'settings.option.photoLeaves.note': 'feuilles, branches de sapin et écorce photographiées sur les arbres ; moyenne et haute seulement, coûte un peu de temps dans les parcs et les bois',
   'settings.option.pavements.label': 'Trottoirs surélevés',
   'settings.option.pavements.note': 'des bordures et des trottoirs une marche au-dessus de la rue, près de toi ; moyenne et haute seulement',
+  'settings.option.streetDetails.label': 'Détails dans les rues',
+  'settings.option.streetDetails.note': 'panneaux routiers, plaques d’égout et poubelles dans les localités (moyenne et haute), et voitures garées avec tous leurs détails près de toi',
   'settings.option.softShade.label': 'Ombre douce au pied des murs',
   'settings.option.softShade.note': 'le sol est plus sombre au pied des bâtiments, pour qu’ils y soient bien posés ; moyenne et haute seulement',
   'settings.option.sky.label': 'Nuages et brume',

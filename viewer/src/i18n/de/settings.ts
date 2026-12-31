@@ -275,6 +275,8 @@ export const settings: Messages<typeof en> = {
   'settings.option.photoLeaves.note': 'fotografierte Blätter, Tannenäste und Rinde an den Bäumen; nur mittel und hoch, kostet in Parks und Wäldern etwas Zeit',
   'settings.option.pavements.label': 'Erhöhte Trottoirs',
   'settings.option.pavements.note': 'Randsteine und Trottoirs eine Stufe über der Strasse, in deiner Nähe; nur mittel und hoch',
+  'settings.option.streetDetails.label': 'Details in den Strassen',
+  'settings.option.streetDetails.note': 'Verkehrsschilder, Schachtdeckel und Abfalleimer in Ortschaften (mittel und hoch), und parkierte Autos mit allen Details in deiner Nähe',
   'settings.option.softShade.label': 'Weicher Schatten an Mauern',
   'settings.option.softShade.note': 'der Boden ist am Fuss der Gebäude dunkler, so dass sie auf ihm stehen; nur mittel und hoch',
   'settings.option.sky.label': 'Wolken und Dunst',

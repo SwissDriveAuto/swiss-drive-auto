@@ -254,6 +254,7 @@ export function makeGameFrame(host: GameFrameHost) {
       v.camera = s.camera;
       v.focus = seatPosition(s);
       v.flies = seats.length > 1 && seatFlies(s);
+      v.drives = !!s.driving?.active && !seatFlies(s);
       if (parts.length > 1) v.height = parts[i]!.height * renderer.getPixelRatio();
       else delete v.height;
     }

@@ -275,6 +275,8 @@ export const settings: Messages<typeof en> = {
   'settings.option.photoLeaves.note': 'ağaçlarda fotoğraflanmış yapraklar, köknar dalları ve kabuk; yalnızca orta ve yüksek, parklarda ve ormanlarda biraz zaman harcar',
   'settings.option.pavements.label': 'Yükseltilmiş kaldırımlar',
   'settings.option.pavements.note': 'yakınında, sokağın bir basamak üstünde bordürler ve kaldırımlar; yalnızca orta ve yüksek',
+  'settings.option.streetDetails.label': 'Sokak ayrıntıları',
+  'settings.option.streetDetails.note': 'yerleşim yerlerinde trafik işaretleri, rögar kapakları ve çöp kutuları (orta ve yüksek), yakınında da tüm ayrıntılarıyla park etmiş arabalar',
   'settings.option.softShade.label': 'Duvar diplerinde yumuşak gölge',
   'settings.option.softShade.note': 'binaların dibinde zemin daha koyudur, böylece binalar yere oturur; yalnızca orta ve yüksek',
   'settings.option.sky.label': 'Bulutlar ve pus',

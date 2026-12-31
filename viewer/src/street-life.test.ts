@@ -5,8 +5,9 @@ import type { RoadCentreline } from '../../tools/map/types.ts';
 import { RoadNetwork } from './roadnet.ts';
 import { StreetObjects } from './street-objects.ts';
 import type { MapObject } from '../../tools/map/world/objects-format.ts';
+import { CAR_BODIES } from './parked-cars.ts';
 import { lampGeometry } from './street-furniture.ts';
-import { CAR_OFFSET, farCarGeometry, furnish, keeps, ZEBRA, LAMP_OFFSET, parkedCarGeometry, StreetLife, type StreetGround } from './street-life.ts';
+import { CAR_OFFSET, furnish, keeps, ZEBRA, LAMP_OFFSET, StreetLife, type StreetGround } from './street-life.ts';
 
 const street = (over: Partial<RoadCentreline> = {}): RoadCentreline => ({ kind: '4m Strasse', surface: 'paved', width: 5, carried: false, points: [-200, 10, 0, 200, 10, 0], ...over });
 /** A town: everything beside the street is paved and free. */
@@ -83,20 +84,7 @@ test('kerbs run along paved sides; crossings lie across the street before a junc
   assert.equal(wild.kerbs.length + wild.bars.length, 0);
 });
 
-test('every kind of car stands on its wheels and fits the same place; the lamp stands on the ground', () => {
-  const heights = (['hatchback', 'estate', 'tall'] as const).map((kind) => {
-    const { paint, trim } = parkedCarGeometry(kind);
-    const car = new Box3().setFromBufferAttribute(paint.getAttribute('position') as never).union(new Box3().setFromBufferAttribute(trim.getAttribute('position') as never));
-    assert.ok(Math.abs(car.min.y) < 0.01 && car.max.y > 1.4 && car.max.y < 1.8);
-    const size = car.getSize(new Vector3());
-    assert.ok(size.x > 1.7 && size.x < 2.1 && size.z > 4 && size.z < 4.3);
-    assert.ok((paint.getAttribute('position').count + trim.getAttribute('position').count) / 3 < 1600);
-    const far = farCarGeometry(kind).getAttribute('position');
-    const small = new Box3().setFromBufferAttribute(far as never);
-    assert.ok(far.count < (paint.getAttribute('position').count + trim.getAttribute('position').count) / 4 && Math.abs(small.max.y - car.max.y) < 0.05 && Math.abs(small.max.z - car.max.z) < 0.05);
-    return car.max.y;
-  });
-  assert.ok(heights[2]! > heights[0]! + 0.1);
+test('the lamp stands on the ground', () => {
   const lamp = new Box3().setFromBufferAttribute(lampGeometry().getAttribute('position') as never);
   assert.ok(Math.abs(lamp.min.y) < 1e-6);
   assert.ok(lamp.max.x > 2);
@@ -185,7 +173,7 @@ test('the rules hide and free the cars and lamps at once, with the camera still,
   life.setRules({ parkedCars: gone, streetLamps: gone, streetFurniture: stands });
   assert.deepEqual([life.count.cars, life.count.lamps, seen().length], [0, 0, 0]);
   assert.equal(life.count.kerbs, all.kerbs, 'what does not collide stays');
-  for (const m of life.root.children) if (['car-paint', 'car-trim', 'lamps'].includes(m.name)) assert.equal(m.visible, false, m.name);
+  for (const m of life.root.children) if (/^(hatchback|estate|saloon|tall|van|lamps)/.test(m.name)) assert.equal(m.visible, false, m.name);
   life.setRules({ parkedCars: stands, streetLamps: stands, streetFurniture: stands });
   assert.deepEqual(life.count, all);
   assert.deepEqual(seen(), before);
@@ -302,13 +290,13 @@ test('no car in a mapped place on a painted crossing, in a junction or on anothe
   assert.ok(!furnish(new RoadNetwork([street()]), 0, 0, 150, town, () => 10, mapped({ kind: 'parking-space', osm: 'w1', x: lamp.x + 0.5, z: lamp.z, heading: 0 })).lamps.some((l) => l.x === lamp.x));
 });
 
-test('a car park has its lines on both sides of each place, also where no car stands, and three kinds of cars', () => {
+test('a car park has its lines on both sides of each place, also where no car stands, and every kind of car', () => {
   const list = bays(-100, 100, 40).map((o, i): MapObject => ({ ...o, lines: i ? 'left' : 'both' }));
   const src = { roads: new RoadNetwork([street()]), ground: town, terrain: (_x: number, z: number) => 10 + (z - 40) * 0.1, mapped: mapped(...list, ...[-80, -40, 0, 40, 80].map((x) => piece(x))), version: () => 1 };
   const f = furnish(src.roads, 0, 0, 150, src.ground, src.terrain, src.mapped);
   const parked = f.cars.filter((c) => c.z === 40);
   assert.ok(parked.length > 20 && parked.length < list.length);
-  assert.deepEqual([...new Set(parked.map((c) => c.body))].sort(), ['estate', 'hatchback', 'tall']);
+  assert.deepEqual([...new Set(parked.map((c) => c.body))].sort(), ['estate', 'hatchback', 'saloon', 'tall', 'van']);
   // two pieces for each line, on the slope, from the nose of the place to its tail
   assert.equal(f.bays.length, 2 * (list.length + 1));
   assert.deepEqual([...new Set(f.bays.map((b) => Math.round(b.x * 100)))].sort((a, b) => a - b), [...list.map((o) => Math.round((o.x + 1.25) * 100)), Math.round((list[0]!.x - 1.25) * 100)].sort((a, b) => a - b));
@@ -319,14 +307,13 @@ test('a car park has its lines on both sides of each place, also where no car st
   const life = new StreetLife();
   life.update([new Vector3(0, 12, 0)], 'high', src, 0);
   const drawn = (name: string): number => (life.root.children.find((c) => c.name === name) as { count?: number; visible: boolean } | undefined)?.count ?? 0;
-  const near = drawn('car-paint') + drawn('estate-paint') + drawn('tall-paint');
-  assert.ok(near > 0 && near < life.count.cars);
-  assert.equal(near + drawn('car-far') + drawn('estate-far') + drawn('tall-far'), life.count.cars);
-  assert.equal(drawn('estate-trim'), drawn('estate-paint'));
+  const all = (far = ''): number => CAR_BODIES.reduce((n, [body]) => n + drawn(body + far), 0);
+  assert.ok(all() > 0 && all() < life.count.cars);
+  assert.equal(all() + all('-far'), life.count.cars);
   assert.equal(drawn('parking-lines'), life.count.bays);
   // an arcade race: the cars go, the paint stays
   life.setRules({ parkedCars: { share: 0, solid: false }, streetLamps: { share: 1, solid: true }, streetFurniture: { share: 1, solid: true } });
-  assert.deepEqual([life.count.cars, drawn('estate-paint'), life.count.bays > 0], [0, 0, true]);
+  assert.deepEqual([life.count.cars, all(), life.count.bays > 0], [0, 0, true]);
   // detail, as the crossings are
   life.update([new Vector3(0, 12, 0)], 'low', src, 1000);
   assert.equal(life.count.bays, 0);
@@ -348,7 +335,7 @@ test('around two cameras every car, lamp and light stands once, in the shape for
     return out.sort();
   };
   const sum = (a: Record<string, number>, b: Record<string, number>) => Object.fromEntries(Object.entries(a).map(([k, n]) => [k, n + b[k]!]));
-  const near = (life: StreetLife) => life.root.children.filter((c) => c.visible && /^(car|estate|tall)-paint$/.test(c.name)).reduce((n, c) => n + (c as unknown as { count: number }).count, 0);
+  const near = (life: StreetLife) => life.root.children.filter((c) => c.visible && /^(hatchback|estate|saloon|tall|van)$/.test(c.name)).reduce((n, c) => n + (c as unknown as { count: number }).count, 0);
   const one = around(0);
   // far apart: what each of them has alone
   const other = around(2000);
@@ -369,7 +356,8 @@ test('around two cameras every car, lamp and light stands once, in the shape for
   apart.place(1, at(100), 'high', src, 1000);
   assert.deepEqual(trunks(apart), trunks(both));
   // it drives away, and leaves
-  apart.update([at(0), at(2000)], 'high', src, 2000);
+  // (the search takes a few frames on a slow computer)
+  for (let i = 0; i < 200; i++) apart.update([at(0), at(2000)], 'high', src, 2000 + i);
   assert.deepEqual(trunks(apart), [...trunks(one), ...trunks(other)].sort());
   both.update([at(0)], 'high', src, 1000);
   assert.deepEqual([both.count, trunks(both), near(both)], [one.count, trunks(one), near(one)]);
