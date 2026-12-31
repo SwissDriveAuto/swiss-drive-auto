@@ -167,15 +167,15 @@ export function groundDetailData(size = DETAIL_SIZE): { a: Uint8Array; b: Uint8A
 
 /** Colours (linear) of the surfaces. The sky the water reflects comes from the light look (lighting.ts). */
 const PALETTE = {
-  grass: [0.076, 0.112, 0.034],
-  grassDry: [0.12, 0.141, 0.053],
+  grass: [0.084, 0.11, 0.045],
+  grassDry: [0.128, 0.14, 0.063],
   grassAlpine: [0.15, 0.14, 0.07],
   /** The mown grass of a park. */
-  lawn: [0.056, 0.11, 0.023],
+  lawn: [0.063, 0.104, 0.038],
   broadleaf: [0.03, 0.062, 0.016],
   broadleafBare: [0.075, 0.064, 0.052],
   conifer: [0.018, 0.04, 0.02],
-  forestFloor: [0.058, 0.076, 0.028],
+  forestFloor: [0.058, 0.073, 0.03],
   rock: [0.17, 0.16, 0.145],
   scree: [0.25, 0.24, 0.22],
   snow: [0.8, 0.84, 0.9],

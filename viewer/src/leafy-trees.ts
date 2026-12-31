@@ -345,12 +345,12 @@ export interface LeafUniforms {
   vtLeaves: { value: DataTexture | null };
 }
 
-/** Colours (linear) of what the photographs shade: leaves, needles, bark, and × what the light through a leaf has. */
+/** Colours (linear) of what the photographs shade: leaves with the little sky that they mirror, needles, bark, and × what the light through a leaf has. */
 const COLOURS = {
-  leaves: 'vec3(0.068, 0.122, 0.021)',
+  leaves: 'vec3(0.07, 0.115, 0.034)',
   needles: 'vec3(0.036, 0.068, 0.031)',
   bark: 'vec3(0.105, 0.09, 0.072)',
-  through: 'vec3(1.3, 1.25, 0.45)',
+  through: 'vec3(1.28, 1.22, 0.55)',
 } as const;
 /** The colour of the light through a leaf, × that of the leaf. */
 export const THROUGH_LEAVES = COLOURS.through;
@@ -436,7 +436,7 @@ const COLOUR = /* glsl */ `
     // (deep in the crown the gaps are dark, not open)
     if (vtCard.z > 0.5 && vtLeafy < 0.5) l *= 0.4 + 0.6 * smoothstep(0.2, 0.7, vtLeaf.a);
     // leaves in the light are yellower, those behind others cooler
-    diffuseColor.rgb = vtLook.rgb * l * mix(vec3(1.0), mix(vec3(0.84, 0.96, 1.2), vec3(1.12, 1.03, 0.72), clamp(l - 0.5, 0.0, 1.0)), vtLeafy);
+    diffuseColor.rgb = vtLook.rgb * l * mix(vec3(1.0), mix(vec3(0.86, 0.96, 1.15), vec3(1.1, 1.03, 0.84), clamp(l - 0.5, 0.0, 1.0)), vtLeafy);
   }`;
 
 // each leaf turns the light its own way
