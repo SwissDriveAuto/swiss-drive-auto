@@ -23,7 +23,7 @@ import { classifyRoad, hasOldImportLines, type RoadAttributes, type RoadLine } f
 import { readRoads } from '../map/road-rows.ts';
 import { tubeSection } from '../map/tunnels.ts';
 import { buildingModel, cityGml, cleanRing, courtyardRoof, eaveHeight, extendWalls, facadeOf, inset, isBuilding, outlineKind, pitchedRoof, roofStructures, storeys, swissModel, urbanity } from './buildings.ts';
-import { joinRings, LocalMap, maskPolygons, maskRings, type Row } from './features.ts';
+import { joinRings, landTables, LocalMap, maskPolygons, maskRings, type Row } from './features.ts';
 import { cutBlocks, cutOf, EXTRACT_COLLECTION, type Osmium } from './cut.ts';
 import { builtCover, checkOutput, namedScene, readAround, readBlock, run } from './main.ts';
 import { heightTiff, SourcePackage, writeGeoPackage, zipOne } from './package.ts';
@@ -97,6 +97,20 @@ test('an extract keeps the ways that touch the box whole, and the tagged nodes i
   } finally {
     await rm(dir, { recursive: true });
   }
+});
+
+test('the rails of a tram lie flush in paving, unless the map gives them a bed of their own', () => {
+  const nodes: Record<number, [number, number]> = {};
+  const ways = [{ railway: 'tram' }, { railway: 'tram', surface: 'grass' }, { railway: 'tram', surface: 'ballast' }, { railway: 'tram', embedded: 'no' }, { railway: 'tram', bridge: 'yes' }, { railway: 'rail' }] as Tags[];
+  const lines = ways.map((tags, i) => {
+    const refs = [2 * i + 1, 2 * i + 2];
+    nodes[refs[0]!] = [0, 100 * i];
+    nodes[refs[1]!] = [50, 100 * i];
+    return { id: i + 1, refs, tags };
+  });
+  const tables = landTables(new LocalMap(extract(nodes, lines), tmercConverter(FRAME)));
+  assert.deepEqual(tables.tlm_oev_eisenbahn!.map((r) => [r.values.auf_strasse, r.values.kunstbaute]), [['Wahr', 'Keine'], ['Wahr', 'Keine'], ['Falsch', 'Keine'], ['Falsch', 'Keine'], ['Falsch', 'Bruecke'], ['Falsch', 'Keine']]);
+  assert.deepEqual(tables.tlm_areale_verkehrsareal!.map((r) => r.values.objektart), ['Verkehrsflaeche', 'Gleisareal', 'Gleisareal', 'Gleisareal']);
 });
 
 test('an extract keeps what crosses or holds the box without a node in it, not what only passes near', async () => {
