@@ -30,6 +30,8 @@ export interface CityBuilding {
   roofColour?: string;
   wallColour?: string;
   facade?: FacadeMaterial;
+  /** The storeys of a representative building, where the source names it as one (generic attribute `GRAND`). */
+  grand?: number;
   /** Height of the ground floor above the sea, m, where the source says it (generic attribute `FLOOR`). */
   floor?: number;
 }
@@ -116,9 +118,10 @@ export function parseMember(xml: string): CityBuilding | undefined {
   const roofColour = hex('ROOF_COLOUR');
   const wallColour = hex('WALL_COLOUR');
   const facade = FACADE_MATERIALS.find((m) => m === text('FACADE'));
+  const grand = Number(text('GRAND'));
   const level = text('FLOOR');
   const floor = level && Number.isFinite(Number(level)) ? Number(level) : undefined;
-  return { id: head[1]!, egids, surfaces, ...(floor !== undefined ? { floor } : {}), ...(roofColour ? { roofColour } : {}), ...(wallColour ? { wallColour } : {}), ...(facade ? { facade } : {}) };
+  return { id: head[1]!, egids, surfaces, ...(floor !== undefined ? { floor } : {}), ...(roofColour ? { roofColour } : {}), ...(wallColour ? { wallColour } : {}), ...(facade ? { facade } : {}), ...(grand >= 1 ? { grand } : {}) };
 }
 
 /** Horizontal bounding rectangle of a building's geometry. */
