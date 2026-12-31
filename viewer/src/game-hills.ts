@@ -6,7 +6,7 @@ import { Vector3, type Scene } from 'three';
 import type { Driving } from './drive.ts';
 import { othersVehicles, type Seat } from './game-seat.ts';
 import type { GameState } from './game-state.ts';
-import { HILL_STRENGTHS, type JumpHill } from './jump-hill.ts';
+import { heightAround, HILL_STRENGTHS, type JumpHill } from './jump-hill.ts';
 import { HillMeshes } from './jump-hill-mesh.ts';
 import { JumpHills, type HillMap } from './jump-hills.ts';
 import { t } from './locale.ts';
@@ -117,14 +117,8 @@ export function makeGameHills({ game, scene, world, say, sayShort, strength, sav
   const useStrengths = () => {
     for (const seat of game.seats) hills.strengthen(seat, HILL_STRENGTHS[strengthOf(seat)]!);
   };
-  /** Where the picture of `hill` lies at (x, z); beside the edge of its roof as on the other side of the hill, turned over: the roof goes on there in thought. */
-  function laidOn(hill: JumpHill, x: number, z: number): number | undefined {
-    if (!hill.roof) return map.groundAt(x, z, hill.y);
-    const here = roofAt(x, z, hill.y);
-    if (here !== undefined) return here;
-    const there = roofAt(2 * hill.x - x, 2 * hill.z - z, hill.y);
-    return there === undefined ? undefined : 2 * hill.y - there;
-  }
+  /** Where the picture of `hill` lies at (x, z); beside the edge of its roof as if the slope went on. */
+  const laidOn = (hill: JumpHill, x: number, z: number): number | undefined => (hill.roof ? (roofAt(x, z, hill.y) ?? heightAround(hill, x, z)) : map.groundAt(x, z, hill.y));
   const eye = new Vector3();
   const look = new Vector3();
 

@@ -13,7 +13,7 @@ import { barView, Bike, BIKE, BIKE_CHASE } from './bike.ts';
 import { BikeModel, type BikeDesign } from './bike-model.ts';
 import { CarModel, type CarDesign } from './car.ts';
 import type { CollisionWorld } from './collider.ts';
-import type { Level, RoadHit, RoadNetwork } from './roadnet.ts';
+import { isDrivable, RoadNetwork, type Level, type RoadHit } from './roadnet.ts';
 import type { BikeLook } from './settings.ts';
 import type { HeadlightPose } from './headlights.ts';
 import { domeSlope, HillRide, hillRise, JUMP_HILL, type JumpHill } from './jump-hill.ts';
@@ -419,13 +419,22 @@ export class Driving {
       obstacles,
       groundAt: (gx, gz, nearY) => this.bareGroundAt(gx, gz, nearY),
       roadBetween: (rx, rz, low, high) => {
-        const hit = roads.highestAt(rx, rz, low);
-        return !!hit && roads.heightOn(hit.segment, hit.t) <= high;
+        // (the highest one counts in the middle of a junction too; under it can be others)
+        const top = roads.highestAt(rx, rz, low);
+        let between = !!top && roads.heightOn(top.segment, top.t) <= high;
+        roads.forEachNear(rx, rz, 0, (s) => {
+          const hit = RoadNetwork.project(s, rx, rz);
+          const y = roads.heightOn(s, hit.t);
+          between ||= isDrivable(s) && y > low && y <= high && hit.distance <= roads.drawnHalf(s, hit.t);
+        });
+        return between;
       },
     };
     const roof = roofBelow(world, { x, y, z, yaw, pitch, fly: walker.fly });
     if (!roof) return false;
-    if (this.placed && !walker.fly && v.roof.carried && alongRoof(roofs, roof, v.position) !== undefined) return true;
+    // (its own roof, not one above it; it can stand on a hill)
+    const there = this.placed && !walker.fly && v.roof.carried ? alongRoof(roofs, roof, v.position) : undefined;
+    if (there !== undefined && Math.abs(v.position.y - there) < JUMP_HILL.height + 0.3) return true;
     const spot = spotOnRoof(world, roof, yaw, { car: CAR, kart: KART, bike: BIKE }[this.kind], others);
     if (!spot) return false;
     this.hillRide.reset();

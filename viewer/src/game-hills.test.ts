@@ -176,6 +176,38 @@ describe('on a roof', () => {
     assert.ok(Math.abs(t.seats[0]!.driving!.groundAt(street.x, street.z, 0)! - 1) < 1e-9);
   });
 
+  it('it does nothing for who drives on a roof close below it', () => {
+    for (const slope of [0, 38]) {
+      // a canopy 2.4 m over a lower roof
+      const canopy = shed(slope).translate(0, 2.4, 0);
+      const t = town([shed(slope)], 2);
+      t.put(0, 0, -3);
+      t.press();
+      const hill = t.hills.list[0]!;
+      const own = t.seats[1]!.driving!;
+      own.world.roofs = new Collider([shed(slope), canopy]);
+      hill.y += 2.4;
+      const v = t.put(1, 0, -3);
+      for (let i = 0; i < 600 && v.position.z > hill.z - 3; i++) {
+        v.update(1 / 60, full);
+        assert.ok(v.grounded && !v.boost && Math.abs(v.position.y - 6 + v.position.z * Math.tan((slope * Math.PI) / 180)) < 0.1, `${slope} degrees at ${v.position.z.toFixed(1)}: ${v.position.y.toFixed(2)}`);
+      }
+      assert.ok(v.position.z <= hill.z - 3, 'past the hill');
+    }
+  });
+
+  it('it goes when a part of the roof under it is gone', () => {
+    const t = town([shed(0, 12), shed(0, 12).translate(0, 0, -12)]);
+    t.put(0, 0, -3);
+    t.press();
+    t.hills.update(0);
+    const hill = t.hills.list[0]!;
+    assert.ok(hill.z < -14);
+    t.seats[0]!.driving!.world.roofs = new Collider([shed(0, -hill.z + 1)]);
+    t.hills.update(10);
+    assert.equal(t.hills.list.length, 0);
+  });
+
   it('a hill in the street stays there, also below a roof that sticks out', () => {
     const t = town([box(0, 5, -20, 14, 0.3, 14)]);
     const v = t.seats[0]!.driving!.vehicle;
@@ -192,7 +224,7 @@ describe('on a roof', () => {
     t.put(1, 40, -3);
     t.press(0);
     t.press(1);
-    assert.deepEqual(t.hills.list.map((h) => [h.x, h.roof]), [[0, true], [40, true]]);
+    assert.deepEqual(t.hills.list.map((h) => [h.x, !!h.roof]), [[0, true], [40, true]]);
     // one takes the other's jump
     const other = t.put(1, 0, -12);
     let flew = false;

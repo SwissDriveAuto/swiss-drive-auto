@@ -21,6 +21,8 @@ const STEEPEST = 1;
 /** The roof under the vehicle is even to so many metres, and goes on so far around it. */
 const EVEN = 0.25;
 const ROOM = 0.2;
+/** The way of a look over the roof, in steps of so many metres; it goes on over a gap between two houses, less wide than this, m. */
+const LOOK = { step: 0.2, gap: 1.5 } as const;
 /** Two vehicles are at least this far apart, m. */
 const APART = 5;
 /** Nothing solid may be over the place up to here, m: else it is a floor in a building. */
@@ -52,6 +54,14 @@ export interface RoofSpot {
   yaw: number;
 }
 
+/** (Two wheels in a line have no `track`.) */
+export interface VehicleSize {
+  length: number;
+  width: number;
+  wheelbase: number;
+  track?: number;
+}
+
 const low = new Vector3();
 const high = new Vector3();
 const normal = new Vector3();
@@ -76,19 +86,20 @@ function looksAt(w: RoofWorld, who: Starter, roof: { x: number; y: number; z: nu
   const down = Math.tan(who.pitch);
   if (down >= 0) return false;
   let on = roof;
-  for (let d = ROOF_STEP; ; d += ROOF_STEP) {
+  let last = 0;
+  for (let d = LOOK.step; d - last < LOOK.gap; d += LOOK.step) {
     const to = { x: who.x - Math.sin(who.yaw) * d, z: who.z - Math.cos(who.yaw) * d };
     const y = alongRoof(w.roofs, on, to);
-    if (y === undefined) return false;
+    if (y === undefined) continue;
     if (who.y + EYES + down * d <= y) return true;
     on = { ...to, y };
+    last = d;
   }
+  return false;
 }
-/** (Wider than a gap between two houses.) */
-const ROOF_STEP = 1.5;
 
 /** The place nearest to `roof` where a vehicle of this size stands well on the same roof, looking along `yaw`, or across it when it fits nowhere so. `taken`: other vehicles. */
-export function spotOnRoof(w: RoofWorld, roof: { x: number; y: number; z: number }, yaw: number, size: { length: number; width: number }, taken: readonly { x: number; y: number; z: number }[] = []): RoofSpot | undefined {
+export function spotOnRoof(w: RoofWorld, roof: { x: number; y: number; z: number }, yaw: number, size: VehicleSize, taken: readonly { x: number; y: number; z: number }[] = []): RoofSpot | undefined {
   for (const turned of [yaw, yaw + Math.PI / 2])
     for (let r = 0; r <= REACH; r += TRY) {
       const n = r ? Math.ceil((2 * Math.PI * r) / Math.max(TRY, r / 4)) : 1;
@@ -107,15 +118,17 @@ export function spotOnRoof(w: RoofWorld, roof: { x: number; y: number; z: number
   return undefined;
 }
 
-function stands(w: RoofWorld, { x, y, z, yaw }: RoofSpot, { length, width }: { length: number; width: number }): boolean {
+function stands(w: RoofWorld, { x, y, z, yaw }: RoofSpot, { length, width, wheelbase, track = 0 }: VehicleSize): boolean {
   if (w.roofs.groundAt(x, z, y + 0.1, 0.2, normal) === undefined) return false;
   const [sx, sz] = [-normal.x / normal.y, -normal.z / normal.y];
   const steep = Math.hypot(sx, sz);
   if (steep > STEEPEST) return false;
   const [fx, fz] = [-Math.sin(yaw), -Math.cos(yaw)];
-  for (let f = -2; f <= 2; f++)
-    for (let s = -1; s <= 1; s++) {
-      const [along, beside] = [(f / 2) * (length / 2 + ROOM), s * (width / 2 + ROOM)];
+  const [far, wide] = [length / 2 + ROOM, width / 2 + ROOM];
+  const axle = wheelbase / 2;
+  // (at the axles also under the wheels themselves)
+  for (const along of [-far, -axle, 0, axle, far])
+    for (const beside of Math.abs(along) === axle ? [-wide, -track / 2, 0, track / 2, wide] : [-wide, 0, wide]) {
       const [dx, dz] = [fx * along - fz * beside, fz * along + fx * beside];
       if (w.roofs.groundAt(x + dx, z + dz, y + sx * dx + sz * dz + EVEN, 2 * EVEN) === undefined) return false;
     }

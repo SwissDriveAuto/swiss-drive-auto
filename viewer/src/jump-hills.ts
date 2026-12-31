@@ -4,7 +4,7 @@
  * take them away. They are not saved.
  */
 import type { CollisionWorld } from './collider.ts';
-import { JUMP_HILL, type HillPlace, type HillStrength, type JumpHill } from './jump-hill.ts';
+import { JUMP_HILL, type HillPlace, type HillStrength, type JumpHill, type RoofSlope } from './jump-hill.ts';
 import { alongRoof } from './roofs.ts';
 
 /** Why no hill can stand somewhere: the text is `game.hill.<reason>`. */
@@ -101,8 +101,9 @@ export function placeFor(rider: Rider, map: HillMap, others: readonly { x: numbe
     const loaded = map.loadedAt(x, z);
     const y = !loaded ? undefined : from ? map.roofs && alongRoof(map.roofs, from, { x, z }) : groundOn(d);
     // (where the roof ends there is no room)
-    const no = y === undefined ? (roof && loaded ? 'uneven' : 'loading') : (roomAt({ x, y, z, roof }, map, others) ?? (map.hidden({ x: rider.x, y: rider.y + 1, z: rider.z }, { x, y: y! + 1, z }, false) ? 'blocked' : undefined));
-    if (y !== undefined && !no) return roof ? { x, y, z, roof } : { x, y, z };
+    const room = y === undefined ? (roof && loaded ? 'uneven' : 'loading') : roomAt({ x, y, z }, roof, map, others);
+    const no = typeof room === 'string' ? room : map.hidden({ x: rider.x, y: rider.y + 1, z: rider.z }, { x, y: y! + 1, z }, false) ? 'blocked' : undefined;
+    if (y !== undefined && typeof room !== 'string' && !no) return roof ? { x, y, z, roof: room } : { x, y, z };
     why ??= no;
   }
   return why!;
@@ -117,8 +118,8 @@ function distances(best: number, roof: boolean): number[] {
   return all.filter((d) => d >= nearest && d <= JUMP_HILL.farthest);
 }
 
-/** Why no hill can stand at `at`; undefined when it can. */
-function roomAt({ x, y, z, roof = false }: HillPlace, map: HillMap, others: readonly { x: number; z: number; r: number }[]): NoRoom | undefined {
+/** Why no hill can stand there; when it can, the slope there. */
+function roomAt({ x, y, z }: HillPlace, roof: boolean, map: HillMap, others: readonly { x: number; z: number; r: number }[]): NoRoom | RoofSlope {
   const r = JUMP_HILL.radius;
   if (map.underground(x, y, z)) return 'tunnel';
   if (map.waterAt(x, y, z)) return 'water';
@@ -139,7 +140,7 @@ function roomAt({ x, y, z, roof = false }: HillPlace, map: HillMap, others: read
   const [sx, sz] = [part(Math.cos), part(Math.sin)];
   if (Math.hypot(sx, sz) / (r + ROOM) > (roof ? STEEPEST_ROOF : STEEPEST)) return 'uneven';
   if (rim.some((h, i) => Math.abs(h - sx * Math.cos((2 * Math.PI * i) / RIM) - sz * Math.sin((2 * Math.PI * i) / RIM)) > UNEVEN)) return 'uneven';
-  return undefined;
+  return { alongX: sx / (r + ROOM), alongZ: sz / (r + ROOM) };
 }
 
 export class JumpHills {
@@ -204,7 +205,8 @@ export class JumpHills {
   settle(players: readonly object[]): void {
     for (const h of [...this.list]) {
       const y = this.map.loadedAt(h.x, h.z) ? (h.roof ? this.map.roofs?.groundAt(h.x, h.z, h.y + MOVED, 2 * MOVED) : this.map.groundAt(h.x, h.z, h.y)) : undefined;
-      if (y === undefined || !players.includes(this.owners.get(h)!)) this.remove(h);
+      // (a part of its roof can be gone)
+      if (y === undefined || (h.roof && typeof roomAt({ ...h, y }, true, this.map, []) === 'string') || !players.includes(this.owners.get(h)!)) this.remove(h);
       else h.y = y;
     }
   }

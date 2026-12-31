@@ -6,6 +6,7 @@ import { BIKE } from './bike.ts';
 import { Collider } from './collider.ts';
 import { Driving } from './drive.ts';
 import { RoadNetwork } from './roadnet.ts';
+import { spotOnRoof } from './roof-spot.ts';
 import { CAR, KART } from './vehicle.ts';
 import { Walker } from './walker.ts';
 
@@ -21,11 +22,11 @@ function house(x: number, z: number, w: number, l: number, height: number, slope
 }
 
 /** A street along z, 20 m east of the middle, on flat ground at 0; `deck`: a bridge at this height across it all instead. */
-function town(houses: BufferGeometry[], deck?: number) {
+function town(houses: BufferGeometry[], deck?: number, above?: number) {
   const solid = new Collider(houses);
   const y = deck ?? 0;
   const x = deck === undefined ? 20 : 0;
-  const roads = new RoadNetwork([{ kind: '6m Strasse', surface: 'paved', width: 7, carried: deck !== undefined, points: [x, y, -100, x, y, 100] }]);
+  const roads = new RoadNetwork([{ kind: '6m Strasse', surface: 'paved', width: 7, carried: deck !== undefined, points: [x, y, -100, x, y, 100] }, ...(above === undefined ? [] : [{ kind: '6m Strasse', surface: 'paved' as const, width: 7, carried: true, points: [x, above, -100, x, above, 100] }])]);
   const d = new Driving({ roads, terrainHeightAt: () => 0, obstacles: solid, roofs: solid });
   const walker = new Walker(solid);
   /** Gets in at (px, py, pz). */
@@ -113,6 +114,16 @@ describe('from the air', () => {
     assert.ok(!t.d.vehicle.roof.carried && Math.abs(t.d.vehicle.position.y - 14) < 0.1);
     t.enter(0, 9, 0, { fly: true });
     assert.ok(t.d.vehicle.roof.carried);
+    // between two bridges
+    const two = town([house(0, 0, 14, 24, 6)], 14, 28);
+    two.enter(0, 18, 0, { fly: true });
+    assert.ok(!two.d.vehicle.roof.carried, 'the bridge between');
+  });
+
+  it('a steep look at the roof counts close to its edge too', () => {
+    const t = town([house(0, 0, 14, 24, 6)]);
+    t.enter(0, 46, -11.2, { fly: true, pitch: -Math.atan(41.6 / 0.5) });
+    assert.ok(t.d.vehicle.roof.carried);
   });
 });
 
@@ -128,6 +139,29 @@ it('without room, on a steep roof and on a floor inside a house one starts in th
     t.enter(0, y, 0);
     inTheStreet(t, name);
   }
+});
+
+it('one does not get into a vehicle on the roof under a canopy from on top of that', () => {
+  const t = town([house(0, 0, 14, 24, 6), house(0, 6, 14, 12, 10, 0, 9.7)]);
+  const v = t.enter(0, 6, -6);
+  // (it is driven below the canopy)
+  v.place(0, 6, 0, 6);
+  assert.ok(v.roof.carried);
+  t.enter(2, 10, 6);
+  assert.ok(Math.abs(v.position.y - 10) < 0.1, `at ${v.position.y}`);
+});
+
+it('no wheel stands over a notch in the roof', () => {
+  // 0.3 m wide, under the right front wheel of a car that looks north at (0, 0)
+  const roofs = new Collider([house(-3.5, 0, 7.6, 24, 6), house(3.65, 5.4, 6.7, 13.2, 6), house(3.65, -6.75, 6.7, 10.5, 6)]);
+  const w = { roofs, obstacles: roofs, groundAt: () => 0, roadBetween: () => false };
+  const spot = spotOnRoof(w, { x: 0, y: 6, z: 0 }, 0, CAR)!;
+  assert.ok(Math.hypot(spot.x, spot.z) > 0.1);
+  for (const f of [-1, 1])
+    for (const s of [-1, 1]) {
+      const [along, beside] = [(f * CAR.wheelbase) / 2, (s * CAR.track) / 2];
+      assert.ok(roofs.groundAt(spot.x - Math.sin(spot.yaw) * along + Math.cos(spot.yaw) * beside, spot.z - Math.cos(spot.yaw) * along - Math.sin(spot.yaw) * beside, 7, 2) !== undefined);
+    }
 });
 
 it('not onto another roof across a yard, not onto the vehicle of somebody else, and not in a race', () => {
