@@ -80,7 +80,7 @@ import { clearanceAt, decodeGround, groundShare, hardGroundOf, type GroundTile }
 import type { PlacesFile } from '../../tools/map/world/nav-format.ts';
 import type { BuildingTileExtras, WorldManifest, WorldTerrainTile } from '../../tools/map/world/types.ts';
 import { TILE_FLAG_GROUND, TILE_FLAG_NO_IMAGERY, TILE_FLAG_ROADS_FITTED, WORLD_FORMAT } from '../../tools/map/world/types.ts';
-import { decodeTerrain, terrainIndices, terrainPositions, terrainUvs, thinPostsSteps, thinTerrainIndices, type ThinPosts } from '../../tools/map/world/terrain-format.ts';
+import { decodeTerrain, terrainIndices, terrainPositions, terrainUvs, shortSkirtPosts, thinPostsSteps, thinTerrainIndices, type ThinPosts } from '../../tools/map/world/terrain-format.ts';
 import { BOX_STRIDE, boxCentre, buildingBoxes, buildingHull, buildingPlan, FAR_BOX_TRIANGLES, farBoxCentres, insideBuilding, insideConvex, nearestFarBox, rayBox, rayBuilding, type TileBuilding } from './building-plans.ts';
 import { GROUND_ATTRIBUTES, groundFacades, TOPS_ATTRIBUTE } from './facade-ground.ts';
 import { FootShade, type FootSource, type Strips, TileFeet } from './foot-shade.ts';
@@ -424,8 +424,8 @@ interface Item {
   heights?: HeightField;
   /** Terrain: the posts on the islands of roundabouts. */
   islands?: Map<Ring, IslandPosts>;
-  /** Terrain of a version 2 package: its mesh, which posts it can do without (made when first asked for), and what it is drawn with now (`thinLevel`, and whether roads lie on it). */
-  thin?: { mesh: Mesh; posts?: ThinPosts; steps?: ReturnType<typeof thinPostsSteps>; level: number; roads: boolean };
+  /** Terrain of a version 2 package: its mesh, the posts it always needs (`shortSkirtPosts`), which it can do without (made when first asked for), and what it is drawn with now (`thinLevel`, and whether roads lie on it). */
+  thin?: { mesh: Mesh; keep: number[]; posts?: ThinPosts; steps?: ReturnType<typeof thinPostsSteps>; level: number; roads: boolean };
   /** Walls: the meshes that this version knows. */
   barriers?: { extras: WallExtras; mesh: Mesh }[];
   /** Buildings: count shown. */
@@ -2896,7 +2896,7 @@ export class WorldStreamer implements Scenery {
           mesh.name = 'terrain';
           // after the buildings and trees that hide much of it
           mesh.renderOrder = 10;
-          it.thin = { mesh, level: THIN_NEW, roads: false };
+          it.thin = { mesh, keep: shortSkirtPosts(t), level: THIN_NEW, roads: false };
           it.object = new Group().add(mesh);
           this.prepare(it);
           this.turn(it, 'parsed');
@@ -3252,7 +3252,7 @@ export class WorldStreamer implements Scenery {
     const thin = next.it.thin!;
     if (!thin.posts) {
       // (it takes 15 ms and more: over several frames, and the triangles are cut in the one after)
-      thin.steps ??= thinPostsSteps(next.it.heights!.heights, this.manifest.posts);
+      thin.steps ??= thinPostsSteps(next.it.heights!.heights, this.manifest.posts, thin.keep);
       const until = performance.now() + THIN_MS;
       do {
         const step = thin.steps.next();

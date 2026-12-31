@@ -195,6 +195,9 @@ function codes(metres: Float32Array): Uint8Array {
   return out;
 }
 
+/** More than any triangle is off, m: such a post is never left out. */
+const ALWAYS = 1e9;
+
 /** Per side of the square the triangles from the largest to those of one cell: the two ends of the long side of each (x, y, x, y). */
 const triangleTables = new Map<number, Uint16Array>();
 function trianglesOf(side: number): Uint16Array {
@@ -222,23 +225,37 @@ function trianglesOf(side: number): Uint16Array {
 /** How far the middle of a cell lies over the heights where its diagonal runs from the north-west to the south-east, not as in `terrainIndices`. */
 const turned = (h: ArrayLike<number>, s: number, i: number, j: number): number => (h[j * s + i]! + h[(j + 1) * s + i + 1]! - h[j * s + i + 1]! - h[(j + 1) * s + i]!) / 2;
 
+/**
+ * The posts of the edge that a tile always needs, whatever its heights: those with a shorter skirt than the others and
+ * the ones beside them. Between two posts the skirt runs straight, so without them it would hang into the tunnel below.
+ */
+export function shortSkirtPosts({ n, skirt, skirts }: Pick<TerrainTile, 'n' | 'skirt' | 'skirts'>): number[] {
+  if (!skirts) return [];
+  const short = (k: number): boolean => skirts[(k + skirts.length) % skirts.length]! < skirt;
+  return skirtBorder(n).flatMap(([i, j], k) => (short(k - 1) || short(k) || short(k + 1) ? [j * (n + 1) + i] : []));
+}
+
 /** Looks through all triangles of a tile at once. */
-export function thinPosts(heights: ArrayLike<number>, n: number): ThinPosts {
-  const steps = thinPostsSteps(heights, n, Infinity);
+export function thinPosts(heights: ArrayLike<number>, n: number, keep?: readonly number[]): ThinPosts {
+  const steps = thinPostsSteps(heights, n, keep, Infinity);
   for (;;) {
     const step = steps.next();
     if (step.done) return step.value;
   }
 }
 
-/** The same a part at a time, for a game that has other things to do: each `next()` looks through `slice` triangles. */
-export function* thinPostsSteps(heights: ArrayLike<number>, n: number, slice = 2000): Generator<undefined, ThinPosts, void> {
+/** The same a part at a time, for a game that has other things to do: each `next()` looks through `slice` triangles. The posts in `keep` are never left out. */
+export function* thinPostsSteps(heights: ArrayLike<number>, n: number, keep: readonly number[] = [], slice = 2000): Generator<undefined, ThinPosts, void> {
   const s = n + 1;
   let side = 1;
   while (side < n) side *= 2;
   const w = side + 1;
   const above = new Float32Array(w * w);
   const below = new Float32Array(w * w);
+  for (const k of keep) {
+    const m = Math.floor(k / s) * w + (k % s);
+    above[m] = below[m] = ALWAYS;
+  }
   const triangles = trianglesOf(side);
   const count = triangles.length / 4;
   /** The first of the smallest ones, whose halves are half a cell each. */
@@ -269,7 +286,7 @@ export function* thinPostsSteps(heights: ArrayLike<number>, n: number, slice = 2
       const m = my * w + mx;
       if (Math.max(ax, bx, cx) > n || Math.max(ay, by, cy) > n) {
         // across the edge of the tile: always cut
-        above[m] = below[m] = 1e9;
+        above[m] = below[m] = ALWAYS;
         continue;
       }
       up = 0;

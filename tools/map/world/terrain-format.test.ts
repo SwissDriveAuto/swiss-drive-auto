@@ -1,7 +1,7 @@
 /** The terrain tile format of world packages (version 2): heights only, the mesh made from the post count. */
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { decodeTerrain, encodeTerrain, skirtBorder, terrainIndices, terrainPositions, terrainUvs, thinPosts, thinPostsSteps, thinTerrainIndices } from './terrain-format.ts';
+import { decodeTerrain, encodeTerrain, shortSkirtPosts, skirtBorder, terrainIndices, terrainPositions, terrainUvs, thinPosts, thinPostsSteps, thinTerrainIndices } from './terrain-format.ts';
 
 describe('terrain format', () => {
   it('round-trips heights within half a step', () => {
@@ -122,7 +122,7 @@ describe('terrain in few triangles', () => {
   });
 
   it('looks through a tile in parts as it does at once', () => {
-    const steps = thinPostsSteps(town, n, 100);
+    const steps = thinPostsSteps(town, n, [], 100);
     let parts = 0;
     for (let step = steps.next(); ; step = steps.next(), parts++) {
       if (!step.done) continue;
@@ -184,6 +184,31 @@ describe('terrain in few triangles', () => {
       const [i, j] = border[strips[q + 2]! - s * s]!;
       assert.equal(j * s + i, strips[q]);
     }
+  });
+
+  it('hangs no skirt into a tunnel, however few triangles are left', () => {
+    // flat land, and a tunnel under a part of each edge: the skirt ends above it
+    const border = skirtBorder(n);
+    const skirts = border.map((_, k) => (k % n >= 18 && k % n <= 23 ? 3 + (k % 3) : 20));
+    const tile = { n, skirt: 20, skirts: Float32Array.from(skirts) };
+    const at = new Map(border.map(([i, j], k) => [j * s + i, k]));
+    /** The deepest that the drawn skirt hangs at each post of the edge, also between two that are left. */
+    const depths = (idx: ArrayLike<number>): number[] => {
+      const out: number[] = [];
+      for (let q = measure(idx).triangles.length * 3; q < idx.length; q += 6) {
+        const [a, b] = [at.get(idx[q]!)!, at.get(idx[q + 1]!)! || 4 * n];
+        for (let k = a; k <= b; k++) out[k % (4 * n)] = Math.max(out[k % (4 * n)] ?? 0, skirts[a]! + ((skirts[b % (4 * n)]! - skirts[a]!) * (k - a)) / (b - a));
+      }
+      return out;
+    };
+    const keep = shortSkirtPosts(tile);
+    assert.equal(keep.length, 4 * 8);
+    const idx = thinTerrainIndices(n, thinPosts(flat, n, keep), 0.6, 0.6);
+    assert.deepEqual(depths(idx), skirts);
+    assert.ok(measure(idx).surface < 700, String(measure(idx).surface));
+    // without them it does
+    assert.ok(Math.max(...depths(thinTerrainIndices(n, thinPosts(flat, n), 0.6, 0.6)).slice(18, 24)) > 19);
+    assert.deepEqual(shortSkirtPosts({ n, skirt: 20 }), []);
   });
 
   it('works with any count of posts', () => {
