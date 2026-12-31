@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { signedArea } from '../lib/geometry.ts';
 import { buildingNode } from '../map/buildings.ts';
 import { parseMember } from '../map/citygml.ts';
-import { FACADE_UNIT, GRAND_CODE, GRAND_STOREY, unpackStyle } from '../map/facade-style.ts';
+import { FACADE_UNIT, facadeDetails, GRAND_CODE, GRAND_STOREY, unpackStyle } from '../map/facade-style.ts';
 import { addFacades } from '../map/facades.ts';
 import { buildingModel, buildings, cityGml, courtyardRoof, eaveHeight, facadeOf, isGrand, likelyStoreys, mansardRoof, outlineKind, pitchedRoof, swissModel, type BuildingModel } from './buildings.ts';
 import { LocalMap } from './features.ts';
@@ -89,6 +89,9 @@ test('palaces and old public buildings are representative, plain and modern ones
     [{ building: 'palace' }, 600, 0, true],
     [{ building: 'yes', historic: 'castle', castle_type: 'manor' }, 600, 0, true],
     [{ building: 'yes', historic: 'castle' }, 600, 0, false],
+    [{ building: 'palace', historic: 'castle' }, 600, 0, true],
+    [{ building: 'manor', historic: 'castle' }, 600, 0, true],
+    [{ building: 'castle', historic: 'castle' }, 600, 0, false],
     [{ building: 'yes', historic: 'castle', castle_type: 'fortress', heritage: '2', name: 'Palais Muster', architect: 'A. B.', start_date: '1905' }, 600, 1, false],
     [{ building: 'yes', amenity: 'townhall' }, 900, 1, true],
     // the town hall of a village
@@ -129,6 +132,16 @@ test('the storeys of a representative building go through CityGML to its walls',
   assert.ok(Math.abs(spacing! * FACADE_UNIT - 7.13) < FACADE_UNIT);
   assert.ok(Array.from(values(plain, '_FACADE')).every((v, i) => i % 4 !== 3 || v >= 0));
   assert.equal(plain.attributes._FACADE_LOOK, undefined);
+});
+
+test('a representative building that is too low for its storeys gets fewer of them', () => {
+  const [flags, height] = facadeDetails(8, 5);
+  assert.equal(flags, 4, 'two storeys instead of five');
+  assert.ok(Math.abs(height * FACADE_UNIT - 3.7) < FACADE_UNIT);
+  assert.deepEqual(facadeDetails(22, 3, true)[0], 7);
+  // (never none, however low it is)
+  assert.equal(facadeDetails(2, 4)[0], 2);
+  assert.deepEqual(facadeDetails(8, 0), [0, 0]);
 });
 
 test('an old tower without a type is a clock tower, one of a fortress or a water works is not', () => {

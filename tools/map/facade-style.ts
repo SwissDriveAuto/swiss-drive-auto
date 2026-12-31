@@ -159,10 +159,15 @@ export function grandStoreyCode(eave: number, storeys: number): number {
   return Math.max(GRAND_CODE, Math.min(15, GRAND_CODE + Math.floor((h - GRAND_STOREY.least) / GRAND_STOREY.step + 1e-6)));
 }
 
+/** No storey of a representative building is lower than this, m: fewer storeys are drawn instead. */
+export const GRAND_ROW_LEAST = 2.5;
+
 /** The optional facade details, with room for a source wall colour and a representative building's exact storey count. */
 export function facadeDetails(eave: number, grand = 0, wallColour = false): [number, number] {
-  const rows = Math.min(16383, Math.max(0, Math.round(grand)));
-  const height = rows ? Math.max(1, Math.floor((eave - FLOOR0 - STOREY_EXTRA) / (rows * FACADE_UNIT) + 1e-6)) : 0;
+  const room = eave - FLOOR0 - STOREY_EXTRA;
+  // (a height and a storey count from two sources may not fit together: the height counts)
+  const rows = grand >= 0.5 ? Math.min(16383, Math.round(grand), Math.max(1, Math.floor(room / GRAND_ROW_LEAST + 1e-6))) : 0;
+  const height = rows ? Math.max(1, Math.floor(room / (rows * FACADE_UNIT) + 1e-6)) : 0;
   return [rows * 2 + Number(wallColour), height];
 }
 
