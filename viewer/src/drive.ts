@@ -85,6 +85,9 @@ const CHASE_ELEV_MAX = 1.2;
  */
 const OVER_WALL = { elevations: [0.7, 1, 1.25, 1.45], up: 9, down: 1.5 } as const;
 
+/** On a roof one gets out where it is at most this much higher or lower than under the vehicle, m. */
+const ROOF_SPOT = 3;
+
 export class Driving {
   readonly world: DriveWorld;
   readonly car: Vehicle;
@@ -399,12 +402,21 @@ export class Driving {
     const bottom = new Vector3();
     const top = new Vector3();
     const o = walker.options;
-    // (blocked on all sides: beside the vehicle, but in a garage where it stands, for behind its wall is nothing)
-    let spot: readonly [number, number] = this.world.underground?.holds(v.position.x, v.position.y, v.position.z) ? [0, 0] : spots[0];
+    const aloft = v.roof.carried || !v.grounded;
+    /** The ground there, or from a roof or out of the air the roof there: nobody comes out inside a building. */
+    const standOn = (x: number, z: number): number => {
+      const ground = this.groundAt(x, z, v.position.y, v.level) ?? v.position.y;
+      const roof = aloft ? this.world.roofs?.groundAt(x, z, v.position.y + ROOF_SPOT, 1000) : undefined;
+      return roof === undefined ? ground : Math.max(roof, ground);
+    };
+    // (blocked on all sides: beside the vehicle, but in a garage or on a roof where it stands, for behind its wall is nothing)
+    let spot: readonly [number, number] = v.roof.carried || this.world.underground?.holds(v.position.x, v.position.y, v.position.z) ? [0, 0] : spots[0];
     for (const s of spots) {
       const x = v.position.x + s[0];
       const z = v.position.z + s[1];
-      const g = v.roof.heightAt(x, v.position.y, z) ?? this.groundAt(x, z, v.position.y, v.level) ?? v.position.y;
+      const g = standOn(x, z);
+      // (not down from the roof, nor into the higher house beside it)
+      if (v.roof.carried && Math.abs(g - v.position.y) > ROOF_SPOT) continue;
       bottom.set(x, g + o.maxStep + o.radius, z);
       top.set(x, g + o.height - o.radius, z);
       // (in a garage a wall can stand between the vehicle and the spot)
@@ -416,7 +428,7 @@ export class Driving {
     }
     const x = v.position.x + spot[0];
     const z = v.position.z + spot[1];
-    const g = v.roof.heightAt(x, v.position.y, z) ?? this.groundAt(x, z, v.position.y, v.level) ?? v.position.y;
+    const g = standOn(x, z);
     walker.fly = false;
     walker.teleport(x, g + 0.2, z);
     this.park();

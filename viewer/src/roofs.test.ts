@@ -4,6 +4,9 @@ import { describe, it } from 'node:test';
 import { BoxGeometry, BufferAttribute, BufferGeometry, type Vector3 } from 'three';
 import { Bike } from './bike.ts';
 import { Collider } from './collider.ts';
+import { Driving } from './drive.ts';
+import { RoadNetwork } from './roadnet.ts';
+import { Walker } from './walker.ts';
 import { Vehicle, type DriveVehicle, type VehicleEnv, type VehicleInput } from './vehicle.ts';
 
 const coast: VehicleInput = { throttle: 0, steer: 0, handbrake: false };
@@ -356,6 +359,26 @@ describe('roofs', () => {
         });
         assert.ok(Math.abs(v.position.x) > 3, `${name} gets out of ${wide} m (${v.position.x.toFixed(1)})`);
       }
+  });
+
+  it('let a person out on the roof, never inside the building', () => {
+    for (const kind of ['car', 'kart', 'bike'] as const)
+      for (const slope of [0, 30, 50])
+        // in the middle, at each edge, and beside a higher house
+        for (const [x, z] of [[0, -10], [5.6, -10], [-5.6, -10], [0, -0.4], [0, -19.6], [5.4, -19.5]] as const)
+          for (const yaw of [0, 1, Math.PI / 2, 4]) {
+            const solid = new Collider([house(slope), house(slope).translate(-12, 9, 0)]);
+            const d = new Driving({ roads: new RoadNetwork([]), terrainHeightAt: () => 0, obstacles: solid, roofs: solid });
+            d.switchTo(kind);
+            const y = 6 - z * Math.tan((slope * Math.PI) / 180);
+            d.vehicle.place(x, z, yaw, y + 0.1);
+            assert.ok(d.vehicle.roof.carried);
+            const w = new Walker({ groundAt: (gx, gz, from, depth) => Math.max(solid.groundAt(gx, gz, from, depth) ?? -1e9, from - depth <= 0 ? 0 : -1e9), pushOut: (...a) => solid.pushOut(...a) });
+            d.exit(w);
+            for (let i = 0; i < 90; i++) w.step(1 / 60, 0, 0);
+            const p = w.position;
+            assert.ok(p.y > y - 3.3 || Math.abs(p.x) > 6, `${kind} on ${slope} degrees at ${x}, ${z}, ${yaw.toFixed(1)}: stands at ${p.x.toFixed(1)}, ${p.y.toFixed(1)}, ${p.z.toFixed(1)}`);
+          }
   });
 
   it('leave two trunks that stand closer than a car as they are: nobody gets through', () => {
