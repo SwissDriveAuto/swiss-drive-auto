@@ -26,6 +26,7 @@ import { cutAdditions, READ_MARGIN } from '../osm-additions/cut.ts';
 import { withMargin } from '../blocks/select.ts';
 import { blocksOfCells, lv95Area, parseCells, squareArea } from './area.ts';
 import { buildings, cityGml, extendWalls, isBuilding, openBuildings, outlineKind, swissModel, type BuildingModel } from './buildings.ts';
+import { applyLooks, parseLooks, usedLooks } from './looks.ts';
 import { cutBlocks, cutOf, EXTRACT_COLLECTION } from './cut.ts';
 import { addresses, type Address, inRing, landTables, LocalMap, maskPolygons, maskRings, municipalities, type Row, type Tables } from './features.ts';
 import { isMapped, passagesOf } from './passages.ts';
@@ -61,6 +62,8 @@ Options:
   --imagery <url>    True-colour GeoTIFF of a Sentinel-2 scene; repeat it for an area across several tiles, the first
                      preferred where they overlap (default: the least cloudy of the last two summers, one per tile,
                      of the same day where it can be).
+  --looks <file>     Facts about single buildings that the map does not have: colours, storeys, roofs (README.md, "Looks of
+                     single buildings").
   --width <km>       strip: how far the open data goes beyond the border, whole kilometres (default ${STRIP_WIDTH}).
   --swiss <dir>      strip: the data folder with the swisstopo files (default data/ in the repository, or DATA_DIR).
   -h, --help         Show this help.
@@ -87,7 +90,7 @@ export async function run(argv: string[], log: (line: string) => void = console.
   const { values, positionals } = parseArgs({
     args: argv,
     allowPositionals: true,
-    options: { osm: { type: 'string' }, center: { type: 'string' }, size: { type: 'string' }, out: { type: 'string' }, frame: { type: 'string' }, cells: { type: 'string' }, box: { type: 'string' }, blocks: { type: 'string' }, width: { type: 'string' }, swiss: { type: 'string' }, imagery: { type: 'string', multiple: true }, help: { type: 'boolean', short: 'h' } },
+    options: { osm: { type: 'string' }, center: { type: 'string' }, size: { type: 'string' }, out: { type: 'string' }, looks: { type: 'string' }, frame: { type: 'string' }, cells: { type: 'string' }, box: { type: 'string' }, blocks: { type: 'string' }, width: { type: 'string' }, swiss: { type: 'string' }, imagery: { type: 'string', multiple: true }, help: { type: 'boolean', short: 'h' } },
   });
   const cut = positionals[0] === 'cut';
   const across = positionals[0] === 'strip';
@@ -118,6 +121,8 @@ export async function run(argv: string[], log: (line: string) => void = console.
   const area = lv95 ? lv95Area(strip?.cells ?? keys) : squareArea(lat!, lon!, Number(values.size));
   if (strip) area.file = lv95Area(strip.build).file;
   const { crs, wide } = area;
+  // (read before the long work, so a mistake in it shows at once)
+  const looks = values.looks === undefined ? undefined : parseLooks(await readFile(path.resolve(values.looks), 'utf8'));
   await checkOutput(sources);
   const before = await readManifest(sources);
   const extracts: BlockExtract[] = values.osm ? [{ file: path.resolve(values.osm) }] : blocksOfCells(strip?.cells ?? keys).map((b) => {
@@ -139,6 +144,7 @@ export async function run(argv: string[], log: (line: string) => void = console.
   const parts: OsmExtract[] = [];
   for (const { file, date } of extracts) parts.push({ ...(await readExtract(file, frameBbox(crs, area.rect, MARGIN), log)), ...(date ? { date } : {}) });
   const osm = mergeExtracts(parts);
+  if (looks) applyLooks(osm, looks);
   const map = new LocalMap(osm, crs);
   const date = osm.date ?? new Date().toISOString();
 
@@ -324,6 +330,10 @@ export async function run(argv: string[], log: (line: string) => void = console.
   // the buildings after the roads: the map build digs the ground beside a lowered road, and the walls go down to it
   const over = openBuildings(volumes.models, volumes.plans, ground, passagesOf([...graded, ...swiss], ground, all.tlm_strassen_strasse!.filter((r) => isMapped(r.pass))), look);
   log(`buildings over a road: ${over.roof} as roofs on posts, ${over.opening} with an opening, ${over.corner} without the corner in the lane${over.left ? `, ${over.left} left with it` : ''}`);
+  if (looks) {
+    const { found, missing } = usedLooks(looks, volumes.models);
+    log(`looks: used on ${found} OSM building IDs${missing.length ? `; no imported building: ${missing.join(', ')}` : ''}`);
+  }
   extendWalls(volumes.models, dugGround(graded, ground));
   const sheets = new Map<string, BuildingModel[]>();
   for (const m of volumes.models) {

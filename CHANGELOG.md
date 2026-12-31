@@ -6,13 +6,15 @@ The engine's public API is what `viewer/src/engine.ts` exports (the package's `.
 
 ### What a host must do
 
-Nothing. `RACE_RULES_VERSION` stays 1, and old times and ghosts stay as they are. A race can now have a shorter way over the roofs; all its gates must be passed as before.
+Nothing. Maps that are built already stay as they are; a map from OpenStreetMap shows its new buildings after a new import and build. `RACE_RULES_VERSION` stays 1, and old times and ghosts stay as they are. A race can now have a shorter way over the roofs; all its gates must be passed as before.
 
 ### New for players
 
 - **Vehicles land on roofs.** A car, a motorbike or a go-kart that comes from above lands on a roof, drives on it, and falls over the edge, in free driving and in races. A roof grips like a road. It throws a vehicle only as a hill does: after a few metres up on a slope, at the top. From the street, buildings stop vehicles as before.
 - Who gets out on a roof stands on the roof. After a crash on a roof the motorbike stands up there again. The reset key (U) goes to the nearest road, as everywhere.
 - A vehicle between two walls that stand closer together than it is wide is no longer pushed through one of them.
+- **Old public buildings look like it, outside Switzerland.** The OpenStreetMap import recognises palaces, town halls, theatres and clock towers, and the viewer draws them with tall windows, pilasters and a cornice. Blocks of flats without mapped storeys take those of the most similar block nearby, not always four. A file of facts (`--looks`) gives single buildings their real colours, storeys and roofs ([tools/osm-import/README.md](tools/osm-import/README.md#looks-of-single-buildings)). Only new imports have it. In every map, church and clock towers with walls higher than 30 m now have ledges and narrow windows; nothing else changes in other maps. Use a viewer of this version for such a map: an older one draws their walls wrongly, like those of church towers.
+- **Real roofs on houses with wings and courtyards**, in maps made from OpenStreetMap: the slopes meet in ridges, hips and valleys. Before, such a roof was flat on top, and parts of it stuck out where a wing was narrow. A map that you built before shows that after you import and build it again.
 
 ### New for hosts and people who make objects
 

@@ -124,8 +124,12 @@ The manifest of the files carries the credits (`open.attribution`); the build co
 
 - **Coordinates:** (without `--frame lv95`) a transverse Mercator centred on the square, whose centre is E 5 500 000, N 5 200 000. The viewer shows the right latitude and longitude from it (`crs.projection` in the manifest) and leaves out the Swiss outline and places. `?at=E,N` takes these coordinates.
 - **Terrain:** GLO-30 is a surface model, with roofs and tree tops in it. Where buildings stand the ground is taken from the lower pixels around (`bareGround`). Under closed forest the tree tops stay. There is no finer relief than 30 m: no kerbs, embankments or ditches.
-- **Building heights:** `height` or `building:levels` where mapped, else an estimate from the kind and size of the building. Roofs follow `roof:shape` and `roof:colour`, else small and low buildings get a pitched tile roof and the others a flat one. Chimneys on houses and lift houses on flat-roofed blocks are invented.
+- **Building heights:** `height` or `building:levels` where mapped, else an estimate from the kind and size of the building. A block of flats (`building=apartments`) without mapped storeys gets those of the block within 250 m that is most like it in its plan (`likelyStoreys`), and four where there is none: an estate repeats a few designs. Measured in a town with 1,134 mapped blocks, each guessed from the others: 4 % are wrong by three storeys and more (9 % without the blocks within 60 m), instead of 21 % with four for all. Roofs follow `roof:shape` and `roof:colour`, else small and low buildings get a pitched tile roof and the others a flat one. Chimneys on houses and lift houses on flat-roofed blocks are invented.
 - **Churches:** `building=church`, `cathedral` and `chapel`, and buildings with `amenity=place_of_worship` and `religion=christian`, get the look of the Swiss churches ([tools/map/README.md](../map/README.md#layout), "Churches"): the import names their outlines as swissTLM3D does. Buildings of other religions keep their look. A mapped `building:colour` stays; without one the map build chooses plaster or stone. Bell towers (`building=bell_tower` or `campanile`, or an area with `man_made=tower` and `tower:type=bell_tower`) have louvres and clocks. Without a mapped height they are five times as high as wide (12 to 40 m), and without `roof:shape` they have a pointed roof. The tower of a church that is drawn as one outline is not in the data, so such a church has none.
+- **Representative buildings** (`isGrand`): palaces and manors, and in closed streets also town halls, theatres, courthouses, listed or historic buildings from 300 m² on, buildings with a palace in their name, and those with an architect and a year before 1940. They get storeys of 4.3 m, tall windows with hoods or round tops, pilasters, a stone base, a deep cornice and a hipped roof. A castle counts only with `castle_type` `palace`, `manor` or `stately`. One from 1940 on or with more than six storeys never counts.
+- **Clock towers:** `tower:type=clock`, `building=clock_tower`, and an old tower without a type (`historic=tower`) look like bell towers. Towers of fortresses and water works have a type and do not.
+- **Mansard roofs:** `roof:shape=mansard` has its steep lower part, also round a courtyard. Other mapped shapes of pitched roofs are drawn as gabled, hipped or pyramidal.
+- **Houses with wings and courtyards** (`even-roof.ts`): the roof rises evenly from every wall, and the slopes meet in hips, valleys and ridges (the straight skeleton of the outline). It is cut off flat 5.5 m above the eaves, or runs up to its ridge where only a narrow strip would be left. Steps in the walls of up to 0.6 m do not show in it: its edge runs straight over them. Where an outline is too narrow for slopes, the roof is flat.
 - **Roads:** width from the class and the number of lanes. OpenStreetMap has no heights, so bridges are raised over the roads and railways they cross and tunnels lowered (a tunnel of several lines goes evenly from mouth to mouth, not up and down with the hill; where the ground comes down between them it stays under it), with ramps of 6 % on top of the ground's own slope. Near a bridge or a tunnel the lines get a height every 10 m, because the map build takes a road's own heights there. A bridge and the roads near it are then made no steeper than their class allows (see the next point). Footway underpasses and tunnels of service roads are left out, as are sidewalks mapped beside a road: instead every paved street gets a pavement on both sides where at least 7 % of the land around is built over (the rule is shared with the map build: [tools/map/README.md](../map/README.md#pavements)).
 - **Grade of bridges** (`grades.ts`): the height of a bridge's end comes from the terrain, and GLO-30 shows the bank or the hillside beside a road rather than the road (also the bridges themselves). So a deck of a few metres could climb by a half of its length. Now a bridge or a tunnel, the ramps and the roads up to 100 m from it get at most 6 % on motorways and their ramps, 10 % on main roads, 15 % on other roads, 25 % on paths and 70 % on stairs. Each point gets the middle between the highest and the lowest road that keep this grade and touch the old heights, so a road that is not too steep does not change.
   - Joins with the Swiss roads and tunnels keep their heights, and nothing moves by more than 8 m, so no bridge ends deep in a hillside. Where that leaves too little room, the road stays steeper, evenly.
@@ -145,6 +149,35 @@ The manifest of the files carries the credits (`open.attribution`); the build co
   - Only buildings from OpenStreetMap change. Those of swissBUILDINGS3D have their own walls and roofs, and a road that runs into one still ends at its wall.
 - **What is read from the extract:** every way with a node within 300 m of the square, and every way that crosses the square or its margin with no node in it (a straight railway or canal). Only a road tunnel without a node there is left out: its height comes from the ground at its mouths, which is not read so far out. Also every area with such a way, and every area that holds the whole square, such as a lake or a forest. Of the boundaries that have no node there only those of municipalities are read, for the town in the addresses. All of these are read whole. The extract must be ordered by id, as those of Geofabrik are; the log warns when it is not. A cut of a block (`osm-import cut`) has only what has a node within 2 km of the block: a way or an area without one there is missing in the cut, so it is missing in the import too.
 - **Aerial look:** at 10 m per pixel it is blurred from near the ground. The game look (the default) does not use it. Sentinel-2 comes in tiles of about 110 km that overlap by 10 km. The tool takes the least cloudy summer scene whose data covers the whole square; for a square across tiles, the scenes of one day that cover the most of it, so their colours match, and for what they leave the clearest scenes of other days. The imagery is looked for before the extract is read, so a missing scene stops the tool at once. A black patch of deep shadow larger than about 50 m is taken as a part without data, and another scene or the mean colour fills it. To choose the scenes yourself, repeat `--imagery <url of a TCI.tif>`, the first preferred where they overlap. A square kilometre no scene covers takes the mean colour of the area, and the part of one that no scene covers the mean colour of the rest of it.
+
+## Looks of single buildings
+
+OpenStreetMap often knows only the outline of a building. A file of looks adds what a person found out: the colour, the storeys, the height or the roof of single buildings. It works for any place.
+
+```sh
+npm run osm:import -- --osm <file.osm.pbf> --center <lat,lon> --size 16 --looks data/looks-<name>.json --out data/osm-<name>
+```
+
+```json
+{
+  "format": "yourmap-looks",
+  "version": 1,
+  "buildings": [
+    {
+      "osm": "way/123456",
+      "name": "Town hall",
+      "source": "own photo, 2026-12-01",
+      "tags": { "building:colour": "#e6cf98", "building:levels": "3", "height": "17", "roof:shape": "mansard", "roof:colour": "#4d443f" }
+    }
+  ]
+}
+```
+
+- **`osm`:** `way/<id>` or `relation/<id>`, as in the address of the building on openstreetmap.org. The import names the IDs that produced no exported building, including those left out of a border strip.
+- **`source`** is needed: where the facts come from. Use your own photos or openly licensed ones, not Google Street View ([AGENTS.md](../../AGENTS.md), section 3).
+- **`tags`:** `building:colour` and `roof:colour` (`#rrggbb`), `building:levels`, `height` (of the walls, always in metres), `roof:shape`, `historic`, `tower:type`. They win over the mapped tags. The wall colour applies with any facade material. Any other tag stops the import, so a typing mistake shows.
+- `name` and `note` are for people. The tool does not read them.
+- A fact that you know from your own look at the building helps everybody in OpenStreetMap itself. Then the file does not need it.
 
 ## Design: OpenStreetMap additions to the Swiss maps
 

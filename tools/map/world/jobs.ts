@@ -909,6 +909,13 @@ function appendMesh(dst: Mesh, src: Mesh): [number, number] {
   for (const v of src.positions) dst.positions.push(v);
   for (const v of src.normals) dst.normals.push(v);
   for (const v of src.colors) dst.colors.push(v);
+  const count = src.positions.length / 3;
+  for (const [name, a] of Object.entries(dst.attributes)) {
+    if (src.attributes[name]) continue;
+    const start = a.values.length;
+    a.values.length += count * a.size;
+    a.values.fill(0, start);
+  }
   for (const [name, a] of Object.entries(src.attributes)) {
     // vertices appended before without this attribute get zeros
     const d = (dst.attributes[name] ??= { size: a.size, type: a.type, values: new Array<number>(base * a.size).fill(0) });
@@ -984,7 +991,7 @@ async function buildingsJob(def: Extract<JobDef, { kind: 'buildings' }>, ctx: Jo
     // (a chapel at an airport stays a chapel)
     const look = church ? undefined : airport?.lookOf(x.b, buildingRect(x.b));
     // (a chapel has no clock)
-    const { tone, clocks } = addFacades(be.id, w, part('building-roof'), fromHex(be.colours.wall), be.colours.roofSampled ? fromHex(be.colours.roof) : undefined, x.b.facade, x.b.floor, church && { towers, clock: church.kind === 'church' }, look && { look, origin });
+    const { tone, clocks } = addFacades(be.id, w, part('building-roof'), fromHex(be.colours.wall), be.colours.roofSampled ? fromHex(be.colours.roof) : undefined, x.b.facade, x.b.floor, church && { towers, clock: church.kind === 'church' }, look && { look, origin }, { grand: x.b.grand, wallColour: !!x.b.wallColour });
     tones.set(x.node, tone);
     if (church) counts[church.kind === 'church' ? 'churches' : 'chapels']++;
     for (const o of on) matched.add(outlineName(o));

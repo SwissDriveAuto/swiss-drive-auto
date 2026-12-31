@@ -1652,7 +1652,7 @@ export class WorldStreamer implements Scenery {
         if ((!it.spill || it.spillStale) && !busy) {
           busy = true;
           it.spillStale = false;
-          const spill = windowSpill(g.getAttribute('position').array, g.getAttribute('vtFacade').array, g.getAttribute('vtFacadeShape').array, g.index.array, this.terrainHeightAt);
+          const spill = windowSpill(g.getAttribute('position').array, g.getAttribute('vtFacade').array, g.getAttribute('vtFacadeShape').array, g.index.array, this.terrainHeightAt, g.getAttribute('vtFacadeLook')?.array);
           // (the same light: the same object, so nothing is painted again)
           if (!it.spill || it.spill.spill.length !== spill.length || it.spill.spill.some((v, i) => v !== spill[i])) it.spill = { spill };
         }
