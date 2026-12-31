@@ -597,7 +597,7 @@ kbd {
   background: #4a2a30;
   border-color: #a3626b;
 }
-#game-menu button.menu-last:hover {
+#game-menu button.menu-last:hover:not(.chosen) {
   background: #613640;
 }
 #game-menu button:hover {
