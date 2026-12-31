@@ -344,7 +344,9 @@ The check refuses a shape or a field that it does not know, so no game opens a g
 - The free height is at least 2.1 m: the body of a car in the game reaches that high. At the foot of a straight ramp, a car still points down and needs more: 2.4 m for a slope of 15 %, 2.46 m for 20 %. A round ramp needs 2.2 m under the edge of the street.
 - A lane is at least 2.5 m wide, in a round ramp 3 m. The middle of its inner lane is at least 5 m from the middle of the ramp.
 - The ceiling of the first floor is at least 0.5 m below the ground (`ground`, which is 0 without it), and there are at least 0.3 m between a floor and the ceiling below it. So two floors are at least 2.4 m apart.
-- A vehicle reaches each floor. Behind the foot of a straight ramp, 5 m are free, and at a ramp between two floors at both of its ends. A hall has at least 50 m².
+- A vehicle reaches each floor. Behind the foot of a straight ramp, 5 m are free, and at a ramp between two floors at both of its ends. From the way in to the beginning of each ramp there is a lane of 2.5 m, beside the low walls of the other ramps and the stairs.
+- With a level way in, the outlines of the halls have at most 48 corners together; an arc counts one for each 5 degrees, and the same outline on more floors counts once.
+- A hall has at least 50 m².
 - All together is at most 200 m long, at most 20 m deep, and at most 100 m away from the origin of the model.
 - **Nothing of `collision` stands in the garage:** not in the halls and the stairs, not up to 2.3 m over a ramp or a level way in, and not in the 5 m in front of a ramp or a way in or the 1.5 m in front of stairs. The reason: a race through the garage keeps working when a new version of the building has other solid parts. A pillar of the garage belongs into `rows`.
 
