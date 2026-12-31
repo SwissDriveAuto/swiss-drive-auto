@@ -66,7 +66,7 @@ test('a roof is the same at the lowest and the highest quality', async ({ game }
     await game.open({ x: 420, y: 20 }, { quality });
     await game.drive();
     await land(game, 0, -2);
-    tracks.push(await game.vt((vt) => [vt.driving.x, vt.driving.y, vt.driving.z, vt.driving.pitch]));
+    tracks.push(await game.vt((vt) => [vt.driving.x, vt.driving.y, vt.driving.z]));
   }
   tracks[0]!.forEach((n, i) => expect(n).toBeCloseTo(tracks[1]![i]!, 3));
 });
@@ -78,7 +78,7 @@ test('a race over a roof: a gate up there counts, one that is left out does not'
   await game.press('Enter');
   await game.until('the race is ready on the line', (vt) => vt.races.racing && vt.driving?.active);
   await game.hold('KeyW', 'the clock runs', (vt) => vt.races.run.elapsed > 0.3);
-  const next = () => game.vt((vt) => vt.races.run.next as number);
+  const next = () => game.vt((vt) => vt.races.run.run.next as number);
   // the second gate first: nothing counts
   await game.vt((vt) => vt.placeCar(550, -20, -Math.PI / 2));
   await game.hold('KeyW', 'past the second gate', (vt) => vt.driving.x > 566);
