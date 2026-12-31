@@ -242,7 +242,10 @@ export class Garages implements Underground {
   private busy(s: Slot, inside: boolean): boolean {
     return (this.people?.() ?? []).some(({ x, y, z }) => {
       if (!within(s.box, x, z, NEAR_HOLE) || y < s.box.minY - 1) return false;
-      const open = within(s.hole, x, z, NEAR_HOLE) && [[0, 0], [NEAR_HOLE, 0], [-NEAR_HOLE, 0], [0, NEAR_HOLE], [0, -NEAR_HOLE]].some(([dx, dz]) => insideRings(s.openings, x + dx!, z + dz!));
+      const near = [[0, 0], [NEAR_HOLE, 0], [-NEAR_HOLE, 0], [0, NEAR_HOLE], [0, -NEAR_HOLE]] as const;
+      const open = within(s.hole, x, z, NEAR_HOLE) && near.some(([dx, dz]) => insideRings(s.openings, x + dx, z + dz));
+      // (a level way in and its hall come where people stand on the ground, not under it)
+      if (!inside && s.halls.length && y < s.garage.height + OVER_HOLE && (open || near.some(([dx, dz]) => this.roofOver(s, x + dx, z + dz) !== undefined))) return true;
       if (this.under(s, x, y, z)) return inside;
       return open && y < s.garage.height + OVER_HOLE;
     });

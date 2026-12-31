@@ -268,6 +268,30 @@ test('the example of the guide with a level way in can be driven', () => {
   closed(s, spots(s.g), throughDoor(s));
 });
 
+test('a garage with a level way in does not open around somebody, and does not close around them', () => {
+  const s = scene(HILL_HALLS, flat);
+  const garages = new Garages([], { e0: s.g.at[0], n0: s.g.at[1] }, s.terrain);
+  let at: Vec2 = [34, 12];
+  let y = s.g.height - 10.05;
+  garages.people = () => [{ x: s.toWorld(...at)[0], y, z: s.toWorld(...at)[1] }];
+  const mine = [{ id: 'mine', key: 'mine', garage: s.g }];
+  // on the way in, in the place of the hall, and where its wall comes
+  for (at of [[34, 12], [0, 0], [31, -5]] as Vec2[]) {
+    garages.want(mine);
+    assert.equal(garages.list.length, 0, `${at}`);
+  }
+  at = [50, 12];
+  garages.want(mine);
+  assert.equal(garages.list.length, 1);
+  at = [0, 0];
+  y = s.g.height - 10;
+  garages.want([]);
+  assert.equal(garages.list.length, 1);
+  at = [50, 12];
+  garages.want([]);
+  assert.equal(garages.list.length, 0);
+});
+
 test('the ground beside a hall with a corner cut out stays there, also when it is as low as its floor', () => {
   const s = scene({ ...MARKET, garage: { ...MARKET.garage, floors: [{ ...MARKET.garage.floors[0]!, rows: [], outline: [[-30, -20], [30, -20], [30, 0], [10, 0], [10, 20], [-30, 20]] }] } }, hill(0.35));
   const [x, z] = s.toWorld(20, -10);
