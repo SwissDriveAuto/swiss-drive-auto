@@ -250,7 +250,9 @@ const FRAGMENT_BODY = /* glsl */ `
     vec4 photo = vtPhotoAt(${photoLayer('asphalt')}, wp * ${photoScale('asphalt')});
     vec2 stretch = style < ${f(S.junction)} ? vec2(u, vtUv.y) : mat2(0.8, 0.6, -0.6, 0.8) * wp;
     stretch = stretch / vec2(${WEAR.across.toFixed(1)}, ${WEAR.along.toFixed(1)}) + vec2(0.5, 0.0);
-    float pick = fract(sin(dot(floor(stretch) + floor(hw * 16.0), vec2(12.9898, 78.233))) * 43758.5453);
+    // which street it is, by its width: rounded, for many widths lie exactly on a step, and would change from frame to frame there
+    float street = floor(hw * 16.0 + 0.5);
+    float pick = fract(sin(dot(floor(stretch) + street, vec2(12.9898, 78.233))) * 43758.5453);
     // how near one is, for what is only a few centimetres wide
     float across = fwidth(u);
     float near = vtPhotoOn * smoothstep(0.3, 0.08, across);
@@ -306,7 +308,7 @@ const FRAGMENT_BODY = /* glsl */ `
         vtRoadRough -= 0.08 * wheels * vtPhotoOn * (1.0 - tar);
         // covers and grates, on the streets that have a surface of their own (not on a motorway, in a tunnel or on a narrow way)
         if (vtPhotoOn > 0.5 && hw > 2.4 && tunnel == 0.0 && style != ${f(S.motorway)}) {
-          iron = vtIron(u, vtUv.y, hw, floor(hw * 16.0), pixel);
+          iron = vtIron(u, vtUv.y, hw, street, pixel);
           col = mix(col, vec3(0.03), 0.85 * iron.z);
           col = mix(col, vec3(0.06, 0.055, 0.05) * iron.y * (0.8 + 0.4 * mid), iron.x);
           vtRoadSlope = mix(vtRoadSlope, vec2(0.0), iron.x);
