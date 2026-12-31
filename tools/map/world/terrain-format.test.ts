@@ -1,7 +1,7 @@
 /** The terrain tile format of world packages (version 2): heights only, the mesh made from the post count. */
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { decodeTerrain, encodeTerrain, skirtBorder, terrainIndices, terrainPositions, terrainUvs, thinPosts, thinTerrainIndices } from './terrain-format.ts';
+import { decodeTerrain, encodeTerrain, skirtBorder, terrainIndices, terrainPositions, terrainUvs, thinPosts, thinPostsSteps, thinTerrainIndices } from './terrain-format.ts';
 
 describe('terrain format', () => {
   it('round-trips heights within half a step', () => {
@@ -118,6 +118,17 @@ describe('terrain in few triangles', () => {
       assert.ok(surface < 200, String(surface));
       assert.equal(area, n * n);
       assert.equal(rim, 4 * n);
+    }
+  });
+
+  it('looks through a tile in parts as it does at once', () => {
+    const steps = thinPostsSteps(town, n, 100);
+    let parts = 0;
+    for (let step = steps.next(); ; step = steps.next(), parts++) {
+      if (!step.done) continue;
+      assert.ok(parts > 10);
+      assert.deepEqual(step.value, thinPosts(town, n));
+      return;
     }
   });
 

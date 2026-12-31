@@ -605,7 +605,10 @@ export function gridNormals(geometry: BufferGeometry, n: number): void {
 /** Writes the normal of post k of a grid of n × n cells into `out`. */
 function postNormals(pos: BufferGeometry['attributes'][string], n: number): (k: number, out: ArrayLike<number> & { [i: number]: number }) => void {
   const s = n + 1;
-  const h = (i: number, j: number) => pos.getY(j * s + i);
+  // (read straight from the numbers: a tile has more than twenty thousand posts)
+  const plain = pos instanceof BufferAttribute && !pos.normalized;
+  const { array, itemSize } = pos;
+  const h = plain ? (i: number, j: number) => array[(j * s + i) * itemSize + 1]! : (i: number, j: number) => pos.getY(j * s + i);
   const dx = (pos.getX(n) - pos.getX(0)) / n;
   const dz = (pos.getZ(n * s) - pos.getZ(0)) / n;
   return (k, out) => {
@@ -617,7 +620,7 @@ function postNormals(pos: BufferGeometry['attributes'][string], n: number): (k: 
     const j1 = Math.min(n, j + 1);
     const gx = (h(i1, j) - h(i0, j)) / ((i1 - i0) * dx);
     const gz = (h(i, j1) - h(i, j0)) / ((j1 - j0) * dz);
-    const l = Math.hypot(gx, 1, gz);
+    const l = Math.sqrt(gx * gx + 1 + gz * gz);
     out[k * 3] = -gx / l;
     out[k * 3 + 1] = 1 / l;
     out[k * 3 + 2] = -gz / l;

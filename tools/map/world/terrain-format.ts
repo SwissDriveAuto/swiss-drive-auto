@@ -222,7 +222,17 @@ function trianglesOf(side: number): Uint16Array {
 /** How far the middle of a cell lies over the heights where its diagonal runs from the north-west to the south-east, not as in `terrainIndices`. */
 const turned = (h: ArrayLike<number>, s: number, i: number, j: number): number => (h[j * s + i]! + h[(j + 1) * s + i + 1]! - h[j * s + i + 1]! - h[(j + 1) * s + i]!) / 2;
 
+/** Looks through all triangles of a tile at once. */
 export function thinPosts(heights: ArrayLike<number>, n: number): ThinPosts {
+  const steps = thinPostsSteps(heights, n, Infinity);
+  for (;;) {
+    const step = steps.next();
+    if (step.done) return step.value;
+  }
+}
+
+/** The same a part at a time, for a game that has other things to do: each `next()` looks through `slice` triangles. */
+export function* thinPostsSteps(heights: ArrayLike<number>, n: number, slice = 2000): Generator<undefined, ThinPosts, void> {
   const s = n + 1;
   let side = 1;
   while (side < n) side *= 2;
@@ -244,39 +254,45 @@ export function thinPosts(heights: ArrayLike<number>, n: number): ThinPosts {
     if (d > up) up = d;
     else if (-d > down) down = -d;
   };
-  for (let i = count - 1; i >= 0; i--) {
-    const ax = triangles[i * 4]!;
-    const ay = triangles[i * 4 + 1]!;
-    const bx = triangles[i * 4 + 2]!;
-    const by = triangles[i * 4 + 3]!;
-    const mx = (ax + bx) >> 1;
-    const my = (ay + by) >> 1;
-    const cx = mx + my - ay;
-    const cy = my + ax - mx;
-    // (all of it beyond the tile)
-    if (Math.min(ax, bx, cx) >= n || Math.min(ay, by, cy) >= n) continue;
-    const m = my * w + mx;
-    if (Math.max(ax, bx, cx) > n || Math.max(ay, by, cy) > n) {
-      // across the edge of the tile: always cut
-      above[m] = below[m] = 1e9;
-      continue;
+  const look = (from: number, to: number): void => {
+    for (let i = from; i >= to; i--) {
+      const ax = triangles[i * 4]!;
+      const ay = triangles[i * 4 + 1]!;
+      const bx = triangles[i * 4 + 2]!;
+      const by = triangles[i * 4 + 3]!;
+      const mx = (ax + bx) >> 1;
+      const my = (ay + by) >> 1;
+      const cx = mx + my - ay;
+      const cy = my + ax - mx;
+      // (all of it beyond the tile)
+      if (Math.min(ax, bx, cx) >= n || Math.min(ay, by, cy) >= n) continue;
+      const m = my * w + mx;
+      if (Math.max(ax, bx, cx) > n || Math.max(ay, by, cy) > n) {
+        // across the edge of the tile: always cut
+        above[m] = below[m] = 1e9;
+        continue;
+      }
+      up = 0;
+      down = 0;
+      if (i >= smallest) {
+        half(cx, cy, ax, ay);
+        half(bx, by, cx, cy);
+      } else {
+        const left = ((ay + cy) >> 1) * w + ((ax + cx) >> 1);
+        const right = ((by + cy) >> 1) * w + ((bx + cx) >> 1);
+        up = Math.max(above[left]!, above[right]!);
+        down = Math.max(below[left]!, below[right]!);
+      }
+      const d = (heights[ay * s + ax]! + heights[by * s + bx]!) / 2 - heights[my * s + mx]!;
+      if (d > 0) up += d;
+      else down -= d;
+      if (up > above[m]!) above[m] = up;
+      if (down > below[m]!) below[m] = down;
     }
-    up = 0;
-    down = 0;
-    if (i >= smallest) {
-      half(cx, cy, ax, ay);
-      half(bx, by, cx, cy);
-    } else {
-      const left = ((ay + cy) >> 1) * w + ((ax + cx) >> 1);
-      const right = ((by + cy) >> 1) * w + ((bx + cx) >> 1);
-      up = Math.max(above[left]!, above[right]!);
-      down = Math.max(below[left]!, below[right]!);
-    }
-    const d = (heights[ay * s + ax]! + heights[by * s + bx]!) / 2 - heights[my * s + mx]!;
-    if (d > 0) up += d;
-    else down -= d;
-    if (up > above[m]!) above[m] = up;
-    if (down > below[m]!) below[m] = down;
+  };
+  for (let i = count - 1; i >= 0; i -= slice) {
+    look(i, Math.max(0, i - slice + 1));
+    yield;
   }
   return { side, heights, above: codes(above), below: codes(below) };
 }

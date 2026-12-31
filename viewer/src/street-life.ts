@@ -443,9 +443,20 @@ function guessedCrossings({ roads, ground, mapped, origin = NO_ORIGIN }: Crossin
   return out;
 }
 
+/** The mapped crossings that may be painted within `reach` of (x, z). */
+const mappedPlaces = (mapped: StreetObjects | undefined, x: number, z: number, reach: number) => mapped?.near('crossing', x, z, reach + CROSSING_SHIFT + 5) ?? [];
+
 /** The painted places of the mapped crossings within `reach` of (x, z), and a little farther. */
 const mappedCrossings = ({ roads, mapped }: Pick<CrossingSource, 'roads' | 'mapped'>, x: number, z: number, reach: number): OnRoad[] =>
-  (mapped?.near('crossing', x, z, reach + CROSSING_SHIFT + 5) ?? []).flatMap((o) => paintedPlace(roads, mapped!, o) ?? []);
+  mappedPlaces(mapped, x, z, reach).flatMap((o) => paintedPlace(roads, mapped!, o) ?? []);
+
+/** Work that comes in steps, all of it now. */
+function atOnce<T>(work: Generator<undefined, T, undefined>): T {
+  for (;;) {
+    const step = work.next();
+    if (step.done) return step.value;
+  }
+}
 
 /** The player's changes that can matter within `reach` of a point (one on its edge moves, and hides others). */
 const changesNear = ({ crossings }: Pick<CrossingSource, 'crossings'>, x: number, z: number, reach: number): PlacedCrossing[] => (crossings ?? []).filter((p) => Math.hypot(p.x - x, p.z - z) <= reach + 3 * CROSSING_SHIFT);
@@ -458,20 +469,29 @@ const playerPlaces = (src: Pick<CrossingSource, 'roads' | 'crossings'>, x: numbe
   });
 
 /** Every crossing that is painted within `reach` of (x, z): the player's, and the mapped and guessed ones that these do not replace or hide. */
-export function crossingsNear(src: CrossingSource, x: number, z: number, reach: number, mapped: readonly OnRoad[] = mappedCrossings(src, x, z, reach)): Crossing[] {
+export const crossingsNear = (src: CrossingSource, x: number, z: number, reach: number): Crossing[] => atOnce(crossingSteps(src, x, z, reach, mappedCrossings(src, x, z, reach)));
+
+/** The same, a road at a time. */
+function* crossingSteps(src: CrossingSource, x: number, z: number, reach: number, mapped: readonly OnRoad[]): Generator<undefined, Crossing[], undefined> {
   const { roads } = src;
   const near = (px: number, pz: number): boolean => Math.hypot(px - x, pz - z) <= reach;
   const hidden = changesNear(src, x, z, reach).flatMap((p) => (p.hidden ? (placeOnRoad(roads, p, false) ?? []) : []));
   const own = playerPlaces(src, x, z, reach);
   const stays = (c: Pick<Along, 'x' | 'z' | 'ux' | 'uz'>): boolean => !own.some((p) => sameRoad(p, c, PLAYER_CLEAR)) && !hidden.some((p) => sameRoad(p, c, HIDDEN_REACH));
   const laid: (OnRoad & { id?: string })[] = [...own, ...mapped.filter(stays)];
-  const out = laid.flatMap((c): Crossing[] => {
-    const bars = near(c.x, c.z) ? zebra(roads, c, under(roads, laid, c)) : [];
-    return bars.length ? [{ x: c.x, z: c.z, ux: c.ux, uz: c.uz, half: c.s.half, ...(c.id === undefined ? { source: 'mapped' } : { source: 'player', id: c.id }), bars }] : [];
-  });
-  roads.forEachNear(x, z, reach, (s) => {
-    if (furnished(s)) out.push(...guessedCrossings(src, s, near).filter(stays));
-  });
+  const out: Crossing[] = [];
+  for (const c of laid) {
+    if (!near(c.x, c.z)) continue;
+    yield;
+    const bars = zebra(roads, c, under(roads, laid, c));
+    if (bars.length) out.push({ x: c.x, z: c.z, ux: c.ux, uz: c.uz, half: c.s.half, ...(c.id === undefined ? { source: 'mapped' } : { source: 'player', id: c.id }), bars });
+  }
+  const streets: Segment[] = [];
+  roads.forEachNear(x, z, reach, (s) => void (furnished(s) && streets.push(s)));
+  for (const s of streets) {
+    yield;
+    out.push(...guessedCrossings(src, s, near).filter(stays));
+  }
   return out;
 }
 
@@ -483,6 +503,7 @@ export function* furnishing(roads: LampRoads & CrossingRoads & KerbSource['roads
   const lamps = lampsNear(src, x, z, reach, near);
   yield;
   const out: Furniture = { cars: [], lamps, kerbs: [], bars: [], bays: [], ...noDetails(), ...furnitureNear(src, x, z, reach, near) };
+  yield;
   /** Free and paved around a spot `off` m beyond the street's edge. */
   const free = (px: number, pz: number, room: number): boolean => isFree(ground, px, pz, room);
   /** Kerbs are small: they are drawn less far. */
@@ -497,9 +518,14 @@ export function* furnishing(roads: LampRoads & CrossingRoads & KerbSource['roads
     out.kerbs.push(...kerbsAround(src, patch));
   }
   // (the cars leave out every mapped crossing, also one that the player replaced or hid)
-  yield;
-  const crossings = mappedCrossings(src, x, z, reach);
-  for (const c of crossingsNear({ ...src, origin, crossings: playerCrossings }, x, z, reach * KERB_SHARE, crossings)) {
+  const crossings: OnRoad[] = [];
+  for (const o of mappedPlaces(mapped, x, z, reach)) {
+    yield;
+    const place = paintedPlace(roads, mapped!, o);
+    if (place) crossings.push(place);
+  }
+  for (const c of yield* crossingSteps({ ...src, origin, crossings: playerCrossings }, x, z, reach * KERB_SHARE, crossings)) {
+    yield;
     const yellow = yellowAt(c.x, c.z);
     for (const b of c.bars) out.bars.push(yellow ? { ...b, yellow } : b);
     if (details && beside(c.x, c.z)) out.signs.push(...signsOfCrossing(src, c, c.bars[0]!.y, ZEBRA.length));
@@ -602,13 +628,7 @@ export function* furnishing(roads: LampRoads & CrossingRoads & KerbSource['roads
 }
 
 /** All of `furnishing` at once. */
-export function furnish(...of: Parameters<typeof furnishing>): Furniture {
-  const work = furnishing(...of);
-  for (;;) {
-    const step = work.next();
-    if (step.done) return step.value;
-  }
-}
+export const furnish = (...of: Parameters<typeof furnishing>): Furniture => atOnce(furnishing(...of));
 
 // ------------------------------------------------------------------ shapes
 

@@ -81,7 +81,7 @@ import { clearanceAt, decodeGround, groundShare, hardGroundOf, type GroundTile }
 import type { PlacesFile } from '../../tools/map/world/nav-format.ts';
 import type { BuildingTileExtras, WorldManifest, WorldTerrainTile } from '../../tools/map/world/types.ts';
 import { TILE_FLAG_GROUND, TILE_FLAG_NO_IMAGERY, TILE_FLAG_ROADS_FITTED, WORLD_FORMAT } from '../../tools/map/world/types.ts';
-import { decodeTerrain, terrainIndices, terrainPositions, terrainUvs, thinPosts, thinTerrainIndices, type ThinPosts } from '../../tools/map/world/terrain-format.ts';
+import { decodeTerrain, terrainIndices, terrainPositions, terrainUvs, thinPostsSteps, thinTerrainIndices, type ThinPosts } from '../../tools/map/world/terrain-format.ts';
 import { BOX_STRIDE, boxCentre, buildingBoxes, buildingHull, buildingPlan, FAR_BOX_TRIANGLES, farBoxCentres, insideBuilding, insideConvex, nearestFarBox, rayBox, rayBuilding, type TileBuilding } from './building-plans.ts';
 import { GROUND_ATTRIBUTES, groundFacades, TOPS_ATTRIBUTE } from './facade-ground.ts';
 import { FootShade, type FootSource, type Strips, TileFeet } from './foot-shade.ts';
@@ -425,7 +425,7 @@ interface Item {
   /** Terrain: the posts on the islands of roundabouts. */
   islands?: Map<Ring, IslandPosts>;
   /** Terrain of a version 2 package: its mesh, which posts it can do without (made when first asked for), and what it is drawn with now (`thinLevel`, and whether roads lie on it). */
-  thin?: { mesh: Mesh; posts?: ThinPosts; level: number; roads: boolean };
+  thin?: { mesh: Mesh; posts?: ThinPosts; steps?: ReturnType<typeof thinPostsSteps>; level: number; roads: boolean };
   /** Walls: the meshes that this version knows. */
   barriers?: { extras: WallExtras; mesh: Mesh }[];
   /** Buildings: count shown. */
@@ -589,6 +589,8 @@ const THIN_FROM = 0.02;
 const THIN_ROAD = 0.02;
 /** A tile that was just loaded has all its triangles. */
 const THIN_NEW = -2;
+/** So long a frame looks through the triangles of a new tile, ms. */
+const THIN_MS = 1.5;
 /** Which error a terrain tile is drawn with where `allowed` m do not show: the power of two of `THIN_FROM`, from -1 (as near as can be) on. */
 export const thinLevel = (allowed: number, now: number): number => {
   const level = (e: number) => Math.max(-1, Math.min(8, Math.floor(Math.log2(e / THIN_FROM))));
@@ -1234,7 +1236,7 @@ export class WorldStreamer implements Scenery {
   private setIslandHeights(it: Item, p: IslandPosts): void {
     const heights = this.islandsStand ? p.own : p.level;
     p.posts.forEach((k, i) => (it.heights!.heights[k] = heights[i]!));
-    if (it.thin) Object.assign(it.thin, { posts: undefined, level: THIN_NEW });
+    if (it.thin) Object.assign(it.thin, { posts: undefined, steps: undefined, level: THIN_NEW });
     it.object?.traverse((o) => {
       if ((o as Mesh).isMesh) setPostHeights((o as Mesh).geometry, it.heights!.n, p.posts, heights);
     });
@@ -3217,11 +3219,23 @@ export class WorldStreamer implements Scenery {
     }
     if (!next) return;
     const thin = next.it.thin!;
+    if (!thin.posts) {
+      // (it takes 15 ms and more: over several frames, and the triangles are cut in the one after)
+      thin.steps ??= thinPostsSteps(next.it.heights!.heights, this.manifest.posts);
+      const until = performance.now() + THIN_MS;
+      do {
+        const step = thin.steps.next();
+        if (!step.done) continue;
+        thin.posts = step.value;
+        thin.steps = undefined;
+        break;
+      } while (performance.now() < until);
+      return;
+    }
     thin.level = next.level;
     thin.roads = next.roads;
     const shared = terrainBuffers(this.manifest.posts);
     const allowed = THIN_FROM * 2 ** next.level;
-    thin.posts ??= thinPosts(next.it.heights!.heights, this.manifest.posts);
     const index = thinTerrainIndices(this.manifest.posts, thin.posts, next.roads ? Math.min(allowed, THIN_ROAD) : allowed, allowed);
     const use = index.length < 0.9 * shared.index.count ? new BufferAttribute(index, 1) : shared.index;
     const g = thin.mesh.geometry;
@@ -3274,6 +3288,7 @@ export class WorldStreamer implements Scenery {
       it.object.visible = !all && wanted.has(it.key);
     }
     // roads and the walls beside them: only over terrain fitted to the roads
+    let bridges = 0;
     for (const it of this.items.values()) {
       if ((it.kind !== 'roads' && it.kind !== 'walls') || it.state !== 'ready' || !it.object) continue;
       let ok = wanted.has(it.key);
@@ -3290,12 +3305,18 @@ export class WorldStreamer implements Scenery {
       if (!ok || it.kind === 'walls') continue;
       const data = this.network.bridgeTile(it.id);
       const detail = nearestDistanceXz(it.box, this.views) < 300;
-      if (it.bridge && (it.bridge.data !== data || it.bridge.detail !== detail)) {
+      if (it.bridge && it.bridge.data === data && it.bridge.detail === detail) continue;
+      // (one in a frame, except behind a screen; until it is its turn, the one that is there stays)
+      if (data?.slabs.length && bridges++ && !this.covered && !this.settleWaiters.length) {
+        this.choice = undefined;
+        continue;
+      }
+      if (it.bridge) {
         it.object.remove(it.bridge.mesh);
         disposeObject(it.bridge.mesh);
         delete it.bridge;
       }
-      if (!it.bridge && data?.slabs.length) {
+      if (data?.slabs.length) {
         const mesh = still(bridgeMesh(data, detail));
         this.opts.graphics.snowOn(mesh.material, { rims: true });
         this.opts.graphics.lightAtNight(mesh.material);
