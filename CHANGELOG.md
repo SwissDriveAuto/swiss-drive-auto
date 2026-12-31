@@ -13,6 +13,7 @@ Nothing. `RACE_RULES_VERSION` stays 1, and old times and ghosts stay as they are
 - **Vehicles land on roofs.** A car, a motorbike or a go-kart that comes from above lands on a roof, drives on it, and falls over the edge, in free driving and in races. A roof grips like a road. It throws a vehicle only as a hill does: after a few metres up on a slope, at the top. From the street, buildings stop vehicles as before.
 - Who gets out on a roof stands on the roof. After a crash on a roof the motorbike stands up there again. The reset key (U) goes to the nearest road, as everywhere.
 - **The little hill to jump from (G) also stands on roofs**, flat or sloping up to 40 degrees, for who drives up there. It lies nearer to the vehicle than on the ground (from 6 m), and only where the roof has room for all of it.
+- **A vehicle starts on the roof where the player is.** Who stands on a roof and presses V gets into the vehicle that stands up there, or has it right there. Who flies less than 30 m over a roof, or looks down at the roof below, starts on that roof. Without room on it, and from everywhere else, it is the street as before.
 - A vehicle between two walls that stand closer together than it is wide is no longer pushed through one of them.
 
 ### New for hosts and people who make objects

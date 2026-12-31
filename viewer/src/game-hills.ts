@@ -4,7 +4,7 @@
  */
 import { Vector3, type Scene } from 'three';
 import type { Driving } from './drive.ts';
-import type { Seat } from './game-seat.ts';
+import { othersVehicles, type Seat } from './game-seat.ts';
 import type { GameState } from './game-state.ts';
 import { HILL_STRENGTHS, type JumpHill } from './jump-hill.ts';
 import { HillMeshes } from './jump-hill-mesh.ts';
@@ -145,7 +145,7 @@ export function makeGameHills({ game, scene, world, say, sayShort, strength, sav
         seat,
         { x: eye.x, y: eye.y, z: eye.z, yaw: Math.atan2(-look.x, -look.z) },
         { x, y, z, yaw: v.yaw, vx: v.vx, vz: v.vz, underground: v.level === 'tunnel' || map.underground(x, y, z), roof: v.roof.height },
-        game.seats.filter((s) => s !== seat && s.driving?.placed).map((s) => s.driving!.vehicle.position),
+        othersVehicles(game.seats, seat),
         HILL_STRENGTHS[strengthOf(seat)]!,
       );
       if (did === 'placed') saysStrength(seat);

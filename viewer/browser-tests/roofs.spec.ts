@@ -52,12 +52,31 @@ test('who gets out on a roof stands on it, and the reset key brings the vehicle 
   await game.press('KeyV');
   await game.until('on foot, on the roof', (vt) => !vt.driving.active && vt.walker.onGround);
   expect(await game.vt((vt) => vt.walker.position.y - vt.driving.y)).toBeCloseTo(0, 1);
-  // in again: on the street, as from everywhere
+  // in again: the car stands there
   await game.press('KeyV');
-  await game.until('in the car', (vt) => vt.driving.active);
-  await land(game, 0, 0);
+  await game.until('in the car, on the roof', (vt) => vt.driving.active && vt.driving.onRoof && vt.driving.grounded);
   await game.press('KeyU');
   await game.until('on the street', (vt) => !vt.driving.onRoof && Math.abs(-vt.driving.z - 20) < 5);
+});
+
+test('from the air: the vehicle starts on the roof close below, and in the street from high up', async ({ game }) => {
+  await game.open({ x: 420, y: 20 });
+  await game.until('the house is there', (vt) => vt.worldStreamer.drivableAt(476, -37).ok);
+  const fly = (up: number) =>
+    game.vt((vt, a) => {
+      vt.walker.fly = true;
+      vt.walker.teleport(a.x, vt.village.terrainHeightAt(a.x, -a.y) + a.up, -a.y);
+    }, { ...ROOF, up });
+  await fly(60);
+  await game.press('KeyV');
+  await game.until('in the street', (vt) => vt.driving?.active && !vt.driving.onRoof && Math.abs(-vt.driving.z - 20) < 5);
+  await game.press('KeyV');
+  await game.until('out', (vt) => !vt.driving.active);
+  await fly(20);
+  await game.press('KeyV');
+  await game.until('on the roof', (vt) => vt.driving.active && vt.driving.onRoof && vt.driving.grounded);
+  const at = await game.vt((vt) => [vt.driving.x, -vt.driving.z]);
+  expect(Math.hypot(at[0]! - ROOF.x, at[1]! - ROOF.y), 'right below').toBeLessThan(1);
 });
 
 test('the little hill on a roof: it stands up there, throws the car up, and the same key takes it away; without room a note says so', async ({ game }) => {

@@ -9,7 +9,7 @@ import { Driving } from './drive.ts';
 import { compassPoint } from './compass.ts';
 import { appendText, chipsNode, deviceChips, deviceKeys, flyAwayAction, renderTrainKeys, type TrainLine } from './controls-help.ts';
 import type { GameHills } from './game-hills.ts';
-import { seatPosition, usesPad, type Seat } from './game-seat.ts';
+import { othersVehicles, seatPosition, usesPad, type Seat } from './game-seat.ts';
 import type { GameSettings, makeGameSettings } from './game-settings.ts';
 import type { GameState } from './game-state.ts';
 import type { GameTeleport } from './game-teleport.ts';
@@ -177,7 +177,7 @@ export function makeGameVehicles(host: GameVehiclesHost) {
     usePhysics(prefs.options());
     useVehicleLooks();
     useVehicleOptions(seat, prefs.options());
-    const msg = d.enter(walker, desktop.yaw, back);
+    const msg = d.enter(walker, desktop.yaw, back, { pitch: desktop.pitch, others: othersVehicles(game.seats, seat) });
     if (msg) return msg;
     // while driving, the mouse look turns the camera around the car
     desktop.yaw = desktop.pitch = 0;

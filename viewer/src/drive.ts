@@ -9,7 +9,7 @@
  * there until the next drive.
  */
 import { Vector3 } from 'three';
-import { barView, Bike, BIKE_CHASE } from './bike.ts';
+import { barView, Bike, BIKE, BIKE_CHASE } from './bike.ts';
 import { BikeModel, type BikeDesign } from './bike-model.ts';
 import { CarModel, type CarDesign } from './car.ts';
 import type { CollisionWorld } from './collider.ts';
@@ -20,6 +20,8 @@ import { domeSlope, HillRide, hillRise, JUMP_HILL, type JumpHill } from './jump-
 import { KART_EYE, KartModel } from './kart-model.ts';
 import { CAR, KART, Vehicle, type VehicleKind, type DriveVehicle, type VehicleInput } from './vehicle.ts';
 import type { Underground } from './garages.ts';
+import { roofBelow, spotOnRoof, type RoofWorld } from './roof-spot.ts';
+import { alongRoof } from './roofs.ts';
 import type { Walker } from './walker.ts';
 import { t } from './locale.ts';
 
@@ -376,12 +378,13 @@ export class Driving {
   /**
    * Puts the car on the nearest drivable road to `walker`, facing along it
    * the way closest to `yaw`; with `back` where it stood on an earlier visit.
+   * Who stands on a roof, or is low over one or looks down (`pitch`) at it, has it on this roof (roof-spot.ts), beside the vehicles of `others`.
    * Returns a message when there is no road near.
    */
-  enter(walker: Walker, yaw: number, back?: { x: number; y: number; z: number; yaw: number }): string | undefined {
+  enter(walker: Walker, yaw: number, back?: { x: number; y: number; z: number; yaw: number }, { pitch = 0, others = [] }: { pitch?: number; others?: readonly { x: number; y: number; z: number }[] } = {}): string | undefined {
     const p = walker.position;
     if (back) this.placeBack(back.x, back.y, back.z, back.yaw);
-    else if (!this.enterBelow(p, yaw) && !this.placeOnRoad(p.x, p.z, yaw, p.y)) return t('game.drive.noRoad', { m: ROAD_REACH });
+    else if (!this.enterBelow(p, yaw) && !this.enterOnRoof(walker, yaw, pitch, others) && !this.placeOnRoad(p.x, p.z, yaw, p.y)) return t('game.drive.noRoad', { m: ROAD_REACH });
     this.active = true;
     // the walker rides along on the ground (not flying), and is out of the car walking
     walker.fly = false;
@@ -403,6 +406,31 @@ export class Driving {
     if (this.placed && below.holds(v.position.x, v.position.y, v.position.z)) return true;
     v.place(x, z, yaw, y + 0.3);
     return !below.push(x, y, z, CAR.width / 2 + 0.3);
+  }
+
+  /** On the roof where the walker is: into the vehicle when it stands there too, else it starts as near to them as it has room. Never in a race. */
+  private enterOnRoof(walker: Walker, yaw: number, pitch: number, others: readonly { x: number; y: number; z: number }[]): boolean {
+    const { roofs, obstacles, roads, underground } = this.world;
+    const v = this.vehicle;
+    const { x, y, z } = walker.position;
+    if (!roofs || v.raceRules || underground?.holds(x, y, z)) return false;
+    const world: RoofWorld = {
+      roofs,
+      obstacles,
+      groundAt: (gx, gz, nearY) => this.bareGroundAt(gx, gz, nearY),
+      roadBetween: (rx, rz, low, high) => {
+        const hit = roads.highestAt(rx, rz, low);
+        return !!hit && roads.heightOn(hit.segment, hit.t) <= high;
+      },
+    };
+    const roof = roofBelow(world, { x, y, z, yaw, pitch, fly: walker.fly });
+    if (!roof) return false;
+    if (this.placed && !walker.fly && v.roof.carried && alongRoof(roofs, roof, v.position) !== undefined) return true;
+    const spot = spotOnRoof(world, roof, yaw, { car: CAR, kart: KART, bike: BIKE }[this.kind], others);
+    if (!spot) return false;
+    this.hillRide.reset();
+    v.place(spot.x, spot.z, spot.yaw, spot.y + 0.3);
+    return v.roof.carried;
   }
 
   /** Back on foot beside the car (the first free side: right, left, behind, front), walking. Returns the view yaw. */

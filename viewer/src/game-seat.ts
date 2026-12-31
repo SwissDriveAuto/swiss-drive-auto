@@ -79,5 +79,8 @@ export const seatFlies = (s: Pick<Seat, 'driving' | 'walker'>): boolean => !s.dr
 /** Where somebody out of a vehicle looks (on a train the view turns round it). */
 export const seatYaw = (s: Pick<Seat, 'desktop' | 'ride' | 'rig'>): number => (s.ride ? s.rig.rotation.y : s.desktop.yaw);
 
+/** Where the vehicles of all but `seat` are, driven or left standing. */
+export const othersVehicles = (seats: readonly Seat[], seat: Seat): Vector3[] => seats.flatMap((s) => (s !== seat && s.driving?.placed ? [s.driving.vehicle.position] : []));
+
 /** Where the person is: the vehicle while driving, else the feet (the camera's, before the walker is there); or where the picture was taken that is opened. */
 export const seatPosition = (s: Seat): Vector3 => s.view?.position ?? (s.driving?.active ? s.driving.vehicle.position : (s.walker?.position ?? s.rig.position));

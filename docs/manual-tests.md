@@ -110,6 +110,7 @@ A test starts with the default settings if it says nothing else. After a test, s
 | D35 | Jump onto roofs in a town, for example from a strong hill (G) or a slope: a flat one, and one with a ridge. Land low on the slope and drive over the ridge, then land close to the ridge. Do it with the car and the go-kart. | It is fun. After a run up the slope you jump at the ridge, else you slide on and fall over the edge. You see the vehicle well all the time, also in the fall beside the house. You never get stuck. |
 | D36 | Get out of the vehicle on a flat and on a steep roof, in the middle and at the edge. | You stand on the roof beside the vehicle. |
 | D37 | Stand on a large flat roof and on a wide sloping one, and press G. Jump from the hill with the car, the motorbike and the go-kart. Then stand close to the edge and press G. | The hill lies on the roof as if it belongs there, nothing of it hangs in the air, and the jump is as much fun as on the ground. Where the roof has no room, you understand the note. |
+| D38 | Get out on a flat and on a sloping roof, walk a few metres, and press V. Then fly low over other roofs, and high over a town, and press V. Do it with the car and the motorbike. | On foot you get back into your vehicle. From low above, it starts on the roof below you and stands well there. From high up you are in the street, or on the roof if you looked down at it. It is always what you expected. |
 
 ## B: Motorbike
 
