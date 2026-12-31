@@ -98,7 +98,7 @@ export class RoofRide {
 
   /** The vehicle is put somewhere, at about height `y`: on the roof there, if it is over the `ground`. */
   place(v: Body, y: number, ground: number | undefined): RoofGround | undefined {
-    this.under = Number.isFinite(y) ? this.planeAt(v.position.x, v.position.z, y + ROOF.up, ROOF.up + ROOF.down) : undefined;
+    this.under = Number.isFinite(y) && this.roofs ? this.planeAt(v.position.x, v.position.z, y + ROOF.up, ROOF.up + ROOF.down) ?? this.across(v, y + ROOF.up, ROOF.up + ROOF.down) : undefined;
     // (the floor of a building at the height of the street is none)
     if (this.under && ground !== undefined && this.under.height < ground + 0.5) this.under = undefined;
     this.carried = !!this.under;
@@ -184,7 +184,30 @@ export class RoofRide {
   }
 
   /** How much higher than the wheels the roof under the vehicle is at (x, z): the body is lifted by it, or a slope would be a wall. */
-  readonly rise = (x: number, y: number, z: number): number => (this.under ? Math.max(0, heightOn(this.under, x, z) - Math.max(y, this.under.height)) : 0);
+  readonly rise = (x: number, y: number, z: number): number => {
+    if (!this.under) return 0;
+    return Math.max(0, Math.max(heightOn(this.under, x, z), this.slopeAhead(this.under, x, z)) - Math.max(y, this.under.height));
+  };
+
+  /** The height at (x, z) of a slope that begins between the middle of the vehicle and there, without a step: the nose goes up on it. -Infinity: there is none. */
+  private slopeAhead(under: RoofPlane, x: number, z: number): number {
+    const flat = heightOn(under, x, z);
+    const way = Math.hypot(x - under.x, z - under.z);
+    if (!this.carried || way < 0.1) return -Infinity;
+    // (as steep as a roof may be, `ROOF.up`)
+    const there = this.planeAt(x, z, flat + 2 * way, 2 * way);
+    if (!there || there.height <= flat + 0.05) return -Infinity;
+    // where the two planes meet, as a part of the way; a step (a chimney, a higher roof) meets nowhere between
+    const behind = under.height - heightOn(there, under.x, under.z);
+    if (behind < -ROOF.step) return -Infinity;
+    const part = Math.max(0, behind) / (Math.max(0, behind) + there.height - flat);
+    const [mx, mz] = [under.x + (x - under.x) * part, under.z + (z - under.z) * part];
+    const meets = heightOn(under, mx, mz);
+    // (a wall can stand below the slope: then the roof begins higher than it would there)
+    const [ax, az] = [mx + ((x - under.x) / way) * 0.1, mz + ((z - under.z) / way) * 0.1];
+    const starts = part * way + 0.1 >= way ? there.height : this.roofs!.groundAt(ax, az, heightOn(there, ax, az) + 0.1, 0.4);
+    return starts !== undefined && Math.abs(starts - heightOn(there, ax, az)) < ROOF.step && meets <= there.height ? there.height : -Infinity;
+  }
 
   private planeAt(x: number, z: number, fromY: number, depth: number): RoofPlane | undefined {
     const n = this.normal.set(0, 1, 0);

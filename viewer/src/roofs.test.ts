@@ -348,6 +348,21 @@ describe('roofs', () => {
       }
   });
 
+  it('go on where a flat one meets a slope, and a step below the slope stops', () => {
+    for (const [name, make] of makers)
+      for (const slope of [20, 35, 45])
+        for (const wall of [0, 1.2]) {
+          const flat = house(0);
+          const up = house(slope).translate(0, wall, -20);
+          const v = make(worldOf(flat, up));
+          drop(v, -8, 0, 0.3, 4);
+          run(v, 1, coast, () => v.grounded);
+          run(v, 4, { ...coast, throttle: 0.6 }, () => v.position.z < -26);
+          if (wall) assert.ok(v.position.z > -20 && v.position.y < 6.5, `${name}, ${slope} degrees: the wall stops it (${v.position.z.toFixed(1)}, ${v.position.y.toFixed(1)})`);
+          else assert.ok(v.position.z < -24 && v.position.y > 7, `${name}, ${slope} degrees: ${v.position.z.toFixed(1)}, ${v.position.y.toFixed(1)} high`);
+        }
+  });
+
   it('never push a vehicle through a wall between two houses', () => {
     for (const [name, make] of makers)
       for (const wide of [0.6, 1, 1.4, 2, 3]) {

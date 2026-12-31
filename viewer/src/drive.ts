@@ -416,7 +416,7 @@ export class Driving {
       const z = v.position.z + s[1];
       const g = standOn(x, z);
       // (not down from the roof, nor into the higher house beside it)
-      if (v.roof.carried && Math.abs(g - v.position.y) > ROOF_SPOT) continue;
+      if (v.roof.carried && (Math.abs(g - v.position.y) > ROOF_SPOT || this.world.roofs?.groundAt(x, z, v.position.y + ROOF_SPOT, 2 * ROOF_SPOT) === undefined)) continue;
       bottom.set(x, g + o.maxStep + o.radius, z);
       top.set(x, g + o.height - o.radius, z);
       // (in a garage a wall can stand between the vehicle and the spot)
@@ -555,7 +555,8 @@ export class Driving {
       const more = clear - level - this.overWall;
       this.overWall += more * (1 - Math.exp(-(more > 0 ? OVER_WALL.up : OVER_WALL.down) * dt));
     } else this.overWall *= Math.exp(-OVER_WALL.down * dt);
-    const want = from(level + this.overWall);
+    // (never over the top to the other side)
+    const want = from(Math.min(level + this.overWall, Math.max(level, A.elevMax)));
     if (!this.camReady) {
       this.cam.copy(want);
       this.camLevel = v.level;
