@@ -9,6 +9,7 @@ import { signedArea, type Polygon } from '../lib/geometry.ts';
 import type { FacadeMaterial } from '../map/facade-style.ts';
 import { hash32 } from '../map/colours.ts';
 import { builtShare } from '../map/pavements.ts';
+import { evenRoof } from './even-roof.ts';
 import { inRing, type LocalMap } from './features.ts';
 import { footprint, HEADROOM, isRoof, posts, withoutLanes, type Lane, type Passage } from './passages.ts';
 import type { Tags } from './pbf.ts';
@@ -253,6 +254,8 @@ export function inset(r: readonly P2[], d: number, turn: 1 | -1 = 1): P2[] | und
     const b = out[(i + 1) % n]!;
     if ((b[0] - a[0]) * dirs[i]![0] + (b[1] - a[1]) * dirs[i]![1] < 0.02) return undefined;
   }
+  // the two sides of a narrow wing went through each other
+  for (let i = 0; i + 2 < n; i++) for (let j = i + 2; j < n; j++) if ((i || j < n - 1) && crosses(out[i]!, out[i + 1]!, out[j]!, out[(j + 1) % n]!)) return undefined;
   return signedArea(out) * turn > 0 ? out : undefined;
 }
 
@@ -342,7 +345,10 @@ export function pitchedRoof(r: readonly P2[], z: number, shape: string | undefin
     const near = Math.min(...out);
     if (near > 0.5) return { roofs: r.map((a, i): P3[] => [[...a, z], [...r[(i + 1) % r.length]!, z], [...mid, z + Math.min(maxRise, Math.max(...out) * pitch)]]), gables: [] };
   }
-  // other outlines: slopes up from every edge to a flat top, as far in as the outline allows
+  // other outlines: slopes up from every edge, which meet in hips, valleys and ridges
+  const even = slopesOver([r], z, pitch, maxRise);
+  if (even) return { roofs: even.map((f) => f[0]!), gables: [] };
+  // where that fails, to a flat top, as far in as the outline allows
   let lo = 0;
   let hi = 6;
   let best: P2[] | undefined;
@@ -417,6 +423,27 @@ function smoothed(r: readonly P2[], off: number): P2[] {
   return out;
 }
 
+/** Steps in the walls up to this deep, m, do not show in the roof: its edge runs straight over them. */
+const EAVES = 0.6;
+/** A roof of slopes is at least this many metres wide on each side of its ridge. */
+const LEAST_SLOPE = 0.6;
+
+/**
+ * An even roof over an outline and its yards (clockwise). Small steps in the walls are left out, with a flat roof under
+ * it that closes what is open along them. Undefined where the building is too narrow for slopes.
+ */
+function slopesOver(rings: readonly (readonly P2[])[], z: number, pitch: number, rise: number): P3[][][] | undefined {
+  const plain = rings.map((r) => smoothed(r, EAVES));
+  const less = plain.some((r, i) => r.length < rings[i]!.length);
+  for (const over of less ? [plain, rings] : [rings]) {
+    const roof = evenRoof(over, z, pitch, rise);
+    if (!roof) continue;
+    if (Math.max(...roof.flat(2).map((p) => p[2])) < z + LEAST_SLOPE * pitch) return undefined;
+    return over === plain ? [rings.map((r) => up(r, z)), ...roof] : roof;
+  }
+  return undefined;
+}
+
 /**
  * The roof of a representative building, whose walls have many small steps: `roof` over its outline, else over the
  * outline without the steps, with a flat roof under it that closes what is left open along them.
@@ -435,10 +462,12 @@ function overSteps(roof: typeof courtyardRoof, outer: readonly P2[], holes: read
 const slopes = (from: readonly P2[][], z0: number, to: readonly P2[][], z1: number): P3[][][] =>
   from.flatMap((ring, k) => ring.map((a, i): P3[][] => [[[...a, z0], [...ring[(i + 1) % ring.length]!, z0], [...to[k]![(i + 1) % ring.length]!, z1], [...to[k]![i]!, z1]]]));
 
-/** The roof round courtyards: slopes from the streets and from the yards to a flat top between them; undefined where the wings are too narrow. */
+/** The roof round courtyards: slopes from the streets and from the yards to a ridge, or a flat top, between them; undefined where the wings are too narrow. */
 export function courtyardRoof(outer: readonly P2[], holes: readonly P2[][], z: number): P3[][][] | undefined {
   // a yard runs clockwise, so its edges move inwards into the building too
   const yards = holes.map((h) => [...h].reverse());
+  const even = slopesOver([outer, ...yards], z, PITCH, MAX_RISE);
+  if (even) return even;
   const best = farthestIn(outer, yards);
   if (!best || best.d < 0.6) return undefined;
   const top = z + Math.min(MAX_RISE, best.d * PITCH);
