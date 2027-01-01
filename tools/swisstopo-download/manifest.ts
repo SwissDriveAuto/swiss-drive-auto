@@ -16,7 +16,7 @@ export interface ManifestEntry {
   /** Relative to the manifest's folder. */
   path: string;
   href: string;
-  /** A CityGML sheet of buildings: whether it can have only a part of its buildings, so that the DXF file of the same sheet is needed too. Unknown in entries of older versions and of `--reindex`. */
+  /** A CityGML sheet of buildings: whether it can have only a part of its buildings, so that the DXF file of the same sheet is needed too. Once true, it stays true while the file is the same. Unknown in entries of older versions and of `--reindex`. */
   partOfSheet?: boolean;
   /** In a folder with files of both (OpenDataInfo.mixed): made from open data (`all`), or joined from swisstopo's and open data (`part`). */
   open?: 'all' | 'part';
@@ -185,6 +185,8 @@ export async function updateEntries(dir: string, entries: readonly ManifestEntry
       // a file without a published checksum keeps the one recorded when it was downloaded and verified
       const old = byPath.get(entry.path);
       if (!entry.sha256 && old?.sha256 && old.size === entry.size) entry.sha256 = old.sha256;
+      // a file that had only a part of its sheet has no more of it when the file of the sheet beside it is published
+      if (old?.partOfSheet && old.size === entry.size && (!old.sha256 || !entry.sha256 || old.sha256 === entry.sha256)) entry.partOfSheet = true;
       byPath.set(entry.path, entry);
     }
     return { source, updated: now.toISOString(), entries: byPathOrder(byPath.values()) };

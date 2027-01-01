@@ -6,6 +6,7 @@ import { downloadFile } from './download.ts';
 import { body, FILES, mockApi, multihash, testZip } from './mock-api.ts';
 import { NATIONAL_HEIGHTS } from './profiles.ts';
 import { inflateRange, verifyZip } from './zip-check.ts';
+import { readManifest, updateManifest } from './manifest.ts';
 import type { PlannedFile } from './plan.ts';
 import { sha256FromMultihash } from './stac.ts';
 import { testFolder } from '../lib/test-folder.ts';
@@ -81,6 +82,22 @@ test('a file without a published checksum is verified by its zip CRC-32s', async
   api.corrupt.add(f.href);
   await assert.rejects(downloadFile(dir, g, { fetch: api.fetch, retry: fast }), /zip check failed/);
   await assert.rejects(stat(path.join(dir, g.relPath)));
+});
+
+test('a sheet with only a part of its buildings stays one until its own file is another', async () => {
+  const dir = await tmp();
+  const note = async (f: PlannedFile) => {
+    await updateManifest(dir, [f], 's');
+    return (await readManifest(dir))!.entries[0]!.partOfSheet;
+  };
+  const f = planned('sheet.citygml.zip');
+  assert.equal(await note({ ...f, partOfSheet: true }), true);
+  // the sheet beside it was published since
+  assert.equal(await note({ ...f, partOfSheet: false }), true);
+  assert.equal(await note({ ...f, sha256: undefined, partOfSheet: false }), true, 'without a published checksum');
+  assert.equal(await note({ ...f, sha256: 'a'.repeat(64), partOfSheet: false }), false, 'another file');
+  assert.equal(await note({ ...f, sha256: 'a'.repeat(64), partOfSheet: true }), true);
+  assert.equal(await note({ ...f, sha256: 'a'.repeat(64), size: f.size + 1, partOfSheet: false }), false, 'another size');
 });
 
 test('verifyZip finds a flipped byte', async () => {
