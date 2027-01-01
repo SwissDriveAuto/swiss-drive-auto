@@ -1109,7 +1109,7 @@ export class WorldStreamer implements Scenery {
           }
           opts.graphics.adoptBuildings(root);
           // (the walls of a model reach below the ground, and that may be the ceiling of a garage)
-          for (const mesh of root.children as Mesh<BufferGeometry, MeshLambertMaterial>[]) this.garages?.keepOut(mesh.material);
+          for (const mesh of root.children as Mesh<BufferGeometry, MeshLambertMaterial>[]) this.garages?.keepOut(mesh.material, { ramps: true });
           // (the shaders beside the game, where the browser can: they would hold the first frame with it)
           const camera = this.views[0]?.camera;
           if (camera && this.root.parent) await opts.renderer.compileAsync(root, camera, this.root.parent as Scene);
