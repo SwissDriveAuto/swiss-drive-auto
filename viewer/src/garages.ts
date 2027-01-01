@@ -480,7 +480,8 @@ export class Garages implements Underground {
   private cover(x: number, z: number): number | undefined {
     let roof: number | undefined;
     for (const s of this.slots) {
-      if (!this.built(s)) continue;
+      // (not one far away: it would be built now, in the middle of a flight)
+      if (!within(s.box, x, z, 1) || !this.built(s)) continue;
       if (within(s.hole, x, z) && insideRings(s.openings, x, z)) return undefined;
       roof = this.roofOver(s, x, z) ?? roof;
     }

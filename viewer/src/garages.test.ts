@@ -416,6 +416,20 @@ test('who flies against a wall of a garage stays in the hall, at the same height
   }
 });
 
+test('a flight at one garage does not build another one far away', () => {
+  const g = load('straight');
+  const far = { ...g, id: 'far', at: [g.at[0] + 5000, g.at[1]] as typeof g.at };
+  let asked = 0; // (who builds a garage asks for the ground around it)
+  const terrain = (x: number): number => {
+    if (x > 4000) asked++;
+    return g.height;
+  };
+  const garages = new Garages([g, far], { e0: g.at[0], n0: g.at[1] }, terrain);
+  asked = 0;
+  garages.stopFlight(new Vector3(0, g.height + 2, 0), new Vector3(0.5, g.height + 1.9, 0));
+  assert.equal(asked, 0);
+});
+
 test('one flies out of a garage by its ramp, into it again, and out of the rock', () => {
   const s = scene('straight');
   for (const speed of [2, 10, 50]) {
