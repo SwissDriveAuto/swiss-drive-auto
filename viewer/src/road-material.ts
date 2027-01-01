@@ -41,6 +41,7 @@
  */
 import { DoubleSide, MeshBasicMaterial, MeshStandardMaterial, type DataTexture, type Material, type Mesh } from 'three';
 import { ROAD_SHOULDERS, ROAD_STYLE_CODES, ROAD_LANES_CODE, ROAD_TUNNEL_CODE } from '../../tools/map/types.ts';
+import { DRIVABLE_WIDTH } from './roadnet.ts';
 import { LAMP_SPACING } from './tunnel-mesh.ts';
 import { pavingData, pavingShader } from './paving.ts';
 import { SNOW_GLSL } from './ground-material.ts';
@@ -263,6 +264,8 @@ const FRAGMENT_BODY = /* glsl */ `
     vec3 col;
     float shoulder;
     if (style == ${f(S['deck-side'])}) {
+      // the bridge of a path has sides of its own (bridge-mesh.ts)
+      if (hw < ${(DRIVABLE_WIDTH / 2 - 0.01).toFixed(2)}) discard;
       col = vec3(0.30, 0.30, 0.29) * (0.85 + 0.3 * fine.b);
       shoulder = -1.0;
     } else if (surface < 0.5) {

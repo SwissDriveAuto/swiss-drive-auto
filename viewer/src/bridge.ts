@@ -10,9 +10,18 @@ export interface Rail {
   a: EdgePoint;
   b: EdgePoint;
 }
-export interface Bridge {
+export interface Deck {
+  /** Left and right at the start, right and left at the end. */
   slabs: [EdgePoint, EdgePoint, EdgePoint, EdgePoint][];
   rails: Rail[];
+}
+/** The bridges of one road tile: of roads, whose rails stop a vehicle, and of paths, whose railings are only drawn. */
+export interface Bridge extends Deck {
+  paths: PathDeck[];
+}
+/** A piece of a path's bridge, and the width of the path without its shoulders, m. */
+export interface PathDeck extends Deck {
+  width: number;
 }
 
 export const RAIL_HEIGHT = 0.94;
@@ -39,6 +48,23 @@ export function exposed(a: EdgePoint, b: EdgePoint, blocked: (p: EdgePoint) => b
     start = i + 1;
   }
   return runs;
+}
+
+/** The parts of a slab whose middle nothing covers. */
+export function uncovered([a, b, c, d]: Deck['slabs'][number], covered: (x: number, y: number, z: number) => boolean): Deck['slabs'] {
+  const middle = { a: between(a, b, 0.5), b: between(d, c, 0.5) };
+  const n = Math.max(1, Math.ceil(Math.hypot(middle.b.x - middle.a.x, middle.b.z - middle.a.z) / 0.25));
+  const parts: Deck['slabs'] = [];
+  let start = 0;
+  for (let i = 0; i <= n; i++) {
+    if (i < n) {
+      const p = between(middle.a, middle.b, (i + 0.5) / n);
+      if (!covered(p.x, p.y, p.z)) continue;
+    }
+    if (i > start) parts.push([between(a, d, start / n), between(b, c, start / n), between(b, c, i / n), between(a, d, i / n)]);
+    start = i + 1;
+  }
+  return parts;
 }
 
 /** What moves a body circle out of a rail or a wall, in plan. */

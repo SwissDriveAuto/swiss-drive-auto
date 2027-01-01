@@ -99,9 +99,9 @@ test('the ground, the buildings, the bridges and the layers without tiles are mi
     { kind: 'terrain', box: { ...box, minX: 500, maxX: 1000 }, object: thing('ground behind it') },
     { kind: 'terrain', box: { ...box, minX: 1000, maxX: 1500 }, object: thing('far ground') },
     { kind: 'buildings', box, object: thing('houses') },
-    { kind: 'roads', box, object: thing('roads'), bridge: { mesh: thing('bridge') } },
+    { kind: 'roads', box, object: thing('roads'), bridge: { meshes: [thing('bridge')] } },
     { kind: 'roads', box, object: thing('roads without a bridge') },
-    { kind: 'roads', box, object: thing('hidden roads', false), bridge: { mesh: thing('hidden bridge') } },
+    { kind: 'roads', box, object: thing('hidden roads', false), bridge: { meshes: [thing('hidden bridge')] } },
     { kind: 'walls', box, object: thing('walls') },
     { kind: 'buildings', box },
   ];

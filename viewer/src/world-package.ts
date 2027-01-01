@@ -120,7 +120,7 @@ import { BusyGate, failureOf, failureOfResponse, LoadError, type LoadFailureReas
 import { packageUrl } from './manifest.ts';
 import { matchObjects, matchTolerance } from './removals.ts';
 import { RIM, snowOn, snowRims } from './snow-cover.ts';
-import { bridgeMesh } from './bridge-mesh.ts';
+import { bridgeMesh, pathBridgeMeshes } from './bridge-mesh.ts';
 import type { Bridge } from './bridge.ts';
 import type { PlacedCrossing } from './road-crossings.ts';
 import { RibbonDesign, updateRibbon } from './road-ribbon.ts';
@@ -459,7 +459,7 @@ interface Item {
   objects?: MapObject[];
   /** Objects: the package names the file, but it is not there or cannot be read: the tile counts as empty. */
   flawed?: boolean;
-  bridge?: { data: Bridge; detail: boolean; mesh: Mesh };
+  bridge?: { data: Bridge; detail: boolean; meshes: Mesh[] };
   /** Terrain: its own (unlit) materials, also disposed when it goes (the overlay may show a photo copy). */
   materials?: Material[];
   /** Terrain: whether it was loaded with its aerial image. */
@@ -3400,21 +3400,25 @@ export class WorldStreamer implements Scenery {
       const detail = nearestDistanceXz(it.box, this.views) < 300;
       if (it.bridge && it.bridge.data === data && it.bridge.detail === detail) continue;
       // (one in a frame, except behind a screen; until it is its turn, the one that is there stays)
-      if (data?.slabs.length && bridges++ && !this.covered && !this.settleWaiters.length) {
+      if (data && bridges++ && !this.covered && !this.settleWaiters.length) {
         this.choice = undefined;
         continue;
       }
       if (it.bridge) {
-        it.object.remove(it.bridge.mesh);
-        disposeObject(it.bridge.mesh);
+        for (const mesh of it.bridge.meshes) {
+          it.object.remove(mesh);
+          disposeObject(mesh);
+        }
         delete it.bridge;
       }
-      if (data?.slabs.length) {
-        const mesh = still(bridgeMesh(data, detail));
-        this.opts.graphics.snowOn(mesh.material, { rims: true });
-        this.opts.graphics.lightAtNight(mesh.material);
-        it.object.add(mesh);
-        it.bridge = { data, detail, mesh };
+      if (data) {
+        const meshes = [...(data.slabs.length ? [bridgeMesh(data, detail)] : []), ...(data.paths.length ? pathBridgeMeshes(data.paths, detail) : [])];
+        for (const mesh of meshes) {
+          this.opts.graphics.snowOn(mesh.material, { rims: true });
+          this.opts.graphics.lightAtNight(mesh.material);
+          it.object.add(still(mesh));
+        }
+        it.bridge = { data, detail, meshes };
       }
     }
   }

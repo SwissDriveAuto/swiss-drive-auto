@@ -77,13 +77,13 @@ export interface WaterWorld {
  * (trees, landmarks), all of it as far as it is drawn now. (three.js asks only for the ball around a tile, and that of
  * many a tile comes much nearer than the tile.)
  */
-export function mirroredOf(tiles: Iterable<{ kind: string; box: Box3Like; object?: Object3D; bridge?: { mesh: Object3D } }>, layers: readonly (Object3D | undefined)[], x: number, z: number, reach: number): Object3D[] {
+export function mirroredOf(tiles: Iterable<{ kind: string; box: Box3Like; object?: Object3D; bridge?: { meshes: Object3D[] } }>, layers: readonly (Object3D | undefined)[], x: number, z: number, reach: number): Object3D[] {
   const out = layers.filter((o): o is Object3D => !!o?.visible);
   for (const { kind, box, object, bridge } of tiles) {
     if (!object?.visible || boxDistanceXz(box, x, z) > reach) continue;
     if (kind === 'terrain' || kind === 'buildings') out.push(object);
     // (of the roads only what stands over the water)
-    else if (bridge) out.push(bridge.mesh);
+    else if (bridge) out.push(...bridge.meshes);
   }
   return out;
 }
