@@ -25,7 +25,7 @@ Nothing. Maps that are built already stay as they are; a map from OpenStreetMap 
 ### Better and corrected
 
 - **Underground garages:** buildings, walls and solid objects that stand over a hall stop nobody in it any more. At the door between a round ramp and a hall, a wheel no longer falls through a hairline gap, and at a ramp that is open all around it no longer jumps to the height of the street.
-- **The note after a teleport while flying names no wrong height any more.** It says how many metres higher you are only when that height is final, not while the area still loads.
+- **The note after a teleport while flying does not name the safe height of an area that still loads.** It says how many metres higher you are only when you arrive at the right height at once; a tree that appears later can still lift you.
 
 ## 0.5.0 — 2026-12-31
 

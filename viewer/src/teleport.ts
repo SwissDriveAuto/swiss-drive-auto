@@ -398,7 +398,7 @@ export class Teleporter {
       const ready = h.ready(x, z, false);
       const rule = flyOver(x, z, altitude, h.queries, aim);
       const settled = ready && y < rule + 0.3;
-      // (how much higher is said only when `follow` will not correct it)
+      // (how much higher is said only at the height of the rule: trees and bridges that load later can still lift it)
       const final = settled && y > rule - 0.3;
       h.place({ mode, x, z, yaw, y, how: 'point' });
       this.watch = { x, z, kept: altitude, above: undefined, aim, y, since: undefined, readySince: undefined, last: -Infinity, carried: settled ? undefined : altitude };
