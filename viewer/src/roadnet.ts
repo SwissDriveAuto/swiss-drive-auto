@@ -10,7 +10,7 @@ import type { RoadCentreline, RoadJunction, RoadLinesFile, RoadSurface } from '.
 import { ROAD_LINES_FORMAT } from '../../tools/map/types.ts';
 import { BOX_SLAB, BOX_WALL, halfWidthAt, roofAt, tubeSection, type TubeSection } from '../../tools/map/tunnels.ts';
 import { joinTubes } from './tunnel-joints.ts';
-import { exposed, railPush, sweptPush, type Bridge, type Deck, type EdgePoint, type Rail } from './bridge.ts';
+import { exposed, railPush, sweptPush, uncovered, type Bridge, type Deck, type EdgePoint, type Rail } from './bridge.ts';
 import type { Surface } from './vehicle.ts';
 import { isFormat } from '../../tools/lib/format-id.ts';
 
@@ -1016,7 +1016,10 @@ export class RoadNetwork {
       bridge.rails.push(...rails);
     }
     // (the railings of a path only look: cars and races go over these decks, which are hardly wider than a car)
-    for (const s of tile.footbridges) bridge.paths.push({ ...this.deckOf(s), width: s.half * 2 });
+    for (const s of tile.footbridges) {
+      const { slabs, rails } = this.deckOf(s);
+      bridge.paths.push({ slabs: slabs.flatMap((slab) => uncovered(slab, (x, y, z) => this.roadOver(s, x, y, z))), rails, width: s.half * 2 });
+    }
     tile.bridge = bridge;
     return bridge;
   }
@@ -1092,6 +1095,21 @@ export class RoadNetwork {
         inset = Math.max(0, this.drawnHalf(s, start ? 0 : 1) - this.drawnHalf(other, atA ? 0 : 1));
     });
     return count === 1 ? inset : 0;
+  }
+
+  /** Whether a road or a path on the ground covers the bridge of a path there: its line runs on to the middle of the road that it meets. */
+  private roadOver(self: Segment, x: number, y: number, z: number): boolean {
+    const patch = this.junctionAt(x, z);
+    const onPatch = patch !== undefined && Math.abs(patch - y) < 1.5;
+    let covered = false;
+    this.forEachNear(x, z, 1.5, (s) => {
+      if (covered || s.line === self.line || s.tunnel || (s.carried && !this.bridgeOwners.has(s))) return;
+      const at = RoadNetwork.project(s, x, z);
+      const station = RoadNetwork.station(s, x, z);
+      if (at.distance > s.half + (onPatch ? 1.5 : 0) || (!onPatch && (!station || station.past))) return;
+      if (Math.abs(this.heightOn(s, at.t) - y) < 1.5) covered = true;
+    });
+    return covered;
   }
 
   private roadAcross(self: Segment, p: EdgePoint): boolean {

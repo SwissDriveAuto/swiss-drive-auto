@@ -26,9 +26,10 @@ const POST = tint(0x646f75);
 const FOOT = tint(0x82888a);
 
 /** The bridge of a path: planks across two beams, a kerb and a railing. Wood for a narrow one, steel under the planks of a wider one. */
-const PLANKS = [0x8f7a5f, 0x9a866a, 0x857159, 0x94805f, 0xa08c72].map(tint);
-const PLANK_GAP = tint(0x4b4034);
-const WOODEN = { beam: tint(0x6f5a43), post: tint(0x7d674d), rail: tint(0x95805f) };
+const PLANKS = [0x7f7466, 0x887c6c, 0x766c5f, 0x837764, 0x8d8272].map(tint);
+const PLANK_GAP = tint(0x433c34);
+const PLANK_UNDERSIDE = tint(0x554b40);
+const WOODEN = { beam: tint(0x5f5142), post: tint(0x6e604e), rail: tint(0x85765f) };
 const STEEL = { beam: tint(0x6c7376), post: tint(0x6b7478), rail: tint(0xa3abad) };
 /** A path of this width or wider has the steel one, m. */
 const STEEL_FROM = 1.8;
@@ -40,8 +41,9 @@ const PLANK_TOP = 0.036;
 /** Most m from one post of the railing to the next, and its height over the deck. */
 const POST_EVERY = 1.9;
 const PATH_RAIL = 1.02;
-/** How far down the end of a deck goes, into the bank, m. */
-const SILL = 0.7;
+/** The block of concrete that carries the end of a deck on the bank: how far down it goes and how far under the deck, m. */
+const SILL = 0.75;
+const SILL_LENGTH = 0.4;
 
 /** Flat faces of four corners, one after the other. */
 class Faces {
@@ -104,9 +106,9 @@ class Faces {
     this.add(a.x, a.y + h, a.z, b.x, b.y + h, b.z, c.x, c.y + h, c.z, d.x, d.y + h, d.z, colour);
   }
 
-  /** The upright face under the end of a deck, from p to q across it. */
-  sill(p: EdgePoint, q: EdgePoint, colour: readonly [number, number, number]): void {
-    this.add(p.x, p.y - SILL, p.z, q.x, q.y - SILL, q.z, q.x, q.y + PLANK_TOP, q.z, p.x, p.y + PLANK_TOP, p.z, colour);
+  /** The block under the end of a deck, whose corners are p and q, and P and Q further in, from `low` to `high`. */
+  block(p: EdgePoint, q: EdgePoint, P: EdgePoint, Q: EdgePoint, low: number, high: number, colour: readonly [number, number, number]): void {
+    for (const [a, b] of [[p, q], [q, Q], [Q, P], [P, p]] as const) this.add(a.x, a.y + low, a.z, b.x, b.y + low, b.z, b.x, b.y + high, b.z, a.x, a.y + high, a.z, colour);
   }
 
   geometry(): BufferGeometry {
@@ -202,23 +204,25 @@ export function pathBridgeMesh(paths: readonly PathDeck[], detail: boolean) {
       const ends = left(a, d);
       const length = Math.hypot((d.x + c.x - a.x - b.x) / 2, (d.z + c.z - a.z - b.z) / 2);
       if (detail) {
-        faces.flat(slab, PLANK_TOP - 0.012, PLANK_GAP);
         const count = Math.max(1, Math.round(length / PLANK));
         const half = Math.max(0.3, 0.5 - GAP / 2 * count / length);
         for (let i = 0; i < count; i++) {
           const [t, u] = [(i + 0.5 - half) / count, (i + 0.5 + half) / count];
           faces.flat([between(a, d, t), between(b, c, t), between(b, c, u), between(a, d, u)], PLANK_TOP, PLANKS[(i * 7 + (i >> 2) * 3) % PLANKS.length]!);
+          // (each gap is a strip of its own: one face under all planks would stand out of them where the deck is twisted in a bend)
+          const next = (i + 1.5 - half) / count;
+          if (i < count - 1) faces.flat([between(a, d, u), between(b, c, u), between(b, c, next), between(a, d, next)], PLANK_TOP - 0.004, PLANK_GAP);
         }
       } else faces.flat(slab, PLANK_TOP, PLANKS[0]!);
-      faces.flat(slab, -0.05, PLANK_GAP);
+      faces.flat(slab, -0.05, PLANK_UNDERSIDE);
       for (const [p, q] of [[a, d], [b, c]] as const) {
         // the ends of the planks, and the beam below them
         faces.beam(p, q, -0.03, 0.03, -0.05, PLANK_TOP, PLANKS[2]!, INNER | OUTER | TOP | BOTTOM | ends);
-        faces.beam(p, q, -0.2, -0.04, -0.36, -0.05, beam, INNER | OUTER | BOTTOM | ends);
+        faces.beam(p, q, -0.2, -0.04, -0.36, -0.05, beam, INNER | OUTER | BOTTOM);
       }
-      // where the deck ends it goes down into the bank
-      if (ends & START) faces.sill(a, b, CORNICE);
-      if (ends & END) faces.sill(d, c, CORNICE);
+      const t = Math.min(0.5, SILL_LENGTH / Math.max(length, 0.01));
+      if (ends & START) faces.block(a, b, between(a, d, t), between(b, c, t), -SILL, -0.03, DECK);
+      if (ends & END) faces.block(d, c, between(a, d, 1 - t), between(b, c, 1 - t), -SILL, -0.03, DECK);
     }
   }
   const bare = faces.count;

@@ -131,6 +131,27 @@ describe('bridge edges', () => {
       assert.ok(along(1) > 8 && along(1) < 10.5, `${along(1)} m`);
     });
 
+    it('end at the edge of the road whose middle their line goes to', () => {
+      const street: RoadCentreline = { ...deck([-20, 10, 6, 20, 10, 6], 5), carried: false };
+      const { slabs } = new RoadNetwork([narrow(), street]).bridgeTile('')!.paths[0]!;
+      assert.equal(Math.min(...slabs.flat().map((p) => p.z)), -6);
+      const end = Math.max(...slabs.flat().map((p) => p.z));
+      assert.ok(Math.abs(end - 3.5) < 0.3, `planks up to ${end}`);
+      const under = new RoadNetwork([narrow(), { ...street, points: [-20, 5, 0, 20, 5, 0] }]).bridgeTile('')!.paths[0]!;
+      assert.equal(Math.max(...under.slabs.flat().map((p) => p.z)), 6, 'a road below leaves the deck whole');
+    });
+
+    it('have no face that stands out of the planks where the deck is twisted in a bend', () => {
+      const bend = narrow({ points: [0, 10, -6, 0, 10, 0, 5, 10, 1], profile: [0, 10, 0, 6, 10, 0.15, 11, 10.5, -0.15] });
+      const mesh = pathBridgeMesh(new RoadNetwork([bend]).bridgeTile('')!.paths, true);
+      const [p, c] = [mesh.geometry.getAttribute('position'), mesh.geometry.getAttribute('color')];
+      // the dark strips between the planks are narrow
+      const dark = c.getX(4);
+      let wide = 0;
+      for (let k = 0; k < p.count; k += 4) if (c.getX(k) === dark) wide = Math.max(wide, Math.hypot(p.getX(k + 3) - p.getX(k), p.getZ(k + 3) - p.getZ(k)));
+      assert.ok(wide > 0 && wide < 0.06, `${wide} m`);
+    });
+
     it('go on without a wall across the deck where two pieces meet', () => {
       const count = (lines: RoadCentreline[]) => pathBridgeMesh(new RoadNetwork(lines).bridgeTile('')!.paths, false).geometry.getAttribute('position').count;
       const one = count([narrow()]);
