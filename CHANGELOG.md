@@ -10,6 +10,7 @@ Copy the new folder `viewer/public/textures/` next to the sounds and models, and
 
 ### New for players
 
+- **Houses in the parts of Switzerland that had none**, for example in large parts of the Valais, Geneva, Vaud and Graubünden: where swisstopo has no buildings as CityGML, the map takes those of swissBUILDINGS3D 2.0. A block shows them after you download and build it again. Blocks with CityGML everywhere stay as they are. A build now stops when buildings are missing and names the map sheets; `--allow-missing-buildings` builds without them.
 - **Vehicles land on roofs.** A car, a motorbike or a go-kart that comes from above lands on a roof, drives on it, and falls over the edge, in free driving and in races. A roof grips like a road. It throws a vehicle only as a hill does: after a few metres up on a slope, at the top. From the street, buildings stop vehicles as before.
 - Who gets out on a roof stands on the roof. After a crash on a roof the motorbike stands up there again. The reset key (U) goes to the nearest road, as everywhere.
 - A vehicle between two walls that stand closer together than it is wide is no longer pushed through one of them.
