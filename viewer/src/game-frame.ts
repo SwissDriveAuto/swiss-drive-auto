@@ -196,7 +196,8 @@ export function makeGameFrame(host: GameFrameHost) {
 
   function setNear(s: Seat): void {
     const { camera } = s;
-    const near = nearOf(s);
+    // (a headset has cameras of its own)
+    const near = nearOf(s, renderer.xr.isPresenting ? undefined : game.worldPkg?.garages);
     if (camera.near === near) return;
     camera.near = near;
     camera.updateProjectionMatrix();

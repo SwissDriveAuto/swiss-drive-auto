@@ -585,6 +585,16 @@ export class Garages implements Underground {
     to.set(at.x, y, at.z);
   }
 
+  /** For who flies in a garage at `p`: how far their `eye` is from the nearest wall, floor or ceiling, when that is less than `most`. Not once the eye is out over the street. */
+  roomInFlight(p: Readonly<Vector3>, eye: Vector3, most: number): number | undefined {
+    if (!this.at(p.x, p.z) || !this.flies(p.x, p.y, p.z)) return undefined;
+    const cover = this.cover(eye.x, eye.z);
+    if (cover !== undefined && eye.y >= cover) return undefined;
+    const { walls, floors } = this.at(p.x, p.z)!.built!;
+    const room = Math.min(...[walls, floors].map((c) => c.bvh.closestPointToPoint(eye, undefined, 0, most)?.distance ?? most));
+    return room < most ? room : undefined;
+  }
+
   sight(from: Vector3, to: Vector3): number {
     const s = this.at(from.x, from.z);
     const length = from.distanceTo(to);

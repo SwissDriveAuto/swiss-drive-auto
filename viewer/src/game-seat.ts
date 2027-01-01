@@ -3,10 +3,11 @@
  * The game has a list of seats (`GameState.seats`), with a second one while the screen is split (game-split.ts). What everybody shares (the world, the
  * settings, the menus, the map, the races) is not here. (`players.ts` is something else: the names whose times are saved.)
  */
-import { Group, PerspectiveCamera, type Scene, type Vector3 } from 'three';
+import { Group, PerspectiveCamera, Vector3, type Scene } from 'three';
 import type { WheelieMeter } from './bike-hud.ts';
 import type { DriveHud } from './drive-hud.ts';
 import type { Driving } from './drive.ts';
+import type { Garages } from './garages.ts';
 import { NO_PAD_INTENT, type GamepadInput, type PadIntent } from './gamepad.ts';
 import type { InputSource } from './input-source.ts';
 import type { DesktopInput } from './input.ts';
@@ -85,7 +86,21 @@ export const othersVehicles = (seats: readonly Seat[], seat: Seat): Vector3[] =>
 /** Where the person is: the vehicle while driving, else the feet (the camera's, before the walker is there); or where the picture was taken that is opened. */
 export const seatPosition = (s: Seat): Vector3 => s.view?.position ?? (s.driving?.active ? s.driving.vehicle.position : (s.walker?.position ?? s.rig.position));
 
-/** Nothing nearer than this to the camera of `s` is drawn, m: a far-reaching view needs more while flying, to keep depth precision. */
-export function nearOf({ walker, driving, ride }: Pick<Seat, 'walker' | 'driving' | 'ride'>): number {
-  return walker?.fly || ride ? 0.5 : driving?.active ? 0.2 : 0.1;
+/** The near plane of who flies, m: a far-reaching view needs it that large, to keep depth precision. In a garage it comes down to `least` at a wall. */
+const FLY_NEAR = { most: 0.5, least: 0.02 };
+const eye = new Vector3();
+
+/**
+ * Nothing nearer than this to the camera of `s` is drawn, m. Who flies in one of the `garages` comes closer to its walls than the corners of
+ * their picture are at 0.5 m, and would see the outside through them: there it is less, so that the corners stay in front of what is nearest.
+ */
+export function nearOf(s: Pick<Seat, 'camera' | 'walker' | 'driving' | 'ride'>, garages?: Pick<Garages, 'roomInFlight'>): number {
+  const { camera, walker, driving, ride } = s;
+  if (!walker?.fly && !ride) return driving?.active ? 0.2 : 0.1;
+  if (!garages || ride || !seatFlies(s)) return FLY_NEAR.most;
+  // (how much farther away a corner of the picture is than its middle; a little more, for the lines painted on the floor)
+  const up = Math.tan((camera.fov * Math.PI) / 360);
+  const corner = Math.hypot(1, up, up * camera.aspect) * 1.05;
+  const room = garages.roomInFlight(walker!.position, camera.getWorldPosition(eye), FLY_NEAR.most * corner);
+  return room === undefined ? FLY_NEAR.most : Math.max(FLY_NEAR.least, room / corner);
 }
