@@ -460,6 +460,17 @@ test('finer ground in the middle of a level way in builds its floor again', () =
   assert.ok(Math.abs(floor()) < 0.02, `${floor()}`);
 });
 
+test('who flies before the door of a level way in sees the street, as anywhere else', () => {
+  const s = scene(MARKET, (x) => (x > 30 ? -10 : 0));
+  const room = (x: number): number | undefined => {
+    const [wx, wz] = s.toWorld(x, 12);
+    const feet = new Vector3(wx, s.g.height - 9.7, wz);
+    return s.garages.roomInFlight(feet, new Vector3(wx, feet.y + 1.6, wz), 5);
+  };
+  assert.equal(room(37), undefined);
+  assert.ok(room(0)! < 5, 'in the hall');
+});
+
 test('nobody flies down through the roof of a hall that stands out of the hill', () => {
   // (the ground over the hall is 8 m deep, its roof 7.57 m)
   const s = scene(MARKET, () => -8);

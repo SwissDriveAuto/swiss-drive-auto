@@ -1,12 +1,15 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { Vector3 } from 'three';
+import { PerspectiveCamera, Vector3 } from 'three';
 import { GARAGE_LIMITS } from '../../tools/object/garage-format.ts';
 import { Driving } from './drive.ts';
 import { flightsOf, frameOf, insideRings, onCircle, openingsOf, ringOf, spiralOf, stairFrame, type Garage, type RoundRamp } from './garage.ts';
 import { Garages } from './garages.ts';
+import { EYE_HEIGHT, nearOf } from './game-seat.ts';
 import { RoadNetwork } from './roadnet.ts';
+import { VIEW_ANGLE, viewAngle } from './split-layout.ts';
+import type { TrainRide } from './train-ride.ts';
 import { Walker } from './walker.ts';
 import { CompositeWorld } from './world.ts';
 
@@ -413,6 +416,111 @@ test('who flies against a wall of a garage stays in the hall, at the same height
           const { high } = fly(s, floor, from, [from[0] + dx, from[1] + dy], speed, { over, down: down * speed, seconds: speed < 50 ? 12 : 2 });
           assert.ok(high < 0.01, `${name} ${floor} ${over} m up, ${speed} m/s to ${dx}, ${dy}: ${high}`);
         }
+  }
+});
+
+/** The camera of who flies with their feet at a place in the garage's frame, `over` m over a floor, with a picture of this shape; and its near plane. */
+function flyingCamera(s: Scene, [lx, ly]: readonly [number, number], y: number, aspect: number, angle: number) {
+  const camera = new PerspectiveCamera(angle, aspect);
+  const walker = new Walker(s.world);
+  walker.fly = true;
+  const [x, z] = s.toWorld(lx, ly);
+  walker.position.set(x, y, z);
+  camera.position.set(x, y + EYE_HEIGHT, z);
+  camera.near = nearOf({ camera, walker, driving: undefined, ride: undefined }, s.garages);
+  camera.updateProjectionMatrix();
+  return camera;
+}
+
+/** Whether a wall, a floor or a ceiling is cut open in the picture: between the camera and a corner of its near plane, looking all around. */
+function cutOpen(s: Scene, camera: PerspectiveCamera): boolean {
+  const { walls, floors } = s.garages['slots'][0]!.built!;
+  for (const pitch of [-0.8, 0, 0.8])
+    for (let yaw = 0; yaw < 360; yaw += 15) {
+      camera.rotation.set(pitch, (yaw * Math.PI) / 180, 0, 'YXZ');
+      camera.updateMatrixWorld(true);
+      for (const [x, y] of [[-1, -1], [1, -1], [-1, 1], [1, 1]] as const) {
+        const corner = new Vector3(x, y, -1).unproject(camera);
+        if (walls.blocks(camera.position, corner) || floors.blocks(camera.position, corner)) return true;
+      }
+    }
+  return false;
+}
+
+/** One picture on a normal and on a wide window, and two on a split screen. */
+const PICTURES = [[16 / 9, VIEW_ANGLE], [2560 / 720, VIEW_ANGLE], [8 / 9, viewAngle(8 / 9)], [2560 / 360, viewAngle(2560 / 360)]] as const;
+
+test('who flies close to a wall, a pillar, the ceiling or the floor of a garage does not see through it', () => {
+  for (const [name, floor, from] of [['straight', 0, [-20, 0]], ['lugano-piazza-castello', 0, [-40, 8]], ['lugano-piazza-castello', 1, [-40, 8]]] as const) {
+    const s = scene(name);
+    const low = s.g.height - s.g.floors[floor]!.depth;
+    const { clear } = s.g.floors[floor]!;
+    // (the first row goes along the hall, with a pillar 0.5 m behind the line at every third place)
+    const row = s.g.floors[floor]!.rows![0]!;
+    const pillar = [row.from[0] + ((row.to[0] - row.from[0]) * 9) / row.count, row.from[1] + 0.5] as const;
+    const ends = [[-1, 0], [0, 1], [0, -1], [-1, 0.7], [-0.6, -1]].map(([dx, dy]) => fly(s, floor, from, [from[0] + dx!, from[1] + dy!], 4, { seconds: 12 }).at);
+    const atPillar = fly(s, floor, [pillar[0], pillar[1] - 3], pillar, 4, { seconds: 1 }).at;
+    assert.ok(Math.abs(Math.hypot(atPillar[0] - pillar[0], atPillar[1] - pillar[1]) - 0.22 - 0.3) < 0.03, `${name}: at the pillar`);
+    ends.push(atPillar);
+    for (const [aspect, angle] of PICTURES) {
+      const where = `${name} ${floor}, picture ${aspect.toFixed(2)}`;
+      for (const at of ends) assert.ok(!cutOpen(s, flyingCamera(s, at, low + 0.3, aspect, angle)), `${where}: wall or pillar at ${at}`);
+      // (up to 1 cm below the ceiling: the eye goes on through it, to the street)
+      for (const gap of [0.6, 0.3, 0.1, 0.05, 0.01]) assert.ok(!cutOpen(s, flyingCamera(s, from, low + clear - gap - EYE_HEIGHT, aspect, angle)), `${where}: ${gap} m below the ceiling`);
+      assert.ok(!cutOpen(s, flyingCamera(s, from, low + 0.05, aspect, angle)), `${where}: floor`);
+    }
+  }
+});
+
+test('the near plane of who flies is 0.5 m outside of garages, and comes down to a wall without a jump', () => {
+  const s = scene('straight');
+  const near = (at: readonly [number, number], y: number) => flyingCamera(s, at, y, 16 / 9, VIEW_ANGLE).near;
+  // over the street, the hall and the ramp, also with the feet still below the street
+  for (const [lx, ly] of [[-20, 0], [10, 0], [60, 0], [400, 0]] as const) for (const over of [0.3, 1, 5, 200]) assert.equal(near([lx, ly], s.terrain(...s.toWorld(lx, ly)) + over), 0.5, `${lx}, ${ly}, ${over} m up`);
+  assert.equal(near([-20, 0], s.terrain(...s.toWorld(-20, 0)) - EYE_HEIGHT + 0.05), 0.5);
+  // over the open ramp beside its wall, the feet still below the street: the eye is over the street, and then below it
+  for (const at of [[10, 2.7], [10, -2.7]] as const) {
+    assert.equal(near(at, s.g.height - 0.35), 0.5, `${at}`);
+    assert.ok(near(at, s.g.height - EYE_HEIGHT - 0.1) < 0.3, `${at}: the eye below the street`);
+  }
+  // in the hall: from its middle to the wall
+  const low = s.g.height - s.g.floors[0]!.depth;
+  const end = fly(s, 0, [-20, 0], [-20, 1], 4, { seconds: 12 }).at;
+  let before = near([-20, end[1] - 1.5], low);
+  for (let y = end[1] - 1.5; y < end[1]; y += 0.01) {
+    const now = near([-20, y], low);
+    assert.ok(now <= before + 1e-6 && before - now < 0.02, `${y}: ${before} → ${now}`);
+    before = now;
+  }
+  assert.ok(before < 0.2, `${before}`);
+  // on foot, in a vehicle and on a train it is as it was, also at that wall
+  const { position } = flyingCamera(s, end, low, 2, VIEW_ANGLE);
+  const camera = new PerspectiveCamera(VIEW_ANGLE, 2);
+  camera.position.copy(position);
+  const walker = new Walker(s.world);
+  walker.position.set(position.x, low, position.z);
+  const seat = { camera, walker, driving: undefined, ride: undefined };
+  assert.equal(nearOf(seat, s.garages), 0.1);
+  assert.equal(nearOf({ ...seat, driving: { active: true } as Driving }, s.garages), 0.2);
+  assert.equal(nearOf({ ...seat, ride: {} as TrainRide }, s.garages), 0.5);
+});
+
+test('of two garages close together, the one with the flyer in it counts for what they see', () => {
+  const g = load('straight');
+  // (the end walls of the two halls are 0.5 m apart; each garage is once the first in the list)
+  const turned = { ...g, id: 'turned', heading: g.heading + 180 };
+  const { toWorld } = frameOf(g, { e0: g.at[0], n0: g.at[1] });
+  const [x, z] = toWorld(-100.5, 0);
+  turned.at = [g.at[0] + x, g.at[1] - z];
+  for (const list of [[g, turned], [turned, g]]) {
+    const garages = new Garages(list, { e0: g.at[0], n0: g.at[1] }, () => g.height);
+    garages.update([{ x: 0, y: g.height, z: 0 } as never]);
+    for (const along of [-49.7, -50.8]) {
+      const [wx, wz] = toWorld(along, 0);
+      const y = g.height - g.floors[0]!.depth + 0.3;
+      const room = garages.roomInFlight(new Vector3(wx, y, wz), new Vector3(wx, y + EYE_HEIGHT, wz), 1);
+      assert.ok(room !== undefined && Math.abs(room - 0.3) < 0.01, `${list[0]!.id} first, at ${along}: ${room}`);
+    }
   }
 });
 
