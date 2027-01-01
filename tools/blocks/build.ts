@@ -58,7 +58,7 @@ export function filesRect(b: Block): Rect {
 }
 
 /** The world build options of one block. `layers`: only these, in a block that is built already; its manifest keeps its sources. */
-export function blockBuildOptions(o: { block: Block; cells: string[]; files: SwisstopoFiles; mapDir: string; aerial: boolean; layers?: Layer[]; survey?: CutFile; walls?: boolean; osm?: boolean; jobs?: number; dryRun?: boolean; log?: (line: string) => void }): WorldBuildOptions {
+export function blockBuildOptions(o: { block: Block; cells: string[]; files: SwisstopoFiles; mapDir: string; aerial: boolean; layers?: Layer[]; survey?: CutFile; walls?: boolean; osm?: boolean; allowMissingBuildings?: boolean; jobs?: number; dryRun?: boolean; log?: (line: string) => void }): WorldBuildOptions {
   return {
     files: o.files,
     origin: blockOrigin(o.block),
@@ -69,6 +69,7 @@ export function blockBuildOptions(o: { block: Block; cells: string[]; files: Swi
     ...(o.survey ? { survey: o.survey } : {}),
     ...(o.walls ? { walls: true } : {}),
     ...(o.osm ? { osm: true } : {}),
+    ...(o.allowMissingBuildings ? { allowMissingBuildings: true } : {}),
     ...(o.jobs !== undefined ? { jobs: o.jobs } : {}),
     ...(o.dryRun ? { dryRun: true } : {}),
     ...(o.log ? { log: o.log } : {}),
@@ -98,7 +99,7 @@ export function dateWarnings(block: Block, additions: readonly AdditionsFile[]):
 }
 
 /** Builds the selected blocks one after the other; returns the ids that failed. `survey`: with the road widths and the areas of the cadastral survey, where a block has a cut of it. `layers`: only these, in blocks that are built already, with the cells that each has. */
-export async function buildBlocks(selected: readonly SelectedBlock[], o: { swisstopoDir: string; mapDir: string; aerial?: boolean; layers?: Layer[]; survey?: boolean; osm?: boolean; jobs?: number; dryRun?: boolean; log: (line: string) => void }): Promise<string[]> {
+export async function buildBlocks(selected: readonly SelectedBlock[], o: { swisstopoDir: string; mapDir: string; aerial?: boolean; layers?: Layer[]; survey?: boolean; osm?: boolean; allowMissingBuildings?: boolean; jobs?: number; dryRun?: boolean; log: (line: string) => void }): Promise<string[]> {
   const failed: string[] = [];
   const entries = o.survey ? ((await readManifest(o.swisstopoDir))?.entries ?? []) : [];
   for (const [i, s] of selected.entries()) {
@@ -133,7 +134,7 @@ export async function buildBlocks(selected: readonly SelectedBlock[], o: { swiss
     if (replaced.length) o.log(`block ${s.block.id}: its cut was made from another survey file of ${replaced.join(', ')} than the one on disk; to use that one, cut again (npm run blocks -- survey-cut), also the blocks beside it`);
     const survey = cut?.cut ? { file: path.join(o.swisstopoDir, cut.path), cut: cut.cut } : undefined;
     if (o.layers && built) for (const line of layerWarnings(o.layers, built, { survey: !!survey, osm: !!o.osm })) o.log(`block ${s.block.id}: warning: ${line}`);
-    const res = await buildWorld(blockBuildOptions({ block: s.block, cells, files, mapDir: o.mapDir, aerial, ...(o.layers ? { layers: o.layers } : {}), ...(survey ? { survey } : {}), ...(o.survey || o.layers?.includes('walls') ? { walls: true } : {}), ...(o.osm ? { osm: true } : {}), ...(o.jobs !== undefined ? { jobs: o.jobs } : {}), ...(o.dryRun ? { dryRun: true } : {}), log: o.log }));
+    const res = await buildWorld(blockBuildOptions({ block: s.block, cells, files, mapDir: o.mapDir, aerial, ...(o.layers ? { layers: o.layers } : {}), ...(survey ? { survey } : {}), ...(o.survey || o.layers?.includes('walls') ? { walls: true } : {}), ...(o.osm ? { osm: true } : {}), ...(o.allowMissingBuildings ? { allowMissingBuildings: true } : {}), ...(o.jobs !== undefined ? { jobs: o.jobs } : {}), ...(o.dryRun ? { dryRun: true } : {}), log: o.log }));
     if (o.dryRun) {
       for (const line of previewLines(res.preview ?? {})) o.log(line);
       continue;

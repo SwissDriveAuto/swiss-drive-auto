@@ -279,6 +279,7 @@ Use the quality "High", if the test says nothing else.
 | L38 | With "High" quality and "Real surfaces" on, walk around parked cars and look at the signs, bins, and drain covers and grates on a wide paved street. Drive into a sign and a bin. Switch "Street details" off and on. | The cars stand on the ground and the signs face oncoming traffic. A sign and a bin fall in the direction you drive without stopping you. The switch hides and restores the drain covers and grates, and the asphalt keeps its texture. |
 | L39 | Quality "High", in the old part of a town: walk along the houses and the shops, by day and at night, and look in and up at the windows. Then switch "Real surfaces" off and on. | Behind the windows there are rooms, shops and cafés that turn as you walk past. A shop is the same one through each of its windows. The lit ones have a lamp at night. Nothing stands out of a window or moves along with you. |
 | L40 | At "High" quality, drive into a sign or bin and pause while it is falling. Wait a second, then resume. | It freezes where it was and finishes falling when play resumes. |
+| L42 | With a block whose houses come from DXF files (its download names swissBUILDINGS3D 2.0): walk through a village, look at a church, then fly over the roofs. | Walls, windows and roofs look like those of other blocks. No house is there twice, none floats, and no roof has a hole. |
 
 ## N: Snow and night
 

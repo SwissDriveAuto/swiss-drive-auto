@@ -152,7 +152,7 @@ function bboxOverlaps(a: number[], b: number[]): boolean {
   return a[0]! < b[2]! && b[0]! < a[2]! && a[1]! < b[3]! && b[1]! < a[3]!;
 }
 
-export function mockApi(pageSize = 4): MockApi {
+export function mockApi(pageSize = 4, collections = COLLECTIONS): MockApi {
   const api: MockApi = { requests: [], failOnce: new Map(), corrupt: new Set(), fetch: undefined as unknown as FetchFn };
   api.fetch = async (url, init) => {
     const method = init?.method ?? 'GET';
@@ -168,7 +168,7 @@ export function mockApi(pageSize = 4): MockApi {
 
     if (url.startsWith(ROOT)) {
       const m = /\/collections\/([^/]+)(\/items)?$/.exec(u.pathname);
-      const items = m && COLLECTIONS[decodeURIComponent(m[1]!)];
+      const items = m && collections[decodeURIComponent(m[1]!)];
       if (!items) return new Response('not found', { status: 404 });
       if (!m[2]) return Response.json({ id: m[1] });
       const bbox = u.searchParams.get('bbox')!.split(',').map(Number);

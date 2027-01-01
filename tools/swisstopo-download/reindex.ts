@@ -10,7 +10,7 @@
 import { readdir, stat } from 'node:fs/promises';
 import path from 'node:path';
 import type { ManifestEntry } from './manifest.ts';
-import { ADDRESSES_COLLECTION, NATIONAL_HEIGHTS } from './profiles.ts';
+import { ADDRESSES_COLLECTION, BUILDINGS_2_COLLECTION, NATIONAL_HEIGHTS } from './profiles.ts';
 
 interface Rule {
   collection: string;
@@ -32,6 +32,13 @@ const RULES: Rule[] = [
     collection: 'ch.swisstopo.swissbuildings3d_3_0',
     parse: (name) => {
       const m = /^(swissbuildings3d_3_0_(\d{4})_\d{4}-\d{2})_2056_5728\.citygml\.zip$/.exec(name);
+      return m ? { dataset: 'buildings', item: m[1]!, date: m[2]! } : undefined;
+    },
+  },
+  {
+    collection: BUILDINGS_2_COLLECTION,
+    parse: (name) => {
+      const m = /^(swissbuildings3d_2_(\d{4}-\d{2})_\d{4}-\d{2})_2056_5728\.dxf\.zip$/.exec(name);
       return m ? { dataset: 'buildings', item: m[1]!, date: m[2]! } : undefined;
     },
   },

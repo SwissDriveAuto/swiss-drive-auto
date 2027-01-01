@@ -41,10 +41,10 @@ export function readChurchOutlines(gpkg: string, rect: Rect): ChurchOutline[] {
   });
 }
 
-const inPolygon = (p: [number, number], polygon: Polygon): boolean => pointInPolygon(p, polygon[0]!) && !polygon.slice(1).some((hole) => pointInPolygon(p, hole));
+export const inPolygon = (p: [number, number], polygon: Polygon): boolean => pointInPolygon(p, polygon[0]!) && !polygon.slice(1).some((hole) => pointInPolygon(p, hole));
 
 /** The surfaces of one type as polygons in the plan. */
-const planOf = (b: CityBuilding, type: SurfaceType): Polygon[] =>
+export const planOf = (b: CityBuilding, type: SurfaceType): Polygon[] =>
   b.surfaces.filter((s) => s.type === type).flatMap((s) => s.polygons.map((rings) => rings.map((r) => Array.from({ length: r.length / 3 }, (_, i): [number, number] => [r[i * 3]!, r[i * 3 + 1]!]))));
 
 /** The outlines that lie on the building's ground plan, and the church that it is, if any. */

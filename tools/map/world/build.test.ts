@@ -18,7 +18,7 @@ import { CUT_VERSION, emptyCoverage, readRoadWidths, type RoadWidth } from '../.
 import { readWidthStats } from '../road-report.ts';
 import { readGlbInfo } from '../../house/gltf.ts';
 import { fingerprint, readSwisstopoFiles } from '../sources.ts';
-import { FIXTURE_CENTRE, fixtureHeight, fixtureRoads, heightTiff, writeFixture, writeFootprints, writeRailway, writeRoadsGpkg, type Fixture } from '../test-helpers.ts';
+import { dxfBox, dxfText, FIXTURE_CENTRE, fixtureHeight, fixtureRoads, heightTiff, writeFixture, writeFootprints, writeRailway, writeRoadsGpkg, zipText, type Fixture } from '../test-helpers.ts';
 import type { RoadLinesFile } from '../types.ts';
 import { buildWorld, imageryLevels, JOB_VERSIONS, type Layer, roadHeightsKey, roadsVersions, terrainKey, type WorldBuildOptions } from './build.ts';
 import type { RailsFile } from './rails-format.ts';
@@ -543,6 +543,71 @@ describe('world build', () => {
     assert.deepEqual(again.manifest.raceBuild, plain.manifest.raceBuild);
   });
 
+  it('stops when buildings of the area are missing, and goes on when asked to', async () => {
+    const roads = async (name: string, count: number) => {
+      const gpkg = path.join(fx.dataDir, `${name}.gpkg`);
+      writeRoadsGpkg(gpkg, fixtureRoads());
+      writeFootprints(gpkg, Array.from({ length: count }, (_, i) => ({ box: [c.e + 100 + i * 20, c.n + 100, c.e + 110 + i * 20, c.n + 110] as const })));
+      const file = `${gpkg}.zip`;
+      await writeFile(file, zipSync({ [`${name}.gpkg`]: new Uint8Array(await readFile(gpkg)) }));
+      return [{ entry: { ...opts.files.roads[0]!.entry, asset: `${name}.gpkg.zip` }, file }];
+    };
+    const [sheet] = opts.files.buildings;
+    const named = (asset: string) => ({ file: sheet!.file, entry: { ...sheet!.entry, asset, item: asset.replace(/_2056.*/, '') } });
+    const build = async (files: Partial<WorldBuildOptions['files']>, more: Partial<WorldBuildOptions> = {}) => {
+      const lines: string[] = [];
+      await buildWorld({ ...opts, out: path.join(fx.dataDir, 'world-missing'), files: { ...opts.files, ...files }, layers: ['buildings'], dryRun: true, log: (l) => lines.push(l), ...more });
+      return lines.filter((l) => l.startsWith('warning'));
+    };
+    const many = await roads('many', 12);
+    await assert.rejects(build({ roads: many }), /1166-24 \(12 buildings, not downloaded\).*--allow-missing-buildings. Nothing was written/);
+    const gdb = named('swissbuildings3d_3_0_2024_1166-24_2056_5728.gdb.zip');
+    await assert.rejects(build({ roads: many, buildingsUnread: [gdb] }), /1166-24 \(12 buildings, only as .*gdb.zip, which the build cannot read\)/);
+    await assert.rejects(build({ roads: [], buildingsUnread: [gdb] }), /1166-24 \(only as/, 'without swissTLM3D too');
+    assert.match((await build({ roads: many }, { allowMissingBuildings: true }))[0]!, /^warning: the buildings of 1 map sheet are missing/);
+    // a few can be newer than the sheets
+    assert.match((await build({ roads: await roads('few', 3) }))[0]!, /1166-24 \(3 buildings/);
+    // a sheet beside one that is there as DXF only may have only a part of its buildings, unless its own DXF is there too
+    const gml = named('swissbuildings3d_3_0_2024_1166-24_2056_5728.citygml.zip');
+    const file = path.join(fx.dataDir, 'beside.dxf.zip');
+    await writeFile(file, zipText('sheet.dxf', dxfText([dxfBox(c.e, c.n, c.e + 9, c.n + 9, 600, 606)])));
+    const beside = (sheet: string) => ({ ...named(`swissbuildings3d_2_2024-05_${sheet}_2056_5728.dxf.zip`), file });
+    assert.match((await build({ roads: many, buildings: [gml, beside('1166-42')] }))[0]!, /sheets 1166-24 can have only a part/);
+    assert.deepEqual(await build({ roads: many, buildings: [gml, beside('1166-42'), beside('1166-24')] }), []);
+    // with its sheet, and where nothing of the buildings is built
+    assert.deepEqual(await build({ roads: many, buildings: [gml] }), []);
+    assert.deepEqual(await build({ roads: many }, { layers: ['terrain'] }), []);
+  });
+
+  it('builds the sheets that are there as DXF only, and no building twice where CityGML has a part of a sheet', async () => {
+    const h = fixtureHeight(c.e, c.n);
+    const box = (e: number, n: number) => dxfBox(c.e + e, c.n + n, c.e + e + 12, c.n + n + 10, h - 1, h + 8);
+    // the twin of building A, a little beside it, and two that CityGML does not have: one wall to wall with A, one across a tile edge
+    const dxf = path.join(fx.dataDir, 'swissbuildings3d_2_2024-05_1166-24_2056_5728.dxf.zip');
+    await writeFile(dxf, zipText('sheet.dxf', dxfText([box(10.3, 9.8), box(22, 10), box(-6, 300)])));
+    const csv = path.join(fx.dataDir, 'addresses.csv.zip');
+    const address = (e: number, n: number, egid: number) => `Lane;1;9999 Testville;real;${c.e + e};${c.n + n};${egid}`;
+    await writeFile(csv, zipText('a.csv', ['STN_LABEL;ADR_NUMBER;ZIP_LABEL;ADR_STATUS;ADR_EASTING;ADR_NORTHING;BDG_EGID', address(25, 15, 77), address(0, 200, 78), ''].join('\n')));
+    const file = (from: string, collection: string) => ({ file: from, entry: { ...opts.files.buildings[0]!.entry, collection, asset: path.basename(from), item: path.basename(from).replace(/_2056.*/, ''), itemDate: '2024-05-01T00:00:00Z' } });
+    const both = { ...opts, out: path.join(fx.dataDir, 'world-dxf'), layers: ['buildings' as const, 'far' as const], files: { ...opts.files, buildings: [file(dxf, 'ch.swisstopo.swissbuildings3d_2'), ...opts.files.buildings], addresses: [file(csv, 'x')] } };
+    const res = await buildWorld(both);
+    assert.deepEqual(res.run.failed, []);
+    const m = res.manifest;
+    const tiles = await Promise.all(
+      m.buildings!.tiles.map(async ([x, y]) => {
+        const { json } = readGlbInfo(new Uint8Array(await readFile(path.join(both.out, m.buildings!.files.replace('{x}', String(x)).replace('{y}', String(y))))));
+        return (json.nodes as { extras?: { kind: string; buildings: { id: string; egid?: number }[] } }[]).find((n) => n.extras?.kind === 'buildings')!.extras!;
+      }),
+    );
+    const built = tiles.flatMap((t) => t.buildings);
+    assert.deepEqual(built.map((b) => b.id.replace(/^b2-.*/, 'dxf')).sort(), ['A', 'B', 'C', 'dxf', 'dxf']);
+    assert.deepEqual(built.filter((b) => b.id.startsWith('b2')).map((b) => b.egid).sort(), [77, undefined]);
+    assert.deepEqual(m.sources.filter((s) => s.dataset.startsWith('swissBUILDINGS3D')).map((s) => [s.dataset, s.dates]), [['swissBUILDINGS3D 3.0 Beta', ['2022']], ['swissBUILDINGS3D 2.0', ['2024']]]);
+    assert.ok(m.buildingsFar!.tiles.length > 0);
+    // nothing is left to build, and the sheet with CityGML has the same job as before
+    assert.ok(Object.values((await buildWorld({ ...both, dryRun: true })).preview!).every((k) => k.build === 0));
+  });
+
   it('gives the streets of a town pavements by the rule, but not in a world of other open data', async () => {
     const gpkg = path.join(fx.dataDir, 'town.gpkg');
     writeRoadsGpkg(gpkg, fixtureRoads());
@@ -554,7 +619,7 @@ describe('world build', () => {
     const open = { attribution: 'x', datasets: {} };
     const paved = async (name: string, files: Partial<WorldBuildOptions['files']>) => {
       const dir = path.join(fx.dataDir, name);
-      const { manifest: m, run } = await buildWorld({ ...opts, out: dir, files: { ...opts.files, roads, ...files }, layers: ['terrain', 'buildings', 'ground'] });
+      const { manifest: m, run } = await buildWorld({ ...opts, out: dir, files: { ...opts.files, roads, ...files }, layers: ['terrain', 'buildings', 'ground'], allowMissingBuildings: true });
       assert.deepEqual(run.failed, []);
       // the pixel (5 m) from the middle of the street to its south: the street alone covers half of it
       return Promise.all([-250, 200].map(async (e) => {

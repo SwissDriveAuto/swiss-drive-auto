@@ -1,5 +1,6 @@
-import { polygonIntersectsRect, rectToWgs84Bbox } from '../lib/geometry.ts';
+import { pad, polygonIntersectsRect, rectToWgs84Bbox } from '../lib/geometry.ts';
 import { checkResponse, FatalError, mapPool, withRetry, type FetchFn, type RetryOptions } from '../lib/http.ts';
+import { sheetNumber, sheetsAround } from '../lib/map-sheets.ts';
 import { itemRect, type Area } from './area.ts';
 import type { AssetRule, DatasetSpec } from './profiles.ts';
 import { itemDate, listItems, sha256FromMultihash, STAC_ROOT, type StacAsset, type StacItem } from './stac.ts';
@@ -26,6 +27,7 @@ export interface PlannedFile {
 
 export interface DatasetPlan {
   dataset: string;
+  /** The collections of the files, with a + between them. */
   collection?: string;
   files: PlannedFile[];
   notes: string[];
@@ -94,6 +96,9 @@ async function collectionMissing(fetchFn: FetchFn, root: string, collection: str
   return res.status === 404;
 }
 
+/** The sheets around the area that are looked at too, m: one beside it can say that a sheet of the area is at the edge of a source. */
+const AROUND = 5000;
+
 /** Resolves one dataset to the newest matching asset of every tile in the area, with sizes. */
 export async function planDataset(spec: DatasetSpec, area: Area, deps: PlanDeps): Promise<DatasetPlan> {
   const notes: string[] = [];
@@ -105,20 +110,36 @@ export async function planDataset(spec: DatasetSpec, area: Area, deps: PlanDeps)
     return { dataset: spec.name, collection: d.collection, files: [file], notes };
   }
   const root = deps.stacRoot ?? STAC_ROOT;
-  const bbox = rectToWgs84Bbox(area.rect);
+  const sheets = spec.sources.length > 1;
+  const bbox = rectToWgs84Bbox(sheets ? pad(area.rect, AROUND) : area.rect);
+  const files: PlannedFile[] = [];
+  const used: string[] = [];
+  /** The sheets that the sources so far have, and those of them beside a sheet that they do not have: there a file can hold only a part of the sheet. */
+  const whole = new Set<string>();
+  const edge = new Set<string>();
   for (const source of spec.sources) {
     if (await collectionMissing(deps.fetch, root, source.collection)) {
       notes.push(`collection ${source.collection} not found`);
       continue;
     }
     const all = await listItems(deps.fetch, source.collection, bbox, { root, retry: deps.retry });
-    const matching = all.filter((it) => pickAsset(it, source.asset) && polygonIntersectsRect(area.polygon, itemRect(it)));
+    const sheetOf = (it: StacItem): string => sheetNumber(it.id) ?? it.id;
+    const offered = all.filter((it) => pickAsset(it, source.asset));
+    const matching = offered.filter((it) => polygonIntersectsRect(area.polygon, itemRect(it)) && (!whole.has(sheetOf(it)) || edge.has(sheetOf(it))));
     const newest = newestPerTile(matching);
+    if (sheets) {
+      const has = new Set(offered.map(sheetOf));
+      const lacks = new Set(all.map(sheetOf).filter((s) => !has.has(s)));
+      for (const s of has) {
+        whole.add(s);
+        if (sheetsAround(s).some((o) => lacks.has(o))) edge.add(s);
+      }
+    }
     if (newest.length === 0) {
       notes.push(`no matching items in ${source.collection}`);
       continue;
     }
-    const files = await mapPool(newest, deps.concurrency, async (item) => {
+    const found = await mapPool(newest, deps.concurrency, async (item) => {
       const [key, asset] = pickAsset(item, source.asset)!;
       const info: HeadInfo = asset['file:size'] ? { size: asset['file:size'] } : await head(deps.fetch, asset.href, deps.retry);
       const file: PlannedFile = {
@@ -134,7 +155,9 @@ export async function planDataset(spec: DatasetSpec, area: Area, deps: PlanDeps)
       };
       return file;
     });
-    return { dataset: spec.name, collection: source.collection, files, notes };
+    if (files.length) notes.push(`${found.length} sheets of ${source.collection} where ${used.join(', ')} has none or may have only a part`);
+    files.push(...found);
+    used.push(source.collection);
   }
-  return { dataset: spec.name, files: [], notes };
+  return { dataset: spec.name, ...(used.length ? { collection: used.join(' + ') } : {}), files, notes };
 }

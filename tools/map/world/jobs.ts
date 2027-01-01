@@ -42,7 +42,8 @@ import { fromHex } from '../colours.ts';
 import { ROOF_PATTERN_AVERAGE, type Rgb } from '../facade-style.ts';
 import { churchOf, churchRect, outlineName, outlinesOf, readChurchOutlines } from '../churches.ts';
 import { addFacades } from '../facades.ts';
-import { buildingRect, readBuildings, type CityBuilding } from '../citygml.ts';
+import { BuildingPlans, sheetBuildings } from '../building-sheets.ts';
+import { buildingRect, type CityBuilding } from '../citygml.ts';
 import { srgbToLinear } from '../../house/gltf.ts';
 import { encodeJpeg } from '../imagery.ts';
 import { RasterReader, sample, type Grid } from '../raster.ts';
@@ -138,7 +139,7 @@ export type JobDef =
   | { kind: 'address-national'; grid: { originE: number; originN: number; size: number }; cells: string[] }
   | { kind: 'roads'; cells: { id: string; rect: Rect }[] }
   | { kind: 'heights'; cells: { e: number; n: number }[] }
-  | { kind: 'sheet'; file: string; name: string; layerGrid: LayerGrid }
+  | { kind: 'sheet'; file: string; name: string; layerGrid: LayerGrid; /** Of a DXF sheet: the parts of the CityGML sheets that can have the same buildings. */ over?: string[] }
   | { kind: 'terrain'; id: string; rect: Rect; level: WorldLevel; posts: number; data: boolean; full: boolean; fill: boolean; shards: string[]; national?: boolean; nationalShards?: string[] }
   | { kind: 'imagery'; id: string; rect: Rect; set: ImagerySet; size: number; read: number; emptySize: number }
   | { kind: 'buildings'; id: string; rect: Rect; parts: string[]; group: number; shards?: string[]; /** What the additions have of the buildings of airports here. */ airport?: MappedAirport[] }
@@ -822,11 +823,24 @@ export async function loadShards(files: readonly string[]): Promise<RoadNetwork>
 
 // ------------------------------------------------------------------ buildings: sheets into tiles
 
+/** The DXF sheets name no EGID: a building gets those of the addresses that lie in its plan. */
+async function addEgids(buildings: readonly CityBuilding[], addresses: string): Promise<void> {
+  if (!buildings.length) return;
+  const plans = new BuildingPlans(buildings);
+  const rect = boundingRect(buildings.map((b) => rectToPolygon(buildingRect(b))[0]!));
+  for (const { egid, e, n } of await readAddresses(addresses, rect)) {
+    const b = egid !== undefined ? plans.at(e, n) : undefined;
+    if (b && !b.egids.includes(egid!)) b.egids.push(egid!);
+  }
+}
+
 async function sheetJob(def: Extract<JobDef, { kind: 'sheet' }>, ctx: JobContext): Promise<JobResult> {
   const g = def.layerGrid;
   const byCell = new Map<string, CityBuilding[]>();
   let count = 0;
-  for await (const b of readBuildings(def.file, ctx.area)) {
+  const over = def.over?.length ? new BuildingPlans((await Promise.all(def.over.map(async (f) => deserialize(await readFile(f)) as CityBuilding[]))).flat()) : undefined;
+  for await (const b of sheetBuildings(def.file, ctx.area)) {
+    if (over?.has(b)) continue;
     const r = buildingRect(b);
     const e = (r.minE + r.maxE) / 2;
     const n = (r.minN + r.maxN) / 2;
@@ -839,6 +853,7 @@ async function sheetJob(def: Extract<JobDef, { kind: 'sheet' }>, ctx: JobContext
     else byCell.set(k, [b]);
     count++;
   }
+  if (def.over && ctx.addressFile) await addEgids([...byCell.values()].flat(), ctx.addressFile.file);
   for (const [cell, list] of byCell) await put(sheetPartFile(ctx, def.name, cell), serialize(list));
   return { files: [], bytes: 0, buildings: count, cells: [...byCell.keys()] };
 }
