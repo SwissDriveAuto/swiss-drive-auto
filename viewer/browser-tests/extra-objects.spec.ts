@@ -361,6 +361,8 @@ test('a preview of a building takes the place of the building object under it, a
     await page.goto(url);
     await open();
     await until('only the old one', ['fountain', 'solid']);
+    const kept = await vt((v) => v.worldStreamer.landmarks.root.children.flatMap((root: Vt) => root.children.map((m: Vt) => m.material.customProgramCacheKey().includes('vt-garage-room'))));
+    expect(kept.length > 0 && kept.every(Boolean), 'no part of a model is drawn in the rooms of a garage below it').toBe(true);
     await show(0);
     await until('the preview in its place', ['own-new', 'open']);
     await show(20);
