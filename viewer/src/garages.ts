@@ -33,6 +33,10 @@ const MOVED = 0.015;
 const REACH = 1;
 /** The middle of a vehicle's body over its wheels, m: it meets the low walls, and passes under what a car passes under. */
 const BODY = 1.2;
+/** So far below the ground, m, there is no garage, also where a hill stands over its way in. */
+const DEEPER_THAN_GARAGES = 60;
+/** So far who flies stays from the walls, m. */
+const FLY_ROOM = 0.3;
 /** Something this far under the ground is below it, m. */
 const BELOW = 1.2;
 /** In an opening, something is in the garage from this depth, m. */
@@ -472,6 +476,25 @@ export class Garages implements Underground {
     return this.under(s, x, y, z) && s.built!.floors.groundAt(x, z, y + REACH, REACH + 4) !== undefined;
   }
 
+  /** Whether who flies at height y is in a garage: also close under a ceiling that is hardly below the street, where a vehicle (`holds`) never is. */
+  private flies(x: number, y: number, z: number): boolean {
+    return this.holds(x, y, z) || (this.ceilingAt(x, z, y) !== undefined && this.at(x, z)!.built!.floors.groundAt(x, z, y + 0.1, REACH + 4) !== undefined);
+  }
+
+  /** The floor under who flies in a garage at height y: also a ramp that is a little higher than they are, but not the floor above the ceiling. */
+  private floorUnder(x: number, y: number, z: number): number | undefined {
+    const floor = this.groundAt(x, z, y, undefined);
+    const ceiling = floor !== undefined && floor > y ? this.ceilingAt(x, z, y) : undefined;
+    return ceiling !== undefined && floor! > ceiling + 0.01 ? this.at(x, z)!.built!.floors.groundAt(x, z, y, REACH + 4) : floor;
+  }
+
+  /** The floor of a garage under who flies at height y, where `ground` is the ground of the map; undefined when that ground counts. */
+  floorInFlight(x: number, z: number, y: number, ground: number): number | undefined {
+    const floor = this.flies(x, y, z) ? this.floorUnder(x, y, z) : this.groundAt(x, z, y, ground);
+    // (their own height: there is no floor near, they are in the rock. Deeper than any garage, they come up at once)
+    return floor !== undefined && floor < ground && (floor !== y || y > ground - DEEPER_THAN_GARAGES) ? floor : undefined;
+  }
+
   /** Whether this place is below the ground, or down in an opening. */
   private under(s: Slot, x: number, y: number, z: number): boolean {
     // (the ground of the map sinks into a ramp that is really there)
@@ -498,6 +521,37 @@ export class Garages implements Underground {
       p.z += away.z;
     }
     return false;
+  }
+
+  /**
+   * The walls and the floor stop also who flies in a garage, else they would come into the rock: `to`, the end of one step from `from`,
+   * moves back into the rooms. Not who leaves by an opening, and not who is in the rock already: they come up.
+   */
+  stopFlight(from: Readonly<Vector3>, to: Vector3): void {
+    if (!this.flies(from.x, from.y, from.z)) {
+      // (from the top of a ramp, or from the street beside it, nobody dives into the rock)
+      const [before, ground] = [this.terrainAt(from.x, from.z), this.terrainAt(to.x, to.z)];
+      if (before !== undefined && ground !== undefined && to.y < ground && from.y > before - BELOW && !this.hidesTerrain(to.x, to.z) && !this.flies(to.x, to.y, to.z)) to.y = ground;
+      return;
+    }
+    const [dx, dy, dz] = [to.x - from.x, to.y - from.y, to.z - from.z];
+    const n = Math.max(1, Math.ceil(Math.hypot(dx, dz) / (FLY_ROOM / 2)));
+    const at = new Vector3(from.x, 0, from.z);
+    let y = from.y;
+    for (let i = 1; i <= n; i++) {
+      const [x, z] = [at.x, at.z];
+      // (who flies down is over the floor, not under the walls)
+      y = Math.max(y + dy / n, (this.floorUnder(x, y, z) ?? -Infinity) + 0.05);
+      // (near the ceiling the probe would be over the walls)
+      at.set(x + dx / n, Math.min(y + FLY_ROOM, (this.ceilingAt(x, z, y) ?? Infinity) - FLY_ROOM), z + dz / n);
+      if (!this.keepOff(at, FLY_ROOM)) at.set(x, 0, z);
+      if (this.flies(at.x, y, at.z)) continue;
+      // out by an opening, or up through the ceiling: the rest of the step is free, but not down into the rock
+      const rest = 1 - i / n;
+      to.set(at.x + dx * rest, y + Math.max(0, dy) * rest, at.z + dz * rest);
+      return;
+    }
+    to.set(at.x, y, at.z);
   }
 
   sight(from: Vector3, to: Vector3): number {

@@ -380,3 +380,66 @@ test('solid things above a garage still say how steep they are, for the roofs', 
   assert.equal(roof.groundAt(0, 0, 6, 2, normal), 5);
   assert.deepEqual(normal.toArray(), [0.6, 0.8, 0]);
 });
+
+/** Who flies with `speed` m/s from a place on a floor towards another one, by the rules of the game (game-load.ts): where they end, in the garage's frame, and how far they rose or sank. */
+function fly(s: Scene, floor: number, from: readonly [number, number], to: readonly [number, number], speed: number, { seconds = 4, over = 0.3, rock = false, down = 0 } = {}) {
+  const w = new Walker(s.world);
+  w.fly = true;
+  w.flyFloor = (x, z, y) => {
+    const g = s.terrain(x, z);
+    return ((y! < g + 1.3 ? s.garages.floorInFlight(x, z, y!, g) : undefined) ?? g) + 0.3;
+  };
+  w.flyWalls = (a, b) => s.garages.stopFlight(a, b);
+  const y = s.g.height - s.g.floors[floor]!.depth + over;
+  const [a, b] = [s.toWorld(...from), s.toWorld(...to)];
+  w.position.set(a[0], y, a[1]);
+  const long = Math.hypot(b[0] - a[0], b[1] - a[1]);
+  let high = 0;
+  for (let n = 0; n < 60 * seconds; n++) {
+    w.step(1 / 60, ((b[0] - a[0]) / long) * (speed / 60), ((b[1] - a[1]) / long) * (speed / 60), -down / 60);
+    high = Math.max(high, Math.abs(w.position.y - y));
+    if (!rock) assert.ok(s.garages.ceilingAt(w.position.x, w.position.z, w.position.y) !== undefined, `in the rock at ${s.toLocal(w.position.x, w.position.z)} with ${speed} m/s`);
+  }
+  return { at: s.toLocal(w.position.x, w.position.z), high, y: w.position.y };
+}
+
+test('who flies against a wall of a garage stays in the hall, at the same height', () => {
+  for (const [name, floor, from] of [['straight', 0, [-20, 0]], ['lugano-piazza-castello', 0, [-40, 8]], ['lugano-piazza-castello', 1, [-40, 8]]] as const) {
+    const s = scene(name);
+    // (at last close under the ceiling)
+    for (const [over, down] of [[0.3, 0], [1.9, 0], [0.3, 1], [s.g.floors[floor]!.clear - 0.1, 0]] as const)
+      for (const speed of [4, 50, 400])
+        for (const [dx, dy] of [[-1, 0], [0, 1], [0, -1], [-1, 0.7], [-0.6, -1]] as const) {
+          const { high } = fly(s, floor, from, [from[0] + dx, from[1] + dy], speed, { over, down: down * speed, seconds: speed < 50 ? 12 : 2 });
+          assert.ok(high < 0.01, `${name} ${floor} ${over} m up, ${speed} m/s to ${dx}, ${dy}: ${high}`);
+        }
+  }
+});
+
+test('one flies out of a garage by its ramp, into it again, and out of the rock', () => {
+  const s = scene('straight');
+  for (const speed of [2, 10, 50]) {
+    const out = fly(s, 0, [-20, 0], [60, 0], speed, { seconds: 70 / speed, rock: true });
+    assert.ok(out.at[0] > 40 && out.y > s.terrain(...s.toWorld(...out.at)), `${speed} m/s: out at ${out.at}, ${out.y - s.g.height}`);
+  }
+  // (out at full speed with the key for down: already in the next frame not under the street, just behind the mouth)
+  let behind = 0;
+  for (let from = 14; from < 24; from += 0.25)
+    for (const speed of [50, 150, 390]) {
+      const out = fly(s, 0, [from, 0], [60, 0], speed, { seconds: 1 / 60, over: (3.2 * from) / 24 + 0.3, rock: true, down: speed });
+      if (out.at[0] < 24.1) continue;
+      if (out.at[0] < 25) behind++;
+      assert.ok(out.y > s.terrain(...s.toWorld(...out.at)), `${speed} m/s from ${from}: at ${out.at}, ${out.y - s.g.height}`);
+    }
+  assert.ok(behind > 3, `${behind}`);
+  // (over the street, down all the time: along the ramp to the far wall)
+  for (const speed of [4, 10, 50]) {
+    const into = fly(s, 0, [45, 0], [0, 0], speed, { seconds: 160 / speed, over: 6, rock: true, down: speed });
+    assert.ok(into.at[0] < -20 && Math.abs(into.y - (s.g.height - s.g.floors[0]!.depth + 0.3)) < 0.05, `${speed} m/s: in at ${into.at}, ${into.y - s.g.height}`);
+  }
+  // in the rock, not in a hall: they come up, as before
+  const outline = ringOf(s.g.floors[0]!.outline);
+  const beside: [number, number] = [Math.min(...outline.map((p) => p[0])) - 0.7, 0];
+  const rock = fly(s, 0, beside, [beside[0] - 1, 0], 0.001, { rock: true });
+  assert.ok(rock.y > s.g.height, `${rock.y - s.g.height}`);
+});
