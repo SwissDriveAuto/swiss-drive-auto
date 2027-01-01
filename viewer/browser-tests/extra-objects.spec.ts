@@ -29,6 +29,8 @@ async function exampleHost(page: Page) {
     await page.waitForFunction(() => 'example' in window);
     await vt((v) => v.ready);
     await page.getByRole('button', { name: 'Start playing' }).click();
+    // the card lets the keys go in its `close` event, which comes a little after the click
+    await expect(page.locator('#game')).not.toHaveClass(/input-held/);
     await expect.poll(shown, { timeout }).toEqual(['fountain', 'fountain-preview']);
   };
   return { server, url: `http://127.0.0.1:${port}/`, vt, shown, open, timeout };

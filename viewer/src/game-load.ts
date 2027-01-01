@@ -113,6 +113,8 @@ export function makeGameLoad(host: GameLoadHost) {
   let atParam: StartPoint | LastPlace | undefined = typeof options.start === 'function' ? undefined : options.start;
   /** The flying body stays this far above the terrain, m (feet; the eyes are a body height higher). */
   const FLY_CLEARANCE = 0.3;
+/** So far below the ground, m, there is no garage, also where a hill stands over its way in. */
+const DEEPER_THAN_GARAGES = 60;
   /** Haze of a world package (exponential squared fog density, per m): about 40 % at 10 km. */
   const WORLD_FOG = 7e-5;
 
@@ -255,14 +257,15 @@ export function makeGameLoad(host: GameLoadHost) {
         if (tube) return tube.deck + FLY_CLEARANCE;
         // in a garage its floor
         const below = y !== undefined && g !== undefined && y < g + FLY_CLEARANCE + 1 ? game.worldPkg?.garages?.groundAt(x, z, y, g) : undefined;
-        if (below !== undefined && below < g!) return below + FLY_CLEARANCE;
+        // (their own height: there is no floor near, they are in the rock. Deeper than any garage, they come up at once)
+        if (below !== undefined && below < g! && (below !== y || y > g! - DEEPER_THAN_GARAGES)) return below + FLY_CLEARANCE;
         return g === undefined ? undefined : g + FLY_CLEARANCE;
       };
     }
     if (game.scenery) {
       // fly in over the site centre (a world package: the house), looking north at it
       const c = atParam ? { x: atParam.e - game.scenery.origin.e0, z: game.scenery.origin.n0 - atParam.n } : game.worldPkg && houseArea.house ? { x: houseArea.placement.x, z: houseArea.placement.z } : { x: 0, z: 0 };
-      const ground = game.scenery.terrainHeightAt(c.x, c.z) ?? 0;
+      const ground = game.scenery.terrainHeightAt(c.x, c.z) ?? game.worldPkg?.groundBelow(c.x, c.z) ?? 0;
       const e = game.scenery.extent;
       const back = Math.min(400, (e.maxZ - e.minZ) / 8);
       walker.respawnTo.set(c.x, ground + 2, c.z);
