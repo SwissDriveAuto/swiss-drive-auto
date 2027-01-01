@@ -140,7 +140,9 @@ export function makeGameSplit(host: GameSplitHost) {
     who.walker!.position.copy(at);
     who.desktop.yaw = who.desktop.pitch = 0;
     // (somebody in the air: the road below them)
-    return !d.enter(who.walker!, yaw, flies ? undefined : placeFor(d, other.driving!.vehicle));
+    // (on a roof: beside them up there, if it has room)
+    const v = other.driving!.vehicle;
+    return !d.enter(who.walker!, yaw, flies || v.roof.carried ? undefined : placeFor(d, v), { others: [v.position] });
   }
 
   // ---------------------------------------------------------------- start and end

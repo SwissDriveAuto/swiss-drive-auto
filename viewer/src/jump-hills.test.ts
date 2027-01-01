@@ -4,7 +4,7 @@ import { describe, it } from 'node:test';
 import { HILL_STRENGTHS, JUMP_HILL } from './jump-hill.ts';
 import { hillDistance, JumpHills, type HillMap, type Rider, type View } from './jump-hills.ts';
 
-const map = (more: Partial<HillMap> = {}): HillMap => ({ groundAt: () => 400, loadedAt: () => true, underground: () => false, waterAt: () => false, blocked: () => false, hidden: () => false, ...more });
+const map = (more: Partial<HillMap> = {}): HillMap => ({ groundAt: () => 400, roofs: undefined, loadedAt: () => true, underground: () => false, waterAt: () => false, blocked: () => false, hidden: () => false, ...more });
 /** At the origin, facing and going along −z. */
 const rider = (kmh = 0, more: Partial<Rider> = {}): Rider => ({ x: 0, y: 400, z: 0, yaw: 0, vx: 0, vz: -kmh / 3.6, underground: false, ...more });
 const view = (more: Partial<View> = {}): View => ({ x: 0, y: 402.5, z: 7, yaw: 0, ...more });

@@ -9,17 +9,19 @@
  * there until the next drive.
  */
 import { Vector3 } from 'three';
-import { barView, Bike, BIKE_CHASE } from './bike.ts';
+import { barView, Bike, BIKE, BIKE_CHASE } from './bike.ts';
 import { BikeModel, type BikeDesign } from './bike-model.ts';
 import { CarModel, type CarDesign } from './car.ts';
 import type { CollisionWorld } from './collider.ts';
-import type { Level, RoadHit, RoadNetwork } from './roadnet.ts';
+import { isDrivable, RoadNetwork, type Level, type RoadHit } from './roadnet.ts';
 import type { BikeLook } from './settings.ts';
 import type { HeadlightPose } from './headlights.ts';
-import { HillRide, hillRise, JUMP_HILL, type JumpHill } from './jump-hill.ts';
+import { domeSlope, HillRide, hillRise, JUMP_HILL, type JumpHill } from './jump-hill.ts';
 import { KART_EYE, KartModel } from './kart-model.ts';
 import { CAR, KART, Vehicle, type VehicleKind, type DriveVehicle, type VehicleInput } from './vehicle.ts';
 import type { Underground } from './garages.ts';
+import { roofBelow, spotOnRoof, type RoofWorld } from './roof-spot.ts';
+import { alongRoof } from './roofs.ts';
 import type { Walker } from './walker.ts';
 import { t } from './locale.ts';
 
@@ -140,7 +142,7 @@ export class Driving {
     this.world = world;
     const { roofs } = world;
     // (in a garage the building above is no roof to land on)
-    this.roofs = roofs && { groundAt: (x, z, fromY, depth, normal) => (world.underground?.holds(this.vehicle.position.x, this.vehicle.position.y, this.vehicle.position.z) ? undefined : roofs.groundAt(x, z, fromY, depth, normal)) };
+    this.roofs = roofs && { groundAt: (x, z, fromY, depth, normal) => (world.underground?.holds(this.vehicle.position.x, this.vehicle.position.y, this.vehicle.position.z) ? undefined : this.roofAt(roofs, x, z, fromY, depth, normal)) };
     const env = {
       groundAt: (x: number, z: number, nearY: number, level?: Level, airborne?: boolean) => this.groundAt(x, z, nearY, level, airborne),
       levelAt: (x: number, z: number, y: number, last: Level | undefined, airborne: boolean) => world.roads.levelAt(x, z, y, world.terrainHeightAt(x, z), last, airborne),
@@ -271,8 +273,24 @@ export class Driving {
     const extra = this.extraGround?.(x, z, nearY);
     if (this.world.underground) g = this.world.underground.groundAt(x, z, nearY, g);
     // (a race never has one)
-    if (this.hills.length && g !== undefined && !this.vehicle.raceRules) for (const h of this.hills) if (this.hillRide.carries(h)) g += hillRise(h, x, z, g);
+    if (this.hills.length && g !== undefined && !this.vehicle.raceRules) for (const h of this.hills) if (!h.roof && this.hillRide.carries(h)) g += hillRise(h, x, z, g);
     return extra === undefined ? g : g === undefined ? extra : Math.max(g, extra);
+  }
+
+  /** As `groundAt` of `roofs`, with the hill that a player put there. */
+  private roofAt(roofs: Pick<CollisionWorld, 'groundAt'>, x: number, z: number, fromY: number, depth: number, normal?: Vector3): number | undefined {
+    const hill = this.vehicle.raceRules ? undefined : this.hills.find((h) => h.roof && this.hillRide.carries(h) && Math.hypot(x - h.x, z - h.z) < JUMP_HILL.radius);
+    if (!hill) return roofs.groundAt(x, z, fromY, depth, normal);
+    // (the roof under the hill can be deeper than one looks)
+    const bare = roofs.groundAt(x, z, fromY, depth + JUMP_HILL.height, normal);
+    if (bare === undefined) return undefined;
+    const rise = hillRise(hill, x, z, bare);
+    if (bare + rise < fromY - depth) return undefined;
+    if (normal && rise) {
+      const [sx, sz] = domeSlope(x - hill.x, z - hill.z);
+      normal.set(normal.x / normal.y - sx, 1, normal.z / normal.y - sz).normalize();
+    }
+    return bare + rise;
   }
 
   /** The road or the terrain, or the deck of a bridge near `nearY`, without ramps and hills. */
@@ -280,10 +298,10 @@ export class Driving {
     return this.world.roads.groundAt(x, z, nearY, this.world.terrainHeightAt(x, z), undefined, level);
   }
 
-  /** How much the bare ground under the vehicle rises along (dx, dz), rise over run. */
+  /** How much the bare ground (or the roof, on a hill up there) under the vehicle rises along (dx, dz), rise over run. */
   private slopeAt(x: number, z: number, dx: number, dz: number): number {
     const { level, position } = this.vehicle;
-    const [behind, ahead] = [-JUMP_HILL.radius, JUMP_HILL.radius].map((d) => this.bareGroundAt(x + dx * d, z + dz * d, position.y, level));
+    const [behind, ahead] = [-JUMP_HILL.radius, JUMP_HILL.radius].map((d) => (this.hillRide.onRoof ? this.world.roofs?.groundAt(x + dx * d, z + dz * d, position.y + JUMP_HILL.radius, 2 * JUMP_HILL.radius + JUMP_HILL.height) : this.bareGroundAt(x + dx * d, z + dz * d, position.y, level)));
     return behind === undefined || ahead === undefined ? 0 : (ahead - behind) / (2 * JUMP_HILL.radius);
   }
 
@@ -360,12 +378,13 @@ export class Driving {
   /**
    * Puts the car on the nearest drivable road to `walker`, facing along it
    * the way closest to `yaw`; with `back` where it stood on an earlier visit.
+   * Who stands on a roof, or is low over one or looks down (`pitch`) at it, has it on this roof (roof-spot.ts), beside the vehicles of `others`.
    * Returns a message when there is no road near.
    */
-  enter(walker: Walker, yaw: number, back?: { x: number; y: number; z: number; yaw: number }): string | undefined {
+  enter(walker: Walker, yaw: number, back?: { x: number; y: number; z: number; yaw: number }, { pitch = 0, others = [] }: { pitch?: number; others?: readonly { x: number; y: number; z: number }[] } = {}): string | undefined {
     const p = walker.position;
     if (back) this.placeBack(back.x, back.y, back.z, back.yaw);
-    else if (!this.enterBelow(p, yaw) && !this.placeOnRoad(p.x, p.z, yaw, p.y)) return t('game.drive.noRoad', { m: ROAD_REACH });
+    else if (!this.enterBelow(p, yaw) && !this.enterOnRoof(walker, yaw, pitch, others) && !this.placeOnRoad(p.x, p.z, yaw, p.y)) return t('game.drive.noRoad', { m: ROAD_REACH });
     this.active = true;
     // the walker rides along on the ground (not flying), and is out of the car walking
     walker.fly = false;
@@ -387,6 +406,40 @@ export class Driving {
     if (this.placed && below.holds(v.position.x, v.position.y, v.position.z)) return true;
     v.place(x, z, yaw, y + 0.3);
     return !below.push(x, y, z, CAR.width / 2 + 0.3);
+  }
+
+  /** On the roof where the walker is: into the vehicle when it stands there too, else it starts as near to them as it has room. Never in a race. */
+  private enterOnRoof(walker: Walker, yaw: number, pitch: number, others: readonly { x: number; y: number; z: number }[]): boolean {
+    const { roofs, obstacles, roads, underground } = this.world;
+    const v = this.vehicle;
+    const { x, y, z } = walker.position;
+    if (!roofs || v.raceRules || underground?.holds(x, y, z)) return false;
+    const world: RoofWorld = {
+      roofs,
+      obstacles,
+      groundAt: (gx, gz, nearY) => this.bareGroundAt(gx, gz, nearY),
+      roadBetween: (rx, rz, low, high) => {
+        // (the highest one counts in the middle of a junction too; under it can be others)
+        const top = roads.highestAt(rx, rz, low);
+        let between = !!top && roads.heightOn(top.segment, top.t) <= high;
+        roads.forEachNear(rx, rz, 0, (s) => {
+          const hit = RoadNetwork.project(s, rx, rz);
+          const y = roads.heightOn(s, hit.t);
+          between ||= isDrivable(s) && y > low && y <= high && hit.distance <= roads.drawnHalf(s, hit.t);
+        });
+        return between;
+      },
+    };
+    const roof = roofBelow(world, { x, y, z, yaw, pitch, fly: walker.fly });
+    if (!roof) return false;
+    // (its own roof, not one above it; it can stand on a hill)
+    const there = this.placed && !walker.fly && v.roof.carried ? alongRoof(roofs, roof, v.position) : undefined;
+    if (there !== undefined && Math.abs(v.position.y - there) < JUMP_HILL.height + 0.3) return true;
+    const spot = spotOnRoof(world, roof, yaw, { car: CAR, kart: KART, bike: BIKE }[this.kind], others);
+    if (!spot) return false;
+    this.hillRide.reset();
+    v.place(spot.x, spot.z, spot.yaw, spot.y + 0.3);
+    return v.roof.carried;
   }
 
   /** Back on foot beside the car (the first free side: right, left, behind, front), walking. Returns the view yaw. */

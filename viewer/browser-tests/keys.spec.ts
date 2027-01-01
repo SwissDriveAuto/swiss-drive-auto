@@ -102,6 +102,11 @@ const DRIVE: Partial<Record<ActionId, Check>> = {
     await switches(game, code, 'a hill', (vt) => vt.hills.length);
     await switches(game, code, 'a hill', (vt) => vt.hills.length);
   },
+  'hill-strength': async (game, code) => {
+    const before = await game.vt((vt) => vt.settings.options.hillStrength);
+    await game.press(code);
+    await game.until('another strength', `(vt) => vt.settings.options.hillStrength !== ${before}`);
+  },
   vehicle: async (game, code) => {
     await switches(game, code, 'the vehicle', (vt) => vt.driving.kind);
     await switches(game, code, 'the vehicle', (vt) => vt.driving.kind);

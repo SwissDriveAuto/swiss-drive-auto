@@ -5,7 +5,7 @@
  */
 import { actionOwner, type Action } from './bindings.ts';
 import { flyingSpeed, lookAndWish } from './fly-move.ts';
-import { seatFlies, type Seat } from './game-seat.ts';
+import { othersVehicles, seatFlies, type Seat } from './game-seat.ts';
 import type { GameState } from './game-state.ts';
 
 /** Where the flight starts, seen from the vehicle, m, and how far down it looks, rad. */
@@ -64,7 +64,7 @@ export function makeSplitFly({ game, eyeHeight, flySpeed, trainSpeed, leaveTrain
   /** Back into the vehicle; with no road near they fly on, and it returns why. */
   function comeBack(seat: Seat): string | undefined {
     const { desktop, walker, driving, driveHud } = seat;
-    const why = driving!.enter(walker!, desktop.yaw);
+    const why = driving!.enter(walker!, desktop.yaw, undefined, { pitch: desktop.pitch, others: othersVehicles(game.seats, seat) });
     if (why) return why;
     seat.ride = undefined;
     settling.delete(seat);

@@ -65,6 +65,23 @@ interface Body {
 
 const heightOn = (r: RoofPlane, x: number, z: number): number => r.height + r.alongX * (x - r.x) + r.alongZ * (z - r.z);
 
+/** On the way over a roof one looks at it every so many metres; it goes on where it is at most so much higher or lower there, m, and over a gap between two houses that is not wider than so many steps. */
+const WAY = { step: 0.5, reach: 0.8, gap: 1 } as const;
+
+/** The height of the roof at `to` for who goes there straight from the place `from` on it; undefined: the roof ends before, or is another one there. */
+export function alongRoof(roofs: Pick<CollisionWorld, 'groundAt'>, from: { x: number; y: number; z: number }, to: { x: number; z: number }): number | undefined {
+  const n = Math.max(1, Math.ceil(Math.hypot(to.x - from.x, to.z - from.z) / WAY.step));
+  let y = from.y;
+  let gap = 0;
+  for (let i = 1; i <= n; i++) {
+    const h = roofs.groundAt(from.x + ((to.x - from.x) * i) / n, from.z + ((to.z - from.z) * i) / n, y + WAY.reach, 2 * WAY.reach);
+    gap = h === undefined ? gap + 1 : 0;
+    if (gap > WAY.gap) return undefined;
+    y = h ?? y;
+  }
+  return gap ? undefined : y;
+}
+
 /** One vehicle on the roofs. */
 export class RoofRide {
   /** The vehicle stands on a roof. */
