@@ -57,6 +57,8 @@ class Builder {
   private readonly kind: number[] = [];
   private readonly index = { floors: [] as number[], walls: [] as number[], paint: [] as number[] };
   private readonly toWorld: (x: number, y: number) => Vec2;
+  /** The ends of low walls so far, by their place. */
+  private readonly ends = new Map<string, () => void>();
   /** Turns the next faces to where they are in the garage. */
   turn: (p: Vec2) => Vec2 = (p) => p;
 
@@ -99,7 +101,19 @@ class Builder {
     this.face('walls', [[b[0], b[1], l1], [a[0], a[1], l0], [a[0], a[1], h0], [b[0], b[1], h1]], colour, KIND.plain, light);
   }
 
+  /** The end of a low wall, like `wall`. Where the next piece of it goes on, both have their end in the same place: then there is none. */
+  end(a: Vec2, b: Vec2, low: number, high: number, colour: Colour, light: Lighting): void {
+    const { turn } = this;
+    const key = [turn(a), turn(b)].map((p) => p.map((v) => Math.round(v * 1000)).join()).sort().join(' ');
+    if (this.ends.delete(key)) return;
+    this.ends.set(key, () => {
+      this.turn = turn;
+      this.wall(a, b, low, high, colour, light);
+    });
+  }
+
   build(): GarageGeometry {
+    for (const draw of this.ends.values()) draw();
     const position = new BufferAttribute(new Float32Array(this.pos), 3);
     const drawn = new BufferGeometry();
     drawn.setAttribute('position', position);
@@ -179,7 +193,8 @@ function hall(b: Builder, g: Garage, f: GarageFloor, index: number, at: (depth: 
 /** The outside of a hall, for where the ground of the map is lower than its ceiling: a roof and walls. */
 function shell(b: Builder, g: Garage, ring: readonly Vec2[], holes: readonly (readonly Vec2[])[], index: number, low: number, roof: number): void {
   const day: Light = { sky: 0.9, lamp: 0 };
-  const skin = 0.03;
+  // (two halls with one outline overlap in height: not in the same plane)
+  const skin = 0.03 + 0.005 * index;
   b.sheet(ring, holes, () => roof, true, COLOURS.concrete, KIND.plain, day);
   ring.forEach((p, i) => {
     const q = ring[(i + 1) % ring.length]!;
@@ -244,8 +259,8 @@ function pillar(b: Builder, [x, y]: P, low: number, high: number): void {
   for (let i = 0; i + 1 < ring.length; i++) for (const [h0, h1, colour] of bands) b.wall(ring[i + 1]!, ring[i]!, h0, h1, colour, HALL);
 }
 
-/** A low wall around an opening, outside the line from `a` to `c` (the opening is on its left), standing on the ground; `outer`: its other side, where the line bends; `foot`: how deep it goes into the ground (not through the ceiling of a lane). */
-function parapet(b: Builder, a: Vec2, c: Vec2, height: number, ground: (x: number, y: number) => number, outer?: readonly [Vec2, Vec2], foot = 0.4): void {
+/** A low wall around an opening, outside the line from `a` to `c` (the opening is on its left), standing on the ground; `outer`: its other side, where the line bends; `foot`: how deep it goes into the ground (not through the ceiling of a lane); `hidden`: up to these heights its ends at `a` and `c` are in the wall of a hall. */
+function parapet(b: Builder, a: Vec2, c: Vec2, height: number, ground: (x: number, y: number) => number, outer?: readonly [Vec2, Vec2], foot = 0.4, hidden: Vec2 = [-Infinity, -Infinity]): void {
   if (!height) return;
   const length = Math.hypot(c[0] - a[0], c[1] - a[1]);
   const [nx, ny] = [((c[1] - a[1]) / length) * 0.25, (-(c[0] - a[0]) / length) * 0.25];
@@ -256,8 +271,8 @@ function parapet(b: Builder, a: Vec2, c: Vec2, height: number, ground: (x: numbe
   b.wall(c2, a2, [gc - foot, ga - foot], [gc + height, ga + height], COLOURS.concrete, day);
   b.face('walls', [[a[0], a[1], ga + height], [a2[0], a2[1], ga + height], [c2[0], c2[1], gc + height], [c[0], c[1], gc + height]], COLOURS.concrete, KIND.plain, { sky: 1, lamp: 0 });
   // its ends, where no other piece goes on
-  b.wall(a2, a, ga, ga + height, COLOURS.concrete, day);
-  b.wall(c, c2, gc, gc + height, COLOURS.concrete, day);
+  if (ga + height > hidden[0]) b.end(a2, a, Math.max(ga, hidden[0]), ga + height, COLOURS.concrete, day);
+  if (gc + height > hidden[1]) b.end(c, c2, Math.max(gc, hidden[1]), gc + height, COLOURS.concrete, day);
 }
 
 // ---------------------------------------------------------------- ramps
@@ -327,9 +342,20 @@ function levelWay(b: Builder, g: Garage, r: LevelWay, at: (depth: number) => num
     for (const [left, p, q] of [[-half, s, t], [half, t, s]] as const) {
       const [a, c] = [point(p, left), point(q, left)];
       const [ga, gc, ha, hc] = [ground(...a), ground(...c), h(p, left), h(q, left)];
-      b.wall(a, c, [Math.min(ga, ha), Math.min(gc, hc)], [Math.max(ga, ha), Math.max(gc, hc)], COLOURS.concrete, day);
-      // (nobody falls from less, and one gets in and out beside the road)
-      if (Math.max(ga - ha, gc - hc) > LOW_EDGE) parapet(b, a, c, g.parapet, ground);
+      // (a way in as wide as the side of its hall: no wall behind the end of its low wall)
+      const inWall = inHall(ringOf(f.outline), ...point(length + 0.05, left * (1 + 0.24 / half)));
+      // where the ground comes up through the floor, a new piece begins
+      const cross = (ga - ha) * (gc - hc) < 0 ? (ga - ha) / (ga - ha - gc + hc) : undefined;
+      const middle = cross === undefined ? [] : [{ at: mix(a, c, cross), ground: ga + (gc - ga) * cross, floor: ha + (hc - ha) * cross }];
+      const corners = [{ at: a, ground: ga, floor: ha }, ...middle, { at: c, ground: gc, floor: hc }];
+      for (let k = 0; k + 1 < corners.length; k++) {
+        const [from, to] = [corners[k]!, corners[k + 1]!];
+        b.wall(from.at, to.at, [Math.min(from.ground, from.floor), Math.min(to.ground, to.floor)], [Math.max(from.ground, from.floor), Math.max(to.ground, to.floor)], COLOURS.concrete, day);
+        // (nobody falls from less, and one gets in and out beside the road)
+        if (Math.max(from.ground - from.floor, to.ground - to.floor) <= LOW_EDGE) continue;
+        const groundOf = (x: number, y: number): number => corners.find(({ at }) => at[0] === x && at[1] === y)!.ground;
+        parapet(b, from.at, to.at, g.parapet, groundOf, undefined, undefined, [from, to].map(({ at }) => (inWall && at === (left < 0 ? c : a) && t === length ? ceiling + ROOF : -Infinity)) as Vec2);
+      }
     }
   }
   const sill = low - SILL.below;
@@ -431,6 +457,15 @@ function roundRamp(b: Builder, g: Garage, r: RoundRamp, at: (depth: number) => n
     return best?.h ?? ground(x, y);
   };
   const point = (radius: number, degrees: number): Vec2 => onCircle(around, radius, degrees);
+  const turned = (d: number): number => Math.round((((d % 360) + 360) % 360) * 1e6) / 1e6;
+  /** Corners of the floors on the circle. */
+  const corners = new Set(g.floors.flatMap((f) => ringOf(f.outline)).filter((p) => Math.abs(Math.hypot(p[0] - around[0], p[1] - around[1]) - r.outside) < 0.1).map((p) => turned(degreesOf(p, around))));
+  // (the walls are also cut where the lanes meet the floors, and where the outline of a floor leaves the circle; such a corner lies on the straight side of the circle, as the floor's outline does)
+  const onSide = (radius: number, degrees: number): Vec2 => {
+    if (corners.has(degrees)) return point(radius, degrees);
+    const low = Math.floor(degrees / ARC_STEP) * ARC_STEP;
+    return mix(point(radius, low), point(radius, low + ARC_STEP), (degrees - low) / ARC_STEP);
+  };
   const cover = at(STREET);
   const h = (degrees: number, [x, y]: Vec2): number => {
     const depth = spiral.depthAt(degrees);
@@ -447,6 +482,8 @@ function roundRamp(b: Builder, g: Garage, r: RoundRamp, at: (depth: number) => n
   // whole steps, so the corners lie on those of the outer wall and of the opening
   const steps = [...new Set([spiral.start, ...arcSteps(spiral.start, spiral.end), spiral.end])].sort((p, q) => p - q);
   const rings = [r.core, (r.core + r.divider) / 2, r.divider, (r.divider + r.outside) / 2, r.outside];
+  /** (at the outer wall as its corners are: else it lies over the floor of a hall) */
+  const edge = (k: number, degrees: number): Vec2 => (k === 4 ? onSide(r.outside, turned(degrees)) : point(rings[k]!, degrees));
   for (let i = 0; i + 1 < steps.length; i++) {
     const [s, t] = [steps[i]!, steps[i + 1]!];
     const angleOf = (p: Vec2): number => {
@@ -460,7 +497,7 @@ function roundRamp(b: Builder, g: Garage, r: RoundRamp, at: (depth: number) => n
       return h(angleOf([x, y]), [x, y]);
     };
     for (let k = 0; k + 1 < rings.length; k++) {
-      let cell: Vec2[] = [point(rings[k]!, s), point(rings[k + 1]!, s), point(rings[k + 1]!, t), point(rings[k]!, t)];
+      let cell: Vec2[] = [point(rings[k]!, s), edge(k + 1, s), edge(k + 1, t), point(rings[k]!, t)];
       if (s < r.top[1] + 10 && street) cell = clip(cell, street.from, street.to);
       if (cell.length < 3) continue;
       b.sheet(cell, [], heightOf, true, COLOURS.ramp, KIND.plain, (x, y) => lightAt(angleOf([x, y])));
@@ -497,15 +534,6 @@ function roundRamp(b: Builder, g: Garage, r: RoundRamp, at: (depth: number) => n
     let d = degrees;
     while (d + 360 <= spiral.end + 1e-6) d += 360;
     return d;
-  };
-  const turned = (d: number): number => Math.round((((d % 360) + 360) % 360) * 1e6) / 1e6;
-  /** Corners of the floors on the circle. */
-  const corners = new Set(g.floors.flatMap((f) => ringOf(f.outline)).filter((p) => Math.abs(Math.hypot(p[0] - around[0], p[1] - around[1]) - r.outside) < 0.1).map((p) => turned(degreesOf(p, around))));
-  // (also cut where the lanes meet the floors, and where the outline of a floor leaves the circle; such a corner lies on the straight side of the circle, as the floor's outline does)
-  const onSide = (radius: number, degrees: number): Vec2 => {
-    if (corners.has(degrees)) return point(radius, degrees);
-    const low = Math.floor(degrees / ARC_STEP) * ARC_STEP;
-    return mix(point(radius, low), point(radius, low + ARC_STEP), (degrees - low) / ARC_STEP);
   };
   const wallSteps = [...new Set([...arcSteps(0, 360), 360, ...g.floors.flatMap((_, n) => landingOf(r, n)).map(turned), ...corners])].sort((p, q) => p - q);
   for (let i = 0; i + 1 < wallSteps.length; i++) {
@@ -567,16 +595,16 @@ function roundRamp(b: Builder, g: Garage, r: RoundRamp, at: (depth: number) => n
     }
   }
   // the first and the last edge of the spiral
-  const edge = (degrees: number, low: (p: Vec2) => number, high: (p: Vec2) => number, light: Light, front: boolean, ends: [Vec2, Vec2]) => {
+  const closing = (degrees: number, low: (p: Vec2) => number, high: (p: Vec2) => number, light: Light, front: boolean, ends: [Vec2, Vec2]) => {
     const [p, q] = front ? ends : [ends[1], ends[0]];
     b.wall(p, q, [low(p), low(q)], [high(p), high(q)], COLOURS.concrete, light);
     return degrees;
   };
   const first = street ? clipLine(point(r.core, spiral.start), point(r.outside, spiral.start), street) : ([point(r.core, spiral.start), point(r.outside, spiral.start)] as [Vec2, Vec2]);
-  edge(spiral.start, () => cover, (p) => ground(...p), { sky: 0.7, lamp: 0 }, false, first);
+  closing(spiral.start, () => cover, (p) => ground(...p), { sky: 0.7, lamp: 0 }, false, first);
   parapet(b, first[1], first[0], g.parapet, ground);
   const above = (p: Vec2): number => (spiral.end - 360 > spiral.start ? h(spiral.end - 360, p) - SLAB : ground(...p));
-  edge(spiral.end, (p) => h(spiral.end, p), above, { sky: 0, lamp: 0.45 }, false, [point(r.core, spiral.end), point(r.outside, spiral.end)]);
+  closing(spiral.end, (p) => h(spiral.end, p), above, { sky: 0, lamp: 0.45 }, false, [point(r.core, spiral.end), point(r.outside, spiral.end)]);
   // the street over the other part of the disc
   if (street) {
     const disc = arc(around, r.outside, 0, 360).slice(1);
