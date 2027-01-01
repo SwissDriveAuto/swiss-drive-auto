@@ -315,13 +315,13 @@ export class Driving {
 
   /**
    * The nearest road to someone at (x, y, z) on `level` (default: from the height), not one of the other level. Who stands on
-   * a road gets that one, when the nearest passes over or under it.
+   * a road gets that one, when the nearest passes over or under it (`known`: as in `placeOnRoad`).
    */
-  private roadOf(x: number, z: number, y: number, reach: number, yaw: number, level = this.world.roads.levelAt(x, z, y, this.world.terrainHeightAt(x, z))): RoadHit | undefined {
+  private roadOf(x: number, z: number, y: number, reach: number, yaw: number, level = this.world.roads.levelAt(x, z, y, this.world.terrainHeightAt(x, z)), known = true): RoadHit | undefined {
     const roads = this.world.roads;
     const deck = level === 'tunnel' ? roads.tubeAt(x, z, y, 1.5, true)?.deck : undefined;
     const hit = roads.nearest(x, z, reach, yaw, deck ?? y, deck !== undefined);
-    if (!hit || deck !== undefined || Math.abs(roads.heightOn(hit.segment, hit.t) - y) <= SAME_LEVEL) return hit;
+    if (!hit || !known || deck !== undefined || Math.abs(roads.heightOn(hit.segment, hit.t) - y) <= SAME_LEVEL) return hit;
     return roads.levelRoadAt(x, z, y, yaw) ?? hit;
   }
 
@@ -367,11 +367,14 @@ export class Driving {
     v.place(x, z, yaw, y + 0.3, level);
   }
 
-  /** As `placeAt`, but back on the nearest road (keeping the heading) if that spot is inside a building. */
+  /**
+   * As `placeAt`, but back on the nearest road (keeping the heading) if that spot is inside a building. Without `nearY`, as at the
+   * start of a race, the result never changes: old times and ghosts count on it.
+   */
   placeClear(x: number, z: number, yaw: number, nearY?: number, level?: Level): void {
     this.hillRide.reset();
     this.placeAt(x, z, yaw, nearY, level);
-    this.outOfWalls();
+    this.outOfWalls(nearY !== undefined);
   }
 
   /** At rest where it is, at once; false in the air: it lands first. */
@@ -397,13 +400,13 @@ export class Driving {
     if (this.vehicle.level !== 'tunnel') this.outOfWalls();
   }
 
-  /** Back on the nearest road when the vehicle stands inside a building. */
-  private outOfWalls(): void {
+  /** Back on the nearest road when the vehicle stands inside a building; `known`: as in `placeOnRoad`. */
+  private outOfWalls(known = true): void {
     const p = this.vehicle.position;
     if (this.vehicle.roof.carried) return;
     this.probeLow.set(p.x, p.y + 0.3, p.z);
     this.probeHigh.set(p.x, p.y + 1.4, p.z);
-    if (this.world.obstacles.pushOut(this.probeLow, this.probeHigh, this.kind === 'bike' ? 0.45 : (this.kind === 'kart' ? KART : CAR).width / 2)) this.reset();
+    if (this.world.obstacles.pushOut(this.probeLow, this.probeHigh, this.kind === 'bike' ? 0.45 : (this.kind === 'kart' ? KART : CAR).width / 2)) this.placeOnRoad(p.x, p.z, this.vehicle.yaw, p.y, this.vehicle.level, known);
   }
 
   /**
@@ -558,9 +561,10 @@ export class Driving {
     return this.placeOnRoad(v.position.x, v.position.z, v.yaw, v.position.y, v.level);
   }
 
-  private placeOnRoad(x: number, z: number, yaw: number, nearY: number, level?: Level): boolean {
+  /** `known`: the height is the one it really was at, so it stays on that road and comes onto the deck of a bridge. */
+  private placeOnRoad(x: number, z: number, yaw: number, nearY: number, level?: Level, known = true): boolean {
     // a tunnel only from inside it (not from the hill or the road above)
-    const hit = this.roadOf(x, z, nearY, ROAD_REACH, yaw, level);
+    const hit = this.roadOf(x, z, nearY, ROAD_REACH, yaw, level, known);
     if (!hit) return false;
     this.hillRide.reset();
     // keep right on a two-lane road
@@ -573,7 +577,7 @@ export class Driving {
     const to = s.tunnel ? 'tunnel' : 'open';
     const y = this.groundAt(px, pz, near, to) ?? near;
     this.vehicle.place(px, pz, hit.yaw, y + 0.3, to);
-    if (s.carried) this.ontoDeck(near);
+    if (known && s.carried) this.ontoDeck(near);
     this.camReady = false;
     return true;
   }

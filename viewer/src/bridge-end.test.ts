@@ -1,6 +1,7 @@
 /** A vehicle that is put down where a bridge stops: all of its wheels are on the deck. Made-up geometry. */
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
+import { Vector3 } from 'three';
 import type { RoadCentreline } from '../../tools/map/types.ts';
 import type { VehicleKind } from './car-specs.ts';
 import { Driving } from './drive.ts';
@@ -45,6 +46,19 @@ describe('a vehicle at the end of a bridge', () => {
         d.placeClear(1.75, z, 0);
         assert.deepEqual([d.vehicle.position.x, d.vehicle.position.z], [1.75, z], `${kind} at ${z}`);
       }
+  });
+
+  it('goes back onto the road as ever when something stands at the start of a race: old times and ghosts count on it', () => {
+    // (the numbers are those of the version before vehicles were moved onto the deck, for all three)
+    for (const kind of ['car', 'bike', 'kart'] as const) {
+      let walls = 1;
+      const d = new Driving({ roads: new RoadNetwork([STOPS]), obstacles: { pushOut: () => (walls-- > 0 ? new Vector3(0.1, 0, 0) : undefined) }, terrainHeightAt: () => 0 });
+      d.switchTo(kind);
+      d.placeClear(1.75, -0.05, 0);
+      assert.ok(walls < 1, 'something stood there');
+      const { x, y, z } = d.vehicle.position;
+      assert.deepEqual([x, y, z].map((v) => Math.round(v * 100) / 100), [1.75, 5, -0.05], kind);
+    }
   });
 
   it('stays where it is put in the middle of a bridge, and where the road goes on', () => {
@@ -96,6 +110,16 @@ describe('the reset key where a road crosses under a bridge', () => {
         d.reset();
         assert.ok(Math.abs(d.vehicle.position.y - own) < 0.01, `from ${own} m at ${x}, ${z} to ${d.vehicle.position.y}`);
       }
+  });
+
+  it('keeps the vehicle on its level in the middle of a junction on a slope', () => {
+    // (the roads end 11 m away, 1.65 m lower and higher than its middle)
+    const arms = [line(-1.65, 0, 60, 0, 11), line(1.65, 0, -11, 0, -60)];
+    const patch = { points: [0, 0, 0, 11, -1.65, 11, 11, 1.65, -11, -11, 1.65, -11, -11, -1.65, 11] };
+    const d = new Driving({ roads: new RoadNetwork([...arms, line(10, -60, 1, 60, 1)], 32, [patch]), obstacles: { pushOut: () => undefined }, terrainHeightAt: () => 0 });
+    d.vehicle.place(0, 0, 0, 0.3);
+    d.reset();
+    assert.ok(d.vehicle.position.y < 3, `${d.vehicle.position.y}`);
   });
 
   it('puts the motorbike that stands up after a crash where it was', () => {
