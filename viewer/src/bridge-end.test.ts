@@ -122,6 +122,17 @@ describe('the reset key where a road crosses under a bridge', () => {
     assert.ok(d.vehicle.position.y < 3, `${d.vehicle.position.y}`);
   });
 
+  it('keeps the vehicle on the lower of two junctions, also when the wide roads of the lower one end near it', () => {
+    // (20 m wide, they end 9 m away, 1.8 m lower and higher than the middle; the roads of the upper junction end 7 m away)
+    const wide = (y: number, az: number, bz: number) => ({ ...line(y, 0, az, 0, bz), width: 20, carried: false });
+    const patch = (r: number, y: number, slope: number) => ({ points: [0, y, 0, r, y - slope, r, r, y + slope, -r, -r, y + slope, -r, -r, y - slope, r] });
+    const roads = new RoadNetwork([wide(-1.8, 60, 9), wide(1.8, -9, -60), line(10, 0, -60, 0, -7), line(10, 0, 7, 0, 60)], 32, [patch(9, 0, 1.8), patch(7, 10, 0)]);
+    const d = new Driving({ roads, obstacles: { pushOut: () => undefined }, terrainHeightAt: () => 0 });
+    d.vehicle.place(0, 0, 0, 0.3);
+    d.reset();
+    assert.ok(d.vehicle.position.y < 3, `${d.vehicle.position.y}`);
+  });
+
   it('puts the motorbike that stands up after a crash where it was', () => {
     const d = setup('bike', lines);
     d.placeClear(1.75, 0.5, 0, 10);

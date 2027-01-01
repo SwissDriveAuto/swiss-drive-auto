@@ -103,6 +103,10 @@ describe('a teleport with the car to a road at a building', () => {
       assert.equal(arrive(x, z), 110);
     }
     assert.equal(setup(lines, 112, { junctions, roof: 112 }).arrive(1, 0), 'fly', 'a building higher than the junction');
+    // (a junction on a slope, 110 m here and 114 m where its road ends, and a bridge over it at 113 m: that one is the highest here)
+    const slope = [{ points: [0, 110, 0, 25, 114, 25, 25, 114, -25, -25, 106, -25, -25, 106, 25] }];
+    assert.equal(setup([line(114, [25, 0, 90, 0]), line(106, [-90, 0, -25, 0]), line(113, NORTH)], 105, { junctions: slope, roof: 105 }).arrive(1, 0), 113);
+    assert.equal(setup([line(106, [-90, 0, -25, 0])], 108, { junctions: slope, roof: 108 }).arrive(1, 0), 'fly', 'its only road ends lower than the building');
     assert.equal(setup(lines.slice(3), 108, { junctions }).arrive(1, 0), 'fly', 'only paths meet there');
   });
 
