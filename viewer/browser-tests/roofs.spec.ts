@@ -32,10 +32,12 @@ for (const vehicle of [0, 1, 2])
     await game.page.addInitScript((v) => localStorage.setItem('yourmap.settings.v1', JSON.stringify({ version: 1, options: { vehicle: v } })), vehicle);
     await game.open({ x: 420, y: 20 });
     await game.drive();
-    await land(game, 1);
+    // near the edge, and without throttle behind it: the next house is 28 m further, too near for a motorbike at full throttle
+    await land(game, 1, 2);
     expect(await over(game)).toBeGreaterThan(5);
     await watchCamera(game);
-    await game.hold('KeyW', 'it came down behind the edge', (vt) => vt.driving.grounded && !vt.driving.onRoof);
+    await game.hold('KeyW', 'it is over the edge', (vt) => !vt.driving.onRoof);
+    await game.until('it came down behind the edge', (vt) => vt.driving.grounded && !vt.driving.onRoof);
     expect(await over(game)).toBeLessThan(0.5);
     const at = await game.vt((vt) => ({ x: vt.driving.x, crash: vt.driving.crash }));
     expect(at.x, 'outside the house').toBeGreaterThan(482);
