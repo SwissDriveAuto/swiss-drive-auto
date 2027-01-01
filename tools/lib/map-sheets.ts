@@ -28,8 +28,10 @@ function placeOf(sheet: string): [number, number] | undefined {
 
 function sheetAt(x: number, y: number): string | undefined {
   if (x < 0 || y < 0 || x >= ROW * 4) return undefined;
+  const map = 1000 + (y >> 2) * ROW + (x >> 2);
+  if (map >= LAST) return undefined;
   const digit = (shift: number): number => 1 + ((x >> shift) % 2) + 2 * ((y >> shift) % 2);
-  return `${1000 + (y >> 2) * ROW + (x >> 2)}-${digit(1)}${digit(0)}`;
+  return `${map}-${digit(1)}${digit(0)}`;
 }
 
 /** The ground a sheet covers, LV95. */
