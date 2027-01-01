@@ -995,7 +995,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     projection: () => worldPkg && projectionOf(worldPkg.manifest),
     mapAt: (x, z) => loadArea.mapAt(x, z),
     allPlaces: mapArea.allPlaces,
-    free: () => loaded && !!jumps.teleporter && !renderer.xr.isPresenting && !viewCovered() && !pause.on && !bench.running && !houseArea.placingHouse(),
+    free: () => loaded && !!jumps.teleporter && !renderer.xr.isPresenting && !viewCovered() && !pause.on && !bench.running && !game.designer?.on && !houseArea.placingHouse(),
     busy: (s) => splitMaps.busy(s) || splitMaps.asked(s) || splitVehicles.busy(s),
     teleport: (s, ...at) => (split.on ? splitMaps.teleport(s, at[0], at[1], at[2]) : jumps.to(...at)),
     say: (s, text) => void (splitMaps.say(s, text) || hud.setNote(text)),

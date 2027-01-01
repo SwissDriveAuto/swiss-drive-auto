@@ -82,6 +82,9 @@ export interface PositionInput {
   heading?: number;
 }
 
+/** A height that somebody wrote is at most this, m above the ground: from higher up nobody finds the map again. */
+const MOST_ABOVE = 20_000;
+
 /** The position of a link, in any text. */
 const LINK_AT = /(?:^|[?&])at=([^&#\s]*)/i;
 
@@ -145,7 +148,7 @@ export function findPosition(text: string, { origin, projection, mapAt }: Positi
   const found = (at: PositionInput, degrees: boolean): FoundPosition => {
     const x = at.e - origin.e0;
     const z = origin.n0 - at.n;
-    const arrival: Arrival = { ...(at.above !== undefined ? { above: at.above } : {}), ...(at.heading !== undefined ? { yaw: yawOf(at.heading) } : {}) };
+    const arrival: Arrival = { ...(at.above !== undefined ? { above: Math.min(at.above, MOST_ABOVE) } : {}), ...(at.heading !== undefined ? { yaw: yawOf(at.heading) } : {}) };
     return { x, z, name: `${p.e}, ${p.n}`, degrees, map: mapAt?.(x, z) ?? 'here', arrival };
   };
   const grid = found(p, false);
