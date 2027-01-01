@@ -211,3 +211,20 @@ test('the low walls around a stair do not come through the ceiling below, where 
     }
   }
 });
+
+test('no sliver is open between the street and the floor of a round ramp, where the street cuts a step of the circle', () => {
+  const g = garageOf('castello', CASTELLO.garage, CASTELLO.place);
+  const { around, outside, top } = g.ramps[0] as RoundRamp;
+  const { all, frame } = triangles(g, falls);
+  const floors = all.filter((t) => Math.abs(t.normal.y) > 0.5 && t.min.y > g.height - 0.3).map((t) => t.corners.map((c) => frame.toLocal(c.x, c.z)));
+  const open: string[] = [];
+  let looked = 0;
+  for (let a = 140.05; a < top[1] - 8; a += 0.1) for (let r = outside - 0.03; r < outside + 0.01; r += 0.001) {
+    const p = onCircle(around, r, a) as Flat;
+    if (!insideRings(openingsOf(g), ...p)) continue;
+    looked++;
+    if (!floors.some((t) => insideRings([t], ...p))) open.push(`${a.toFixed(1)} degrees, ${r.toFixed(3)} m`);
+  }
+  assert.ok(looked > 1000);
+  assert.deepEqual(open, []);
+});

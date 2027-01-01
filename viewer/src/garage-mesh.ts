@@ -733,7 +733,11 @@ function roundRamp(b: Builder, g: Garage, r: RoundRamp, at: (depth: number) => n
       const q = hole[(i + 1) % hole.length]!;
       const middle = mix(p, q, 0.5);
       const step = point(r.outside, (Math.floor(degreesOf(middle, around) / ARC_STEP) + 0.5) * ARC_STEP);
-      if (Math.abs(apart(middle, around) - r.outside) < 0.05 && isStreet(step) && !isStreet(middle)) seam(b, p, q, ground, { high: () => cover }, COLOURS.concrete, { sky: 0.6, lamp: 0 });
+      if (Math.abs(apart(middle, around) - r.outside) > 0.05 || !isStreet(step) || isStreet(middle)) return;
+      seam(b, p, q, ground, { high: () => cover }, COLOURS.concrete, { sky: 0.6, lamp: 0 });
+      // (and its corner lies on the circle, a little beyond the straight side where the floor ends)
+      const ring = [p, q, ...[q, p].map((c) => onSteps(around, r.outside, degreesOf(c, around)))];
+      b.face('paint', ring.map((c): P => [...c, ground(...c)]), COLOURS.ramp, KIND.asphalt, { sky: 1, lamp: 0.08 });
     });
     const ends = clip(disc, street.from, street.to).filter((p) => Math.abs(Math.hypot(p[0] - around[0], p[1] - around[1]) - r.outside) < 0.2 && nearLine(p, street));
     if (ends.length === 2) {
