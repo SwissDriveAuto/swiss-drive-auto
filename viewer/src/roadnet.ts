@@ -1172,12 +1172,15 @@ export class RoadNetwork {
   highestAt(x: number, z: number, above: number, preferYaw?: number): RoadHit | undefined {
     const hits: { hit: RoadHit; y: number }[] = [];
     // the roads end at the edge of a junction: from its middle the one is looked for whose end touches it
-    const junction = this.junctionAt(x, z, (y) => y <= above) === undefined ? undefined : this.patch;
+    const middle = this.junctionAt(x, z, (y) => y <= above);
+    const junction = middle === undefined ? undefined : this.patch;
     this.forEachNear(x, z, junction === undefined ? 0 : this.cell, (s) => {
       if (!isDrivable(s)) return;
       const hit = RoadNetwork.project(s, x, z);
       const y = this.heightOn(s, hit.t);
-      if (y > above && (hit.distance <= this.drawnHalf(s, hit.t) || this.touches(hit, y, x, z, junction))) hits.push({ hit, y });
+      // (what counts is how high one stands here: on a junction its own height, not that of the road where it ends)
+      if (y > above && hit.distance <= this.drawnHalf(s, hit.t)) hits.push({ hit, y });
+      else if (middle !== undefined && this.touches(hit, y, x, z, junction)) hits.push({ hit, y: middle });
     });
     const top = Math.max(...hits.map((h) => h.y));
     const best = hits.filter((h) => h.y > top - CROSS_GAP).sort((a, b) => a.hit.distance - b.hit.distance)[0];
@@ -1200,7 +1203,7 @@ export class RoadNetwork {
       if (s.tunnel || !isDrivable(s)) return;
       const hit = RoadNetwork.project(s, x, z);
       const h = this.heightOn(s, hit.t);
-      if ((hit.distance <= this.drawnHalf(s, hit.t) ? Math.abs(h - y) <= SAME_LEVEL : this.touches(hit, h, x, z, junction)) && (!best || hit.distance < best.distance)) best = hit;
+      if (((hit.distance <= this.drawnHalf(s, hit.t) && Math.abs(h - y) <= SAME_LEVEL) || this.touches(hit, h, x, z, junction)) && (!best || hit.distance < best.distance)) best = hit;
     });
     return best && RoadNetwork.turned(best, preferYaw);
   }
