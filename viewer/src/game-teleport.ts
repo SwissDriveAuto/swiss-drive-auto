@@ -3,6 +3,7 @@
  * loaded, puts them down in the vehicle, on foot or in the air, ends a race, and shows the screen of the host while a
  * jump waits (jump-wait.ts) until the picture near the player is finished.
  */
+import { waitWhileDrawn } from './drawn-wait.ts';
 import type { Group, WebGLRenderer } from 'three';
 import { coverScreen } from './cover-screen.ts';
 import { FINISHED_VIEW } from './finished-view.ts';
@@ -103,14 +104,14 @@ export function makeGameTeleport({ options, game, renderer, rig, desktop, hud, w
     return { ...view, ready: view.ready && !joins && !host.drawnObjects().some((s) => s.laying) };
   }
 
-  /** Resolves when the picture near the player is finished, or after `limitMs`. */
+  /** Resolves when the picture near the player is finished, or after `limitMs` in which the page was drawn. */
   async function pictureFinished(limitMs: number, onProgress: (done: number, total: number) => void): Promise<void> {
-    for (const until = performance.now() + limitMs; performance.now() < until && !game.disposed; ) {
+    return waitWhileDrawn(limitMs, () => {
+      if (game.disposed) return true;
       const { ready, done, total } = pictureNear();
       onProgress(done, total);
-      if (ready) return;
-      await new Promise((r) => setTimeout(r, 50));
-    }
+      return ready;
+    });
   }
 
   /** Every frame, after the world has heard where the player is. */
