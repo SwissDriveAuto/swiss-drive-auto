@@ -395,10 +395,14 @@ export class Teleporter {
     // (a height above the ground needs the ground: held until it is loaded)
     if (mode === 'fly' && !opts.roads && !far && opts.above === undefined && !seen) {
       const y = flyAltitude(altitude, safe);
-      const settled = h.ready(x, z, false) && y < flyOver(x, z, altitude, h.queries, aim) + 0.3;
+      const ready = h.ready(x, z, false);
+      const rule = flyOver(x, z, altitude, h.queries, aim);
+      const settled = ready && y < rule + 0.3;
+      // (how much higher is said only when `follow` will not correct it)
+      const final = settled && y > rule - 0.3;
       h.place({ mode, x, z, yaw, y, how: 'point' });
       this.watch = { x, z, kept: altitude, above: undefined, aim, y, since: undefined, readySince: undefined, last: -Infinity, carried: settled ? undefined : altitude };
-      h.note(teleportedText('fly', label || undefined, y > altitude + 0.5 ? [t('map.teleport.higher', { metres: Math.round(y - altitude) })] : []));
+      h.note(teleportedText('fly', label || undefined, final && y > altitude + 0.5 ? [t('map.teleport.higher', { metres: Math.round(y - altitude) })] : []));
       return Promise.resolve(true);
     }
     // walking, driving and flying to a height above the ground: held just over the ground (the camera there makes the tiles load) until what one stands on is loaded

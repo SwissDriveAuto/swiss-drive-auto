@@ -391,6 +391,26 @@ describe('teleporter', () => {
     assert.ok(t.watching);
   });
 
+  it('flying: the note says how much higher only when that height is final', () => {
+    const noteOf = (loaded: boolean, label?: string, change?: (h: TeleportHost) => void) => {
+      const { h, log } = host('fly', { loaded: () => loaded, y: 110 });
+      change?.(h);
+      void new Teleporter(h).go(40, 0, label ? { label } : {});
+      assert.equal(log.notes.length, 1);
+      return log.notes[0]!;
+    };
+    // over the safe bound, 75 m higher, until the tiles are there
+    assert.equal(noteOf(false), 'Teleported, flying');
+    assert.equal(noteOf(false, 'Hall'), 'Teleported to Hall, flying');
+    // the roof at 130 is known
+    assert.match(noteOf(true), /^Teleported, flying.*\b25 m higher/);
+    assert.match(noteOf(true, 'Hall'), /^Teleported to Hall, flying.*\b25 m higher/);
+    // a world package has its bound also when all is loaded: down to the roof later
+    assert.equal(noteOf(true, undefined, (h) => (h.bound = () => 180)), 'Teleported, flying');
+    // over a whole object with a tower: up to it at the next frame
+    assert.equal(noteOf(true, undefined, (h) => (h.queries = withTower)), 'Teleported, flying');
+  });
+
   it('flying: several teleports before the tiles are there keep the altitude from before the first one', () => {
     let loaded = false;
     const { h, me } = host('fly', { loaded: () => loaded, y: 110 });
