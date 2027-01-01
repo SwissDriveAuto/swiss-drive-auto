@@ -25,6 +25,8 @@ export const SLIDE = {
   square: 0.7,
   /** How much of the lost speed is paid back in a second, m/s: twice what good brakes take, as a hit at full speed wins half the time that braking takes. */
   payBack: 7,
+  /** So much is given to everybody, m/s: a light touch costs only what it took. */
+  free: 2,
   /** And how hard the vehicle brakes meanwhile down to the slide, as with the pedal (1: all of it). */
   brake: 1,
   /** A rider slides along, and is not thrown, when the hit is less steep than this (the sine of 45°). */
@@ -48,9 +50,11 @@ export class WallSlide {
   private nx = 0;
   private nz = 0;
   private turns = 0;
+  /** The side to which it turns, +1 left: in a corner it keeps to one, or its two walls would turn it to and fro. */
+  private side = 0;
 
   reset(): void {
-    this.owed = this.turns = 0;
+    this.owed = this.turns = this.side = 0;
   }
 
   /** Before a step of `dt` s with the speed `vf` ahead: turns the nose along the wall, and returns what the engine gets of `throttle`. */
@@ -58,10 +62,10 @@ export class WallSlide {
     if (this.turns > 0) {
       this.turns -= dt;
       this.turnAlong(v, dt);
-    }
+    } else this.side = 0;
     if (!this.owed) return throttle;
     this.owed = Math.max(0, this.owed - SLIDE.payBack * dt);
-    return vf > SLIDE.speed ? Math.min(throttle, -SLIDE.brake) : throttle;
+    return this.owed > SLIDE.free && vf > SLIDE.speed ? Math.min(throttle, -SLIDE.brake) : throttle;
   }
 
   /**
@@ -88,10 +92,14 @@ export class WallSlide {
     const into = -(fx * nx + fz * nz);
     // (the tail at the wall, or already along it)
     if (into <= 0) return;
-    // positive: to the left is the shorter way along it
-    const side = fz * nx - fx * nz;
-    const chosen = into > SLIDE.square && Math.hypot(v.vx, v.vz) < SLIDE.speed && Math.abs(v.steer) > 0.05;
-    const to = chosen ? -Math.sign(v.steer) : Math.abs(side) < 1e-3 ? 0 : Math.sign(side);
-    v.yaw += to * Math.min(chosen ? Infinity : Math.asin(Math.min(1, into)), SLIDE.turn * dt);
+    const slow = Math.hypot(v.vx, v.vz) < SLIDE.speed;
+    if (slow && into > SLIDE.square && Math.abs(v.steer) > 0.05) this.side = -Math.sign(v.steer);
+    else if (!slow || !this.side) {
+      // the shorter way along the wall (straight ahead there is none: the driver says)
+      const shorter = fz * nx - fx * nz;
+      this.side = Math.abs(shorter) < 1e-3 ? 0 : Math.sign(shorter);
+    }
+    // (up to the wall's own direction, when that is the shorter way)
+    v.yaw += this.side * Math.min(into < SLIDE.square ? Math.asin(into) : Infinity, SLIDE.turn * dt);
   }
 }

@@ -155,7 +155,8 @@ export interface DriveVehicle {
    * of races: open ground beside the roads, tracks, paths and squares is slow (car-specs.ts `raceGround`), and it leaves the ground
    * only where that falls below its height. Off: it stays fast on every ground (car-specs.ts `openGround`) and takes off
    * by its flight (take-off.ts). It counts on the ground only, so a change during a flight does nothing before the
-   * landing, and it changes how the vehicle speeds up and slows down, never its speed.
+   * landing, and it changes how the vehicle speeds up and slows down, never its speed. It also slides along what it hits
+   * (wall-slide.ts).
    */
   raceRules: boolean;
   readonly speed: number;
