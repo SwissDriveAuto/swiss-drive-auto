@@ -132,7 +132,8 @@ import { OverheadLines, type LineSource } from './overhead-lines.ts';
 import { BALLAST_HALF, RailTracks } from './rail-tracks.ts';
 import { Trains } from './trains.ts';
 import type { TerrainCut } from './terrain-cut.ts';
-import { checkTunnels, Tunnels } from './tunnels.ts';
+import { checkTunnels, PORTAL_BLOCK_REACH, Tunnels } from './tunnels.ts';
+import { blockFileArea } from './block-stitch.ts';
 import type { TunnelsFile } from '../../tools/map/tunnels.ts';
 import type { Garage } from './garage.ts';
 import { Garages } from './garages.ts';
@@ -867,8 +868,6 @@ export class WorldStreamer implements Scenery {
   private readonly rereads = new Map<string, { run: () => void; timer: ReturnType<typeof setTimeout> }>();
   /** Those being read: no car is parked and no lamp stands at a portal or on the tracks. */
   private readonly clearingsComing = new Set<string>();
-  /** The files of both kinds that a realistic race found unread when it began (those of a block that joins later hold nobody who drives). */
-  private clearingsAtStart: readonly string[] = [];
   /** A screen covers the game until the picture near the player is finished (`coverView`). */
   private covered = false;
   /** The files of that picture that are there (one that failed or is missing counts), and for how many updates all of them have been. */
@@ -1155,92 +1154,83 @@ export class WorldStreamer implements Scenery {
     this.readRails(m.rails?.files ?? []);
   }
 
-  /** Reads tunnel files not read yet and sets the portals of all once they are in. */
+  /** Reads tunnel files not read yet and applies each as it arrives. */
   private readTunnels(files: readonly string[]): void {
     const tunnels = this.tunnels;
-    const fresh = files.filter((f) => !this.tunnelFiles.has(f));
-    if (!tunnels || !fresh.length) return;
-    for (const f of fresh) this.tunnelFiles.set(f, undefined);
-    for (const f of fresh) this.clearingsComing.add(f);
-    void Promise.all(
-      fresh.map((f) =>
-        this.readOnce(f, () => {
+    if (!tunnels) return;
+    for (const f of files) {
+      if (this.tunnelFiles.has(f)) continue;
+      this.tunnelFiles.set(f, undefined);
+      this.clearingsComing.add(f);
+      void this.readOnce(f, () => {
+        this.tunnelFiles.delete(f);
+        this.readTunnels([f]);
+      }).then((buf) => {
+        this.clearingsComing.delete(f);
+        if (!buf || this.closed) return;
+        try {
+          const file = checkTunnels(JSON.parse(new TextDecoder().decode(buf)));
+          this.tunnelFiles.set(f, file);
+          tunnels.setPortals([...this.tunnelFiles.values()].filter((f): f is TunnelsFile => !!f));
+          this.clearGrowth(tunnels.growthAt(file));
+          this.closedVersion++;
+        } catch (err) {
           this.tunnelFiles.delete(f);
-          this.readTunnels([f]);
-        })
-          .then((buf) => this.tunnelFiles.set(f, buf ? checkTunnels(JSON.parse(new TextDecoder().decode(buf))) : undefined))
-          .catch((err: unknown) => {
-            // read again when the world grows next
-            this.tunnelFiles.delete(f);
-            console.warn(`[world] ${f}:`, err);
-          }),
-      ),
-    ).then(() => {
-      for (const f of fresh) this.clearingsComing.delete(f);
-      if (this.closed) return;
-      tunnels.setPortals([...this.tunnelFiles.values()].filter((f): f is TunnelsFile => !!f));
-      for (const f of fresh) {
-        const file = this.tunnelFiles.get(f);
-        if (file) this.clearGrowth(tunnels.growthAt(file));
-      }
-      this.closedVersion++;
-    });
+          console.warn(`[world] ${f}:`, err);
+        }
+      });
+    }
   }
 
-  /** What a realistic race still waits for of `clearingsAtStart`: being read, or failed and tried again. */
-  private get clearingsAwaited(): string[] {
-    return this.obstaclesAwaited ? this.clearingsAtStart.filter((f) => this.clearingsComing.has(f) || this.rereads.has(f)) : [];
+  /** Unread files that could clear space for obstacles near the vehicle, including at a block edge. */
+  private clearingsAwaitedAt(x: number, z: number): string[] {
+    if (!this.obstaclesAwaited || (!this.clearingsComing.size && !this.rereads.size)) return [];
+    const m = this.manifest;
+    const awaiting = (files: readonly string[] | undefined, reach: number): string[] => (files ?? []).filter((f) =>
+      (this.clearingsComing.has(f) || this.rereads.has(f)) && nearBox(blockFileArea(m, f), x, z, DRIVE_LINES_REACH + reach),
+    );
+    return [...awaiting(m.rails?.files, BALLAST_HALF), ...awaiting(m.tunnels?.files, PORTAL_BLOCK_REACH)];
   }
 
   /** Reads rail files not read yet and adds their tracks; a package without any never gets the layer. */
   private readRails(files: readonly string[]): void {
-    const fresh = files.filter((f) => !this.railFiles.has(f));
-    if (!fresh.length) return;
-    for (const f of fresh) this.railFiles.set(f, undefined);
-    for (const f of fresh) this.clearingsComing.add(f);
-    void Promise.all(
-      fresh.map(async (f) => {
+    for (const f of files) {
+      if (this.railFiles.has(f)) continue;
+      this.railFiles.set(f, undefined);
+      this.clearingsComing.add(f);
+      void this.readOnce(f, () => {
+        this.railFiles.delete(f);
+        this.readRails([f]);
+      }).then((buf) => {
+        this.clearingsComing.delete(f);
+        if (!buf || this.closed) return;
         try {
-          const buf = await this.readOnce(f, () => {
-            this.railFiles.delete(f);
-            this.readRails([f]);
-          });
-          if (buf) this.railFiles.set(f, checkRails(JSON.parse(new TextDecoder().decode(buf))));
+          const file = checkRails(JSON.parse(new TextDecoder().decode(buf)));
+          this.rails ??= new RailNet([]);
+          this.rails.add(file);
+          this.railFiles.set(f, file);
         } catch (err) {
-          // read again when the world grows next
           this.railFiles.delete(f);
-          if (!this.closed) console.warn(`[world] ${f}:`, err);
-        }
-      }),
-    ).then(() => {
-      for (const f of fresh) this.clearingsComing.delete(f);
-      if (this.closed) return;
-      if (!this.tracks) {
-        const adopt = (m: Material): void => {
-          this.opts.graphics.snowOn(m);
-          this.opts.graphics.fadeAtEdge(m);
-        };
-        this.tracks = new RailTracks(adopt, this.opts.renderer.capabilities.getMaxAnisotropy());
-        this.overhead = new OverheadLines(adopt);
-        this.root.add(this.tracks.root, this.overhead.root, this.trains.root);
-      }
-      this.rails ??= new RailNet([]);
-      for (const f of fresh) {
-        const file = this.railFiles.get(f);
-        try {
-          if (file) this.rails.add(file);
-        } catch (err) {
-          // the other blocks keep their tracks
           console.warn(`[world] ${f}:`, err);
+          return;
         }
-      }
-      this.tracks.grow(this.rails);
-      this.overhead?.grow(this.rails);
-      this.trains.setNet(this.rails);
-      // the grass and the vines keep off the ballast
-      this.groundChanged();
-      this.closedVersion++;
-    });
+        if (!this.tracks) {
+          const adopt = (m: Material): void => {
+            this.opts.graphics.snowOn(m);
+            this.opts.graphics.fadeAtEdge(m);
+          };
+          this.tracks = new RailTracks(adopt, this.opts.renderer.capabilities.getMaxAnisotropy());
+          this.overhead = new OverheadLines(adopt);
+          this.root.add(this.tracks.root, this.overhead.root, this.trains.root);
+        }
+        this.tracks.grow(this.rails);
+        this.overhead?.grow(this.rails);
+        this.trains.setNet(this.rails);
+        // The grass and the vines keep off the ballast.
+        this.groundChanged();
+        this.closedVersion++;
+      });
+    }
   }
 
   /** Nothing grows or stands at (x, z): the house, or a tunnel's mouth. */
@@ -1851,10 +1841,7 @@ export class WorldStreamer implements Scenery {
    * `race`: it waits for the land cover, which says where the ground beside the roads is hard (`hardGroundAt`).
    */
   setObstacles(rules: ObstacleRules, awaited = false, race = awaited): void {
-    if (awaited && !this.obstaclesAwaited) {
-      this.objectsWait.length = 0;
-      this.clearingsAtStart = [...this.clearingsComing, ...this.rereads.keys()];
-    }
+    if (awaited && !this.obstaclesAwaited) this.objectsWait.length = 0;
     this.obstaclesAwaited = awaited;
     this.coverAwaited = race;
     this.street.setRules(rules);
@@ -2238,7 +2225,7 @@ export class WorldStreamer implements Scenery {
       if (!list) {
         const { walls, roofs } = solidOf(it);
         // (the boxes of the groups are those of the buildings themselves, which can go beyond the tile)
-        const near = it.extras.groups.some(({ min, max }) => nearBox({ minX: min[0], minY: min[1], minZ: min[2], maxX: max[0], maxY: max[1], maxZ: max[2] }, g.x, g.z, groundReach(g)));
+        const near = it.extras.groups.some(({ min, max }) => nearBox({ minX: min[0], minZ: min[2], maxX: max[0], maxZ: max[2] }, g.x, g.z, groundReach(g)));
         const boxes = near ? this.boxesOf(it) : undefined;
         list = !boxes ? [] : it.extras.buildings.flatMap((b, j) => {
           const share = it.gone?.has(j) ? undefined : shareUnder(() => buildingPlan(walls, roofs, b), boxes, j, g);
@@ -3718,7 +3705,7 @@ export class WorldStreamer implements Scenery {
         if (has(key) && this.isLost(key)) data.lost.push(key);
       }
     if (this.obstaclesAwaited && this.obstaclesStand) {
-      const waiting = [...this.objectsNear(x, z).map((o) => `objects:${o.id}`), ...this.clearingsAwaited.map((f) => `file:${f}`)].filter((k) => status(k) !== 'done');
+      const waiting = [...this.objectsNear(x, z).map((o) => `objects:${o.id}`), ...this.clearingsAwaitedAt(x, z).map((f) => `file:${f}`)].filter((k) => status(k) !== 'done');
       if (!waiting.length) this.objectsWait[seat] = undefined;
       else if (performance.now() - (this.objectsWait[seat] ??= performance.now()) < OBJECTS_WAIT_MS) for (const k of waiting) has(k);
     }
@@ -3731,7 +3718,7 @@ export class WorldStreamer implements Scenery {
 
   /** Whether what stands near (x, z) is the package's: false while a file of the street objects, or one of the tunnels and rails that keep places clear, is not loaded, and where one, or the land cover that places the parked cars, lamps and trees, is missing or cannot be read. */
   objectsKnownAt(x: number, z: number): boolean {
-    if (this.clearingsAwaited.length) return false;
+    if (this.clearingsAwaitedAt(x, z).length) return false;
     if (this.coverNear(x, z, DRIVE_COVER_REACH).some((n) => this.isLost(groundKey(n.id)))) return false;
     return this.objectsNear(x, z).every((t) => {
       const it = this.items.get(`objects:${t.id}`);
@@ -3833,7 +3820,7 @@ function solidCopy(g: BufferGeometry): BufferGeometry {
 }
 
 /** Whether (x, z) lies within `margin` of a box in plan. */
-const nearBox = (b: Box3Like, x: number, z: number, margin: number): boolean => x >= b.minX - margin && x <= b.maxX + margin && z >= b.minZ - margin && z <= b.maxZ + margin;
+const nearBox = (b: Extent, x: number, z: number, margin: number): boolean => x >= b.minX - margin && x <= b.maxX + margin && z >= b.minZ - margin && z <= b.maxZ + margin;
 
 /** Collapses the triangles [first, first + count) of an indexed geometry to points (not drawn, no collision). */
 function degenerate(g: BufferGeometry, [first, count]: [number, number]): void {

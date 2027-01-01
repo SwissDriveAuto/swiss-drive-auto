@@ -49,6 +49,8 @@ const LOOKS = 8;
 const GROUND_AGE = 60;
 /** Nothing grows this near to an opening in the ground, m. */
 const ROOTS = 1;
+/** A portal can keep obstacles away this far along either horizontal axis, m. */
+export const PORTAL_BLOCK_REACH = 150;
 /** A road over a tunnel carries a walker this far beside the openings too, m: the strip of ground between two bores is narrower than twice that. */
 const BESIDE_OPENING = 1;
 /** Whether two mouths open to the same side (not towards each other over a gap between two tunnels). */
@@ -523,7 +525,7 @@ export class Tunnels {
     // where the ground runs through a bore (most places are far from any, and need no height)
     let ground = this.network.tubesNear(x, z) ? this.terrainAt(x, z) : undefined;
     let hit = ground !== undefined && !!this.network.tubeAt(x, z, ground);
-    this.near(x, z, 150, (p) => {
+    this.near(x, z, PORTAL_BLOCK_REACH, (p) => {
       if (hit || p.closed) return;
       const { a, u } = portalLocal(p, x, z);
       const hw = portalSection(p).halfWidth;
@@ -547,7 +549,7 @@ export class Tunnels {
     return file.portals
       .filter((p) => !p.closed)
       .map((p) => {
-        const r = Math.min(150, p.open + portalSection(p).halfWidth + wingOf(p) + 10);
+        const r = Math.min(PORTAL_BLOCK_REACH, p.open + portalSection(p).halfWidth + wingOf(p) + 10);
         return { box: { minX: p.x - r, maxX: p.x + r, minZ: p.z - r, maxZ: p.z + r }, blocked: (x, z) => this.blocked(x, z) };
       });
   }

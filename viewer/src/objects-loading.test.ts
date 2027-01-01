@@ -130,13 +130,9 @@ test('a realistic race waits as long for the rails and tunnels too, where no car
   for (const file of ['rails.json', 'tunnels.json'])
     await t.test(file, async (t2) => {
       let answer: (b?: ArrayBuffer) => void = () => {};
-      const asked: string[] = [];
       const { w, frames, race } = world(t2, async () => bytes(OBJECTS), undefined, {
         manifest: { rails: { files: ['rails.json'] }, tunnels: { files: ['tunnels.json'] } },
-        fetch: (f) => {
-          asked.push(f);
-          return f === file ? new Promise((r) => (answer = r)) : f === 'more-rails.json' ? new Promise(() => {}) : undefined;
-        },
+        fetch: (f) => f === file ? new Promise((r) => (answer = r)) : undefined,
       });
       await frames();
       assert.equal(w.drivableAt(500, 500).ok, true, 'free driving waits for neither');
@@ -147,13 +143,43 @@ test('a realistic race waits as long for the rails and tunnels too, where no car
       answer();
       await frames();
       assert.deepEqual([drivable(w).ok, w.objectsKnownAt(500, 500)], [true, true]);
-      // a block that joins far away while one drives holds nobody
-      const { manifest } = w;
-      w.extend({ ...manifest, area: { ...manifest.area, maxX: 2000 }, grid: { ...manifest.grid, cols: 2 }, terrain: { ...manifest.terrain, tiles: [...manifest.terrain.tiles, [0, 1, 0, 0, 1, 0]] }, rails: { files: ['rails.json', 'more-rails.json'] } } as WorldManifest);
-      await frames();
-      assert.ok(asked.includes('more-rails.json'));
-      assert.deepEqual([drivable(w).ok, w.objectsKnownAt(500, 500)], [true, true]);
     });
+});
+
+test('a realistic race can start once nearby files are ready, even if another block is still loading', async (t) => {
+  const rails = { format: 'yourmap-rails', version: 1, x0: 0, z0: 0, paths: [{ points: [0, 0, 50000, 100000, 0, 50000], spans: [], switches: [] }], stations: [] };
+  const tunnels = { format: 'yourmap-tunnels', version: 1, portals: [] };
+  for (const [layer, file] of Object.entries({ rails, tunnels })) await t.test(layer, async (t2) => {
+    const local = `blocks/2600-1200/${layer}.json`;
+    const remote = `blocks/2601-1200/${layer}.json`;
+    let answerLocal: (b: ArrayBuffer) => void = () => {};
+    let answerRemote: (b?: ArrayBuffer) => void = () => {};
+    const { w, frames, race } = world(t2, async () => bytes(OBJECTS), undefined, {
+      manifest: {
+        origin: { e0: 2600000, n0: 1201000 },
+        area: { ...MANIFEST.area, maxX: 2000 },
+        grid: { ...MANIFEST.grid, originE: 2600000, originN: 1201000, cols: 2 },
+        terrain: { ...MANIFEST.terrain, tiles: [...MANIFEST.terrain.tiles, [0, 1, 0, 0, 1, 0]] },
+        [layer]: { files: [local, remote] },
+      },
+      fetch: (f) => f === local ? new Promise((r) => (answerLocal = r)) : f === remote ? new Promise((r) => (answerRemote = r)) : undefined,
+    });
+    t2.after(() => w.dispose());
+    race('realistic');
+    await frames();
+    assert.deepEqual([drivable(w).ok, w.objectsKnownAt(500, 500)], [false, false]);
+    answerLocal(bytes(file));
+    await frames();
+    assert.deepEqual([drivable(w).ok, w.objectsKnownAt(500, 500)], [true, true]);
+    if (layer === 'rails') assert.ok(w.rails?.onBallast(500, 500, 1));
+    assert.deepEqual([w.drivableAt(990, 500).ok, w.objectsKnownAt(990, 500)], [false, false], 'an adjacent block can clear obstacles at the edge');
+    await frames(10500);
+    assert.deepEqual([w.drivableAt(990, 500).ok, w.objectsKnownAt(990, 500)], [true, false]);
+    assert.equal(w.objectsKnownAt(500, 500), true);
+    answerRemote();
+    await frames();
+    assert.equal(w.objectsKnownAt(990, 500), true);
+  });
 });
 
 test('an objects file that is missing or broken counts as empty, with a warning, and not as the build of the map', async (t) => {
