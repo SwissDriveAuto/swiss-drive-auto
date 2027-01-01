@@ -33,8 +33,11 @@ const TURNS_IN = 1.5;
 const PLAY = 0.03;
 /** A movement is looked at in parts this long, m: shorter than the narrowest deck is wide. */
 const PART = 0.25;
-/** A wheel can be on the next part of the bridge when the join is at most so much further from the middle of the vehicle than the wheel, m. */
-const JOINED = 0.5;
+/**
+ * A wheel can be on the next part of the bridge when the join is at most so much further from the middle of the vehicle than
+ * the wheel, m. Not 0: on the inside of a sharp bend the next part begins before the join of the middle lines.
+ */
+const JOINED = 1.2;
 /** A wheel stands at least so far inside a railing, m. */
 const WHEEL_IN = 0.02;
 /** From here under the deck, m, up to the height of the railing a vehicle is on the bridge (as for the rails of roads). */

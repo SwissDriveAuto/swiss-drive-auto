@@ -299,6 +299,19 @@ describe('the railings of the bridges of paths', () => {
     for (const x of [-0.78, 0.78]) assert.equal(roads.pathWheel(0, DECK, 0.5, x, -0.8), undefined);
   });
 
+  it('carry the inner wheel in a sharp bend of a narrow bridge', () => {
+    for (const bend of [60, 105, 125]) {
+      const [e, n] = [Math.sin(rad(bend)), Math.cos(rad(bend))];
+      const roads = new RoadNetwork([line(0.4, [[0, 10], [0, 1.5], [0, 0], [1.5 * e, -1.5 * n], [10 * e, -10 * n]])]);
+      for (let z = 4; z > 0.3; z -= 0.05) {
+        // (on the deck itself it needs no help, as little as beyond the bend)
+        const [wx, wz] = [0.775, z - 1.3];
+        const height = roads.pathWheel(0, DECK, z, wx, wz) ?? roads.groundAt(wx, wz, DECK, 3);
+        if (wz > 0.1) assert.ok(Math.abs(height! - DECK) < 0.05, `${bend} degrees, ${z.toFixed(2)} m before it: ${height}`);
+      }
+    }
+  });
+
   it('let a vehicle drive up a ramp of a race that stands on a narrow bridge', () => {
     for (const width of [0.4, 2.2]) {
       const d = driving('car', bridge(width), ditch, true);
