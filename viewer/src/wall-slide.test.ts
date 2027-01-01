@@ -146,6 +146,23 @@ describe('a hit in a race', () => {
       assert.ok(Math.hypot(v.position.x, v.position.z) > 5, `${v.position.x.toFixed(1)}, ${v.position.z.toFixed(1)}`);
     });
 
+    it(`the ${kind} gets out of the gap between the end of a railing and a wall, also when it is steered into it`, () => {
+      const gap = kind === 'bike' ? 0.6 : 1.1;
+      const v = racer(kind, { railPush: rails([[0, 0], [0, -8]], [[gap, -0.7], [8, 0.2]]) });
+      v.place(3, 4, rad(38));
+      let inGap = Infinity;
+      let out = 0;
+      for (let t = 0; t < 8; t += 1 / 60) {
+        // always towards the same place behind the gap
+        const e = Math.atan2(v.position.x + 0.5, v.position.z + 3) - v.yaw;
+        v.update(1 / 60, { ...full, steer: Math.max(-1, Math.min(1, -3 * Math.atan2(Math.sin(e), Math.cos(e)))) });
+        if (v.hit) inGap = Math.min(inGap, t);
+        out = Math.max(out, Math.hypot(v.position.x - 0.5, v.position.z));
+      }
+      assert.ok(inGap < 3, 'it came to the gap');
+      assert.ok(out > 6, `and out of it (${out.toFixed(1)} m)`);
+    });
+
     it(`the ${kind} never leaves a closed yard with narrow corners, however it is driven`, () => {
       // a triangle with a corner of 20°, between rails and between houses
       const yard: [number, number][] = [[0, 0], [170, 0], [170, 62], [0, 0]];

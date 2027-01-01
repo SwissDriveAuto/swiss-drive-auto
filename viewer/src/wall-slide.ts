@@ -52,9 +52,12 @@ export class WallSlide {
   private turns = 0;
   /** The side to which it turns, +1 left: in a corner it keeps to one, or its two walls would turn it to and fro. */
   private side = 0;
+  /** The driver chose that side, and it stays: who corrects the steering all the time would hold the nose in a narrow gap. */
+  private chosen = false;
 
   reset(): void {
     this.owed = this.turns = this.side = 0;
+    this.chosen = false;
   }
 
   /** Before a step of `dt` s with the speed `vf` ahead: turns the nose along the wall, and returns what the engine gets of `throttle`. */
@@ -63,7 +66,10 @@ export class WallSlide {
       this.turns -= dt;
       // (who goes back has the wall behind: the tail turns along it)
       this.turnAlong(v, vf < -0.5 || (throttle < 0 && vf < 0.5) ? -1 : 1, dt);
-    } else this.side = 0;
+    } else {
+      this.side = 0;
+      this.chosen = false;
+    }
     if (!this.owed) return throttle;
     this.owed = Math.max(0, this.owed - SLIDE.payBack * dt);
     return this.owed > SLIDE.free && vf > SLIDE.speed ? Math.min(throttle, -SLIDE.brake) : throttle;
@@ -95,8 +101,10 @@ export class WallSlide {
     // (away from the wall, or already along it)
     if (into <= 0) return;
     const slow = Math.hypot(v.vx, v.vz) < SLIDE.speed;
-    if (slow && into > SLIDE.square && Math.abs(v.steer) > 0.05) this.side = -Math.sign(v.steer) * way;
-    else if (!slow || !this.side) {
+    if (slow && !this.chosen && into > SLIDE.square && Math.abs(v.steer) > 0.05) {
+      this.side = -Math.sign(v.steer) * way;
+      this.chosen = true;
+    } else if (!slow || !this.side) {
       // the shorter way along the wall (straight ahead there is none: the driver says)
       const shorter = fz * nx - fx * nz;
       this.side = Math.abs(shorter) < 1e-3 ? 0 : Math.sign(shorter);
