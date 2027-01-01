@@ -387,7 +387,7 @@ function fly(s: Scene, floor: number, from: readonly [number, number], to: reado
   w.fly = true;
   w.flyFloor = (x, z, y) => {
     const g = s.terrain(x, z);
-    return Math.min(g, s.garages.groundAt(x, z, y!, g)!) + 0.3;
+    return ((y! < g + 1.3 ? s.garages.floorInFlight(x, z, y!, g) : undefined) ?? g) + 0.3;
   };
   w.flyWalls = (a, b) => s.garages.stopFlight(a, b);
   const y = s.g.height - s.g.floors[floor]!.depth + over;
@@ -398,7 +398,7 @@ function fly(s: Scene, floor: number, from: readonly [number, number], to: reado
   for (let n = 0; n < 60 * seconds; n++) {
     w.step(1 / 60, ((b[0] - a[0]) / long) * (speed / 60), ((b[1] - a[1]) / long) * (speed / 60), -down / 60);
     high = Math.max(high, Math.abs(w.position.y - y));
-    if (!rock) assert.ok(s.garages.holds(w.position.x, w.position.y, w.position.z), `in the rock at ${s.toLocal(w.position.x, w.position.z)} with ${speed} m/s`);
+    if (!rock) assert.ok(s.garages.ceilingAt(w.position.x, w.position.z, w.position.y) !== undefined, `in the rock at ${s.toLocal(w.position.x, w.position.z)} with ${speed} m/s`);
   }
   return { at: s.toLocal(w.position.x, w.position.z), high, y: w.position.y };
 }
@@ -406,7 +406,8 @@ function fly(s: Scene, floor: number, from: readonly [number, number], to: reado
 test('who flies against a wall of a garage stays in the hall, at the same height', () => {
   for (const [name, floor, from] of [['straight', 0, [-20, 0]], ['lugano-piazza-castello', 0, [-40, 8]], ['lugano-piazza-castello', 1, [-40, 8]]] as const) {
     const s = scene(name);
-    for (const [over, down] of [[0.3, 0], [1.9, 0], [0.3, 1]] as const)
+    // (at last close under the ceiling)
+    for (const [over, down] of [[0.3, 0], [1.9, 0], [0.3, 1], [s.g.floors[floor]!.clear - 0.1, 0]] as const)
       for (const speed of [4, 50, 400])
         for (const [dx, dy] of [[-1, 0], [0, 1], [0, -1], [-1, 0.7], [-0.6, -1]] as const) {
           const { high } = fly(s, floor, from, [from[0] + dx, from[1] + dy], speed, { over, down: down * speed, seconds: speed < 50 ? 12 : 2 });
@@ -421,6 +422,16 @@ test('one flies out of a garage by its ramp, into it again, and out of the rock'
     const out = fly(s, 0, [-20, 0], [60, 0], speed, { seconds: 70 / speed, rock: true });
     assert.ok(out.at[0] > 40 && out.y > s.terrain(...s.toWorld(...out.at)), `${speed} m/s: out at ${out.at}, ${out.y - s.g.height}`);
   }
+  // (out at full speed with the key for down: already in the next frame not under the street, just behind the mouth)
+  let behind = 0;
+  for (let from = 14; from < 24; from += 0.25)
+    for (const speed of [50, 150, 390]) {
+      const out = fly(s, 0, [from, 0], [60, 0], speed, { seconds: 1 / 60, over: (3.2 * from) / 24 + 0.3, rock: true, down: speed });
+      if (out.at[0] < 24.1) continue;
+      if (out.at[0] < 25) behind++;
+      assert.ok(out.y > s.terrain(...s.toWorld(...out.at)), `${speed} m/s from ${from}: at ${out.at}, ${out.y - s.g.height}`);
+    }
+  assert.ok(behind > 3, `${behind}`);
   // (over the street, down all the time: along the ramp to the far wall)
   for (const speed of [4, 10, 50]) {
     const into = fly(s, 0, [45, 0], [0, 0], speed, { seconds: 160 / speed, over: 6, rock: true, down: speed });
