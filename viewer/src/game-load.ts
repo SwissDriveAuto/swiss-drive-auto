@@ -258,7 +258,8 @@ export function makeGameLoad(host: GameLoadHost) {
         if (below !== undefined) return below + FLY_CLEARANCE;
         return g === undefined ? undefined : g + FLY_CLEARANCE;
       };
-      walker.flyWalls = (from, to) => game.worldPkg?.garages?.stopFlight(from, to);
+      const inTunnel = (p: { x: number; y: number; z: number }): boolean => game.worldPkg?.network.tunnelAt(p.x, p.z, p.y, v.terrainHeightAt(p.x, p.z), 1, undefined, true) !== undefined;
+      walker.flyWalls = (from, to) => game.worldPkg?.garages?.stopFlight(from, to, inTunnel);
     }
     if (game.scenery) {
       // fly in over the site centre (a world package: the house), looking north at it

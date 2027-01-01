@@ -336,6 +336,15 @@ test('finer ground in the middle of a level way in builds its floor again', () =
   assert.ok(Math.abs(floor()) < 0.02, `${floor()}`);
 });
 
+test('nobody flies down through the roof of a hall that stands out of the hill', () => {
+  // (the ground over the hall is 8 m deep, its roof 7.57 m)
+  const s = scene(MARKET, () => -8);
+  const [x, z] = s.toWorld(0, 0);
+  const to = new Vector3(x, s.g.height - 9, z);
+  s.garages.stopFlight(new Vector3(x, s.g.height - 5, z), to);
+  assert.ok(Math.abs(to.y - (s.g.height - 7.57)) < 0.02, `${to.y - s.g.height}`);
+});
+
 test('a hall at a round ramp has its wall also where the ground beside it is as low as its floor', () => {
   const { garage, place } = TWO_SIDES;
   const [way] = garage.ways;
