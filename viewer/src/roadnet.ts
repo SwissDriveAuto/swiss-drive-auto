@@ -10,7 +10,7 @@ import type { RoadCentreline, RoadJunction, RoadLinesFile, RoadSurface } from '.
 import { ROAD_LINES_FORMAT } from '../../tools/map/types.ts';
 import { BOX_SLAB, BOX_WALL, halfWidthAt, roofAt, tubeSection, type TubeSection } from '../../tools/map/tunnels.ts';
 import { joinTubes } from './tunnel-joints.ts';
-import { exposed, railPush, sweptPush, type Bridge, type EdgePoint, type Rail } from './bridge.ts';
+import { exposed, railPush, sweptPush, type Bridge, type Deck, type EdgePoint, type Rail } from './bridge.ts';
 import type { Surface } from './vehicle.ts';
 import { isFormat } from '../../tools/lib/format-id.ts';
 
@@ -189,6 +189,8 @@ export function checkRoadLines(json: unknown): RoadLinesFile {
 /** What one loaded road file (one tile of a world package) put into the network. */
 interface TileParts {
   bridges: Segment[];
+  /** Bridges of paths: too narrow for a road, or not for cars. */
+  footbridges: Segment[];
   bounds: Extent;
   bridge?: Bridge;
   segments: number[];
@@ -273,7 +275,7 @@ export class RoadNetwork {
     if (this.tiles.has(id)) this.removeTile(id);
     this.changes++;
     const bounds = { minX: Infinity, minZ: Infinity, maxX: -Infinity, maxZ: -Infinity };
-    const parts: TileParts = { bounds, bridges: [], segments: [], lines: [], junctions: [], passages: [] };
+    const parts: TileParts = { bounds, bridges: [], footbridges: [], segments: [], lines: [], junctions: [], passages: [] };
     this.tiles.set(id, parts);
     const cell = this.cell;
     for (const j of file.junctions ?? []) {
@@ -377,7 +379,7 @@ export class RoadNetwork {
         if (s.carried && !s.tunnel && isDrivable(s) && s.half * 2 >= DRIVABLE_WIDTH) {
           parts.bridges.push(s);
           this.bridgeOwners.set(s, parts);
-        }
+        } else if (s.carried && !s.tunnel) parts.footbridges.push(s);
         added.push(s);
       }
     });
@@ -1001,64 +1003,74 @@ export class RoadNetwork {
 
   bridgeTile(id: string): Bridge | undefined {
     const tile = this.tiles.get(id);
-    return tile?.bridges.length ? this.buildBridge(tile) : undefined;
+    return tile && (tile.bridges.length || tile.footbridges.length) ? this.buildBridge(tile) : undefined;
   }
 
   private buildBridge(tile: TileParts): Bridge {
     if (tile.bridge) return tile.bridge;
-    const bridge: Bridge = { slabs: [], rails: [] };
+    const bridge: Bridge = { slabs: [], rails: [], paths: [] };
     for (const s of tile.bridges) {
-      const profile = this.surfaces[s.line];
-      const normal = leftOf(s.bx - s.ax, s.bz - s.az);
-      const start = s.first ? this.narrowing(s, true) : 0;
-      const end = s.last ? this.narrowing(s, false) : 0;
-      const taper = Math.min(5, s.length / 2);
-      const section = (t: number) => {
-        const [nx, nz] = t === 0 ? s.ma : t === 1 ? s.mb : normal;
-        const x = s.ax + t * (s.bx - s.ax);
-        const z = s.az + t * (s.bz - s.az);
-        const { h, b } = profile ? profileAt(profile, s.s0 + t * s.length) : { h: this.heightOn(s, t), b: 0 };
-        // Ease into a narrower continuation on the wider deck, leaving the slab intact.
-        const ext = this.drawnHalf(s, t);
-        const inset = start * Math.max(0, 1 - t * s.length / taper) + end * Math.max(0, 1 - (1 - t) * s.length / taper);
-        const point = (side: number) => ({
-          x: x + side * nx * ext, y: h + side * b * ext, z: z + side * nz * ext,
-          nx: side * nx, nz: side * nz, inset, bank: side * b,
-        });
-        return [point(1), point(-1)] as const;
-      };
-      function edge(p: EdgePoint & { inset: number; bank: number }): EdgePoint {
-        return { x: p.x - p.nx * p.inset, z: p.z - p.nz * p.inset, y: p.y - p.bank * p.inset, nx: p.nx, nz: p.nz };
-      }
-      const rails: Rail[] = [];
-      let prev = section(0);
-      const append = (t: number) => {
-        const next = section(t);
-        bridge.slabs.push([prev[0], prev[1], next[1], next[0]]);
-        for (const side of [0, 1] as const) {
-          const a = edge(prev[side]);
-          const b = edge(next[side]);
-          // A folded inside edge on a hairpin has no reliable outward side.
-          if ((b.x - a.x) * (s.bx - s.ax) + (b.z - a.z) * (s.bz - s.az) <= 0) continue;
-          rails.push(...exposed(a, b, (p) => this.roadAcross(s, p)));
-        }
-        prev = next;
-      };
-      // As in road-mesh.ts, split at the knots of the profile and the taper as well as polyline vertices.
-      const cuts: number[] = [];
-      if (start) cuts.push(taper);
-      if (end) cuts.push(s.length - taper);
-      if (profile) for (const k of [...profile.s, ...(profile.taper?.s ?? [])]) {
-        const d = k - s.s0;
-        if (d > 0.02 && d < s.length - 0.02) cuts.push(d);
-      }
-      for (const d of new Set(cuts.sort((a, b) => a - b))) append(d / s.length);
-      append(1);
+      const { slabs, rails } = this.deckOf(s);
       this.rails.set(s, rails);
+      bridge.slabs.push(...slabs);
       bridge.rails.push(...rails);
     }
+    // (the railings of a path only look: cars and races go over these decks, which are hardly wider than a car)
+    for (const s of tile.footbridges) bridge.paths.push({ ...this.deckOf(s), width: s.half * 2 });
     tile.bridge = bridge;
     return bridge;
+  }
+
+  /** The pieces of the deck of one segment, and the rails along its edges where no road or path goes on. */
+  private deckOf(s: Segment): Deck {
+    const slabs: Deck['slabs'] = [];
+    const rails: Rail[] = [];
+    const profile = this.surfaces[s.line];
+    const normal = leftOf(s.bx - s.ax, s.bz - s.az);
+    const start = s.first ? this.narrowing(s, true) : 0;
+    const end = s.last ? this.narrowing(s, false) : 0;
+    const taper = Math.min(5, s.length / 2);
+    const section = (t: number) => {
+      const [nx, nz] = t === 0 ? s.ma : t === 1 ? s.mb : normal;
+      const x = s.ax + t * (s.bx - s.ax);
+      const z = s.az + t * (s.bz - s.az);
+      const { h, b } = profile ? profileAt(profile, s.s0 + t * s.length) : { h: this.heightOn(s, t), b: 0 };
+      // Ease into a narrower continuation on the wider deck, leaving the slab intact.
+      const ext = this.drawnHalf(s, t);
+      const inset = start * Math.max(0, 1 - t * s.length / taper) + end * Math.max(0, 1 - (1 - t) * s.length / taper);
+      const point = (side: number) => ({
+        x: x + side * nx * ext, y: h + side * b * ext, z: z + side * nz * ext,
+        nx: side * nx, nz: side * nz, inset, bank: side * b,
+      });
+      return [point(1), point(-1)] as const;
+    };
+    function edge(p: EdgePoint & { inset: number; bank: number }): EdgePoint {
+      return { x: p.x - p.nx * p.inset, z: p.z - p.nz * p.inset, y: p.y - p.bank * p.inset, nx: p.nx, nz: p.nz };
+    }
+    let prev = section(0);
+    const append = (t: number) => {
+      const next = section(t);
+      slabs.push([prev[0], prev[1], next[1], next[0]]);
+      for (const side of [0, 1] as const) {
+        const a = edge(prev[side]);
+        const b = edge(next[side]);
+        // A folded inside edge on a hairpin has no reliable outward side.
+        if ((b.x - a.x) * (s.bx - s.ax) + (b.z - a.z) * (s.bz - s.az) <= 0) continue;
+        rails.push(...exposed(a, b, (p) => this.roadAcross(s, p)));
+      }
+      prev = next;
+    };
+    // As in road-mesh.ts, split at the knots of the profile and the taper as well as polyline vertices.
+    const cuts: number[] = [];
+    if (start) cuts.push(taper);
+    if (end) cuts.push(s.length - taper);
+    if (profile) for (const k of [...profile.s, ...(profile.taper?.s ?? [])]) {
+      const d = k - s.s0;
+      if (d > 0.02 && d < s.length - 0.02) cuts.push(d);
+    }
+    for (const d of new Set(cuts.sort((a, b) => a - b))) append(d / s.length);
+    append(1);
+    return { slabs, rails };
   }
 
   /** Only taper a simple two-way join, never across a fork or a crossing. */
@@ -1074,7 +1086,7 @@ export class RoadNetwork {
       const atB = other.last && Math.hypot(x - other.bx, z - other.bz) < 0.03;
       if ((!atA && !atB) || Math.abs(y - (atA ? other.ay : other.by)) > 0.3) return;
       count++;
-      if (!this.bridgeOwners.has(other)) return;
+      if (this.bridgeOwners.has(s) ? !this.bridgeOwners.has(other) : !other.carried || other.tunnel) return;
       const dot = (s.bx - s.ax) * (other.bx - other.ax) + (s.bz - s.az) * (other.bz - other.az);
       if ((start === atA ? -dot : dot) > 0.85 * s.length * other.length)
         inset = Math.max(0, this.drawnHalf(s, start ? 0 : 1) - this.drawnHalf(other, atA ? 0 : 1));

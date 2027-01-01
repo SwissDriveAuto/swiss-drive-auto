@@ -10,9 +10,18 @@ export interface Rail {
   a: EdgePoint;
   b: EdgePoint;
 }
-export interface Bridge {
+export interface Deck {
+  /** Left and right at the start, right and left at the end. */
   slabs: [EdgePoint, EdgePoint, EdgePoint, EdgePoint][];
   rails: Rail[];
+}
+/** The bridges of one road tile: of roads, whose rails stop a vehicle, and of paths, whose railings are only drawn. */
+export interface Bridge extends Deck {
+  paths: PathDeck[];
+}
+/** A piece of a path's bridge, and the width of the path without its shoulders, m. */
+export interface PathDeck extends Deck {
+  width: number;
 }
 
 export const RAIL_HEIGHT = 0.94;

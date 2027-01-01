@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { RoadCentreline } from '../../tools/map/types.ts';
-import { bridgeMesh } from './bridge-mesh.ts';
+import { bridgeMesh, pathBridgeMesh } from './bridge-mesh.ts';
 import { Driving } from './drive.ts';
 import { GhostPlayer, GhostRecorder } from './ghost.ts';
 import { newRace, RaceRun } from './race-model.ts';
@@ -89,6 +89,54 @@ describe('bridge edges', () => {
       mesh.material.dispose();
     }
     assert.ok(roads.railPush(3.25, 10, 0, 0.45));
+  });
+
+  describe('of paths', () => {
+    const narrow = (over: Partial<RoadCentreline> = {}): RoadCentreline => ({ ...deck([0, 10, -6, 0, 10, 6], 1.2), shoulder: 0.45, profile: [0, 10, 0, 12, 10, 0], ...over });
+    const path = (points: number[]): RoadCentreline => ({ ...narrow({ points }), surface: 'path', carried: false, profile: undefined });
+
+    it('have a closed deck and railings at both sides, also on tracks and unpaved paths', () => {
+      for (const line of [narrow(), narrow({ surface: 'path' }), narrow({ surface: 'track', width: 2.2 })]) {
+        const { paths, slabs, rails } = new RoadNetwork([line]).bridgeTile('')!;
+        assert.deepEqual([slabs.length, rails.length], [0, 0], 'no bridge of a road');
+        assert.equal(paths.length, 1);
+        assert.equal(paths[0]!.rails.length, 2);
+        const half = line.width / 2 + 0.45;
+        for (const detail of [true, false]) {
+          const mesh = pathBridgeMesh(paths, detail);
+          const p = mesh.geometry.getAttribute('position');
+          mesh.geometry.computeBoundingBox();
+          const { min, max } = mesh.geometry.boundingBox!;
+          assert.ok(min.z >= -6.001 && max.z <= 6.001, 'nothing stands past its ends');
+          assert.ok(min.x < -half && max.x > half && max.x < half + 0.2);
+          assert.ok(max.y > 10.9 && min.y < 9.5);
+          // between the railings nothing stands higher than the planks
+          for (let i = 0; i < p.count; i++) if (Math.abs(p.getX(i)) < half - 0.06) assert.ok(p.getY(i) < 10.04, `free way at ${p.getX(i)}`);
+        }
+      }
+    });
+
+    it('change no height and stop no vehicle', () => {
+      const roads = new RoadNetwork([narrow()]);
+      assert.ok(roads.bridgeTile('')!.paths[0]!.rails.length);
+      for (const side of [-1, 1]) assert.equal(roads.railPush(side, 10, 0, 0.9), undefined);
+      assert.equal(roads.groundAt(0.3, 0, 10, 0), 10);
+    });
+
+    it('stay open where another path comes onto them, and where the path goes on', () => {
+      const roads = new RoadNetwork([narrow(), path([0, 10, 6, 0, 10, 20]), path([0, 10, 0, 20, 10, 0])]);
+      const { rails } = roads.bridgeTile('')!.paths[0]!;
+      const along = (x: number) => rails.filter((r) => Math.sign(r.a.x) === x).reduce((sum, { a, b }) => sum + Math.abs(b.z - a.z), 0);
+      assert.ok(Math.abs(along(-1) - 12) < 1e-6);
+      assert.ok(along(1) > 8 && along(1) < 10.5, `${along(1)} m`);
+    });
+
+    it('go on without a wall across the deck where two pieces meet', () => {
+      const count = (lines: RoadCentreline[]) => pathBridgeMesh(new RoadNetwork(lines).bridgeTile('')!.paths, false).geometry.getAttribute('position').count;
+      const one = count([narrow()]);
+      const bend = count([narrow({ points: [0, 10, -6, 0, 10, 0, 0, 10, 6] })]);
+      assert.ok(bend < 2 * one, 'the ends are at the two ends only');
+    });
   });
 
   for (const kind of ['car', 'bike'] as const) {
