@@ -50,6 +50,8 @@ export interface SwisstopoFiles {
   terrain: RasterTile[];
   imagery: RasterTile[];
   buildings: SourceFile[];
+  /** Building files in a format that the build does not read. */
+  buildingsUnread: SourceFile[];
   /** The swissTLM3D GeoPackage (zipped), newest release first; empty when not downloaded. */
   roads: SourceFile[];
   /** The official directory of building addresses (zipped CSV), newest release first; empty when not downloaded. */
@@ -70,6 +72,9 @@ export const fingerprint = (f: { entry: { sha256?: string; size: number; itemDat
 /** The swissTLM3D releases, newest first: a build reads the first one. */
 export const roadEntries = (entries: readonly ManifestEntry[]): ManifestEntry[] => entries.filter((e) => e.collection === ROADS_COLLECTION && e.path.endsWith('.gpkg.zip')).sort((a, b) => b.itemDate.localeCompare(a.itemDate));
 
+/** Whether the build can read the buildings of a file. */
+const isBuildingFile = (e: ManifestEntry): boolean => e.collection === BUILDINGS_COLLECTION && e.path.endsWith('.citygml.zip');
+
 /** Lists the raster tiles that overlap `area`, every building file (their extent is read from the files) and the swissTLM3D releases. */
 export function selectFiles(entries: readonly ManifestEntry[], swisstopoDir: string, area: Rect): SwisstopoFiles {
   const fileOf = (entry: ManifestEntry): string => (path.isAbsolute(entry.path) ? entry.path : path.join(swisstopoDir, entry.path));
@@ -84,8 +89,9 @@ export function selectFiles(entries: readonly ManifestEntry[], swisstopoDir: str
     terrain: raster(TERRAIN_COLLECTION),
     imagery: raster(IMAGERY_COLLECTION),
     buildings: entries
-      .filter((e) => e.collection === BUILDINGS_COLLECTION && e.path.endsWith('.citygml.zip'))
+      .filter(isBuildingFile)
       .map((entry) => ({ entry, file: fileOf(entry) })),
+    buildingsUnread: entries.filter((e) => e.dataset === 'buildings' && !isBuildingFile(e)).map((entry) => ({ entry, file: fileOf(entry) })),
     roads: roadEntries(entries).map((entry) => ({ entry, file: fileOf(entry) })),
     addresses: entries
       .filter((e) => e.collection === ADDRESSES_COLLECTION && e.path.endsWith('.csv.zip'))

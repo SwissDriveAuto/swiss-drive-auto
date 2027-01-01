@@ -31,6 +31,7 @@ Base and extras:
 
 - The base is the 2 m heights, buildings, roads, addresses and the 2 m imagery for the roof colours. `download --imagery none` leaves the imagery out (all roofs one plain colour); `--imagery high` adds the 10 cm imagery (58 MB/km²).
 - `build --aerial` also builds the aerial imagery tiles for the Y key. A block built with them keeps them in later builds.
+- **Missing buildings:** a build stops when buildings of the block are not there in a file that it can read, and names the map sheets. Download the block again, or build without these buildings on purpose with `build --allow-missing-buildings` ([`tools/map/README.md`](../map/README.md)).
 - A later build of a block adds cells and never removes them (`block.json` in the block folder).
 
 **Race build.** A build writes the ids of the layers that affect race times into each block's manifest (`raceBuild`, `tools/map/README.md`), and race results name them. `race-build` gives them to blocks built before: it reads their files and changes only that key of `manifest.json`; nothing is downloaded or built. Blocks with rails get the id of their ballast at their next build; to run this for it is optional. A block that is being built is refused (`build.lock` in its folder, which also keeps two builds out of one package). Without `--yes` it lists the blocks that have it. `--blocks <ids>` picks blocks (default: every built block of the map folder), `--map-dir <dir>` another map folder or one world package. Reload the viewer afterwards.

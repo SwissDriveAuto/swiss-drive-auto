@@ -11,6 +11,7 @@ import path from 'node:path';
 import { Worker } from 'node:worker_threads';
 import { createHash } from 'node:crypto';
 import { boundingRect, pad, polygonIntersectsRect, rectsOverlap, type Rect } from '../../lib/geometry.ts';
+import { sheetNumber } from '../../lib/map-sheets.ts';
 import { pavedGround, TLM_PAVED } from '../../osm-additions/airports.ts';
 import { featuresInRect, parseGpkg } from '../geopackage.ts';
 import { readEnvelope } from '../citygml.ts';
@@ -19,6 +20,7 @@ import { ADDRESSES_COLLECTION, BOUNDARIES_COLLECTION, datasetYear, DHM25_COLLECT
 import { ATTRIBUTION, type SourceDataset } from '../types.ts';
 import { boxesFile, correctionFile, dhm25File, fillFile, GENERATOR, heightsFile, nationalShardFile, networkCells, networkHeightsRect, sheetPartFile, shardFile, type ChurchCounts, type JobContext, type JobDef, type JobResult, type LayerGrid } from './jobs.ts';
 import { DEFAULT_SHAPE, planWorld, type NationalPlan, type PlannedTile, type WorldPlan, type WorldShape } from './plan.ts';
+import { isLarge, missingLine, missingSheets } from './missing-buildings.ts';
 import { MAP_LEVELS, NATIONAL_MAP_FILES, NATIONAL_MAP_LEVEL } from './navmap.ts';
 import { childIndex, gridFor, gridRect as rootsRect, levelCols, levelRows, tileSize } from './quadtree.ts';
 import { NATIONAL_FIT_SPACING, NATIONAL_LEVELS, nationCells } from './national.ts';
@@ -149,6 +151,8 @@ export interface WorldBuildOptions {
   survey?: CutFile;
   /** Build the layer `walls` also without a cut of the survey: it then has the large walls of swissTLM3D only. Without it, without a cut and without `osm` (whose barriers beside the roads are in it) there is no such layer, and one of an earlier build is taken out. */
   walls?: boolean;
+  /** Build also when buildings of the area are missing (missing-buildings.ts): without it such a build stops. */
+  allowMissingBuildings?: boolean;
   /** Only report what a run would build and skip (per kind); nothing is run or written but the caches of the plan of a national base. */
   dryRun?: boolean;
 }
@@ -321,9 +325,6 @@ function surveyOf({ file, cut }: CutFile, tlm: SourceFile | undefined): { file: 
 }
 
 const DOWNLOAD_AGAIN = 'Download them again (npm run blocks -- download for map blocks, else npm run swisstopo:download)';
-
-/** The number of a sheet of swissBUILDINGS3D, the same in every edition; files from elsewhere have none. */
-const sheetNumber = (name: string): string | undefined => /_(\d{4}-\d{2})_/.exec(name)?.[1];
 
 /**
  * The sheets with buildings in the cells that a run builds, by the state, of
@@ -867,6 +868,11 @@ async function buildPackage(opts: WorldBuildOptions): Promise<WorldBuildResult> 
   const { build, changed } = planJobs(jobs, state, out);
   const lost = await lostSheets(state, files.buildings, build, plan, out);
   if (lost.length) throw new Error(`the package has buildings of ${lost.length} files that are not on this computer, and this build would lose them: ${lost.join(', ')}. ${DOWNLOAD_AGAIN}, then build. Nothing was written.`);
+  // (other open data has no sheets to compare with)
+  const missing = files.open ? [] : missingSheets(plan.cells.filter((c) => build.has(`buildings:${c.id}`)).map((c) => c.rect), files.buildings, files.buildingsUnread, roadsGpkg);
+  if (missing.some(isLarge) && !opts.allowMissingBuildings)
+    throw new Error(`${missingLine(missing.filter(isLarge))}. ${DOWNLOAD_AGAIN}, or build without them on purpose with --allow-missing-buildings. Nothing was written.`);
+  if (missing.length) log(`warning: ${missingLine(missing)}`);
   if (changed.length)
     throw new Error(`this build needs files of ${cache} that are missing, and they cannot be made again as they were, because the downloaded data, the options or the program changed since (${changed.slice(0, 3).map((j) => j.id).join(', ')}${changed.length > 3 ? ` and ${changed.length - 3} more` : ''}). Build ${[...new Set(changed.map((j) => j.spare))].join(', ')} too (or all, without --layers), or copy the package again with its .cache folder. Nothing was written.`);
   const preview = previewJobs(jobs, state, out);

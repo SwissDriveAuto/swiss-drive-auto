@@ -8,7 +8,7 @@ import { writeFixture } from '../map/test-helpers.ts';
 import { gridFor } from '../map/world/quadtree.ts';
 import { blockBuildOptions, blockLayers, blockOrigin, buildBlocks, dateWarnings, filesRect } from './build.ts';
 
-const NO_FILES: SwisstopoFiles = { terrain: [], imagery: [], buildings: [], roads: [], addresses: [], boundaries: [], heightsNational: [], additions: [] };
+const NO_FILES: SwisstopoFiles = { terrain: [], imagery: [], buildings: [], buildingsUnread: [], roads: [], addresses: [], boundaries: [], heightsNational: [], additions: [] };
 const B = parseBlockId('2592-1200');
 
 test('a block builds as one root tile of the world grid, origin at its centre', () => {

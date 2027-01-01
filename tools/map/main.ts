@@ -40,6 +40,9 @@ Options:
   --layers <list>     Any of ${LAYERS.join(',')} (default all).
   --osm               Also the street objects, lanes and road widths of OpenStreetMap (npm run blocks -- osm-cut first);
                       without it the layer objects is left out. A world of osm-import has them without it.
+  --allow-missing-buildings
+                      Build also where buildings are missing because their files were not downloaded or have
+                      a format that the build cannot read; without it such a build stops.
   --dry-run           Only show what a run would build and skip, per kind of job.
   --base <kind>       national: the rest of the country around the area at the coarse levels, with
                       its ground cover and its motorways and main roads (needs the national heights
@@ -67,6 +70,7 @@ export async function run(argv: string[], log: (line: string) => void = console.
       layers: { type: 'string' },
       base: { type: 'string' },
       osm: { type: 'boolean' },
+      'allow-missing-buildings': { type: 'boolean' },
       'dry-run': { type: 'boolean' },
       help: { type: 'boolean', short: 'h' },
     },
@@ -131,6 +135,7 @@ async function world(values: Values, log: (line: string) => void): Promise<numbe
     ...(region ? { region } : {}),
     ...(national ? { national } : {}),
     ...(values.osm ? { osm: true } : {}),
+    ...(values['allow-missing-buildings'] ? { allowMissingBuildings: true } : {}),
     ...(values['dry-run'] ? { dryRun: true } : {}),
     out,
     jobs: num('jobs') ?? defaultJobs(),
