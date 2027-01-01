@@ -478,6 +478,13 @@ export class Garages implements Underground {
     return this.under(s, x, y, z) && s.built!.floors.groundAt(x, z, y + REACH, REACH + 4) !== undefined;
   }
 
+  /** Whether the way from `from` to `to` goes over an opening. */
+  private overOpening(from: Readonly<Vector3>, to: Readonly<Vector3>): boolean {
+    const n = Math.max(1, Math.ceil(Math.hypot(to.x - from.x, to.z - from.z) / FLY_ROOM));
+    for (let i = 0; i <= n; i++) if (this.hidesTerrain(from.x + ((to.x - from.x) * i) / n, from.z + ((to.z - from.z) * i) / n)) return true;
+    return false;
+  }
+
   /** Whether who flies at height y is in a garage: also close under a ceiling that is hardly below the street, where a vehicle (`holds`) never is. */
   private flies(x: number, y: number, z: number): boolean {
     return this.holds(x, y, z) || (this.ceilingAt(x, z, y) !== undefined && this.at(x, z)!.built!.floors.groundAt(x, z, y + 0.1, REACH + 4) !== undefined);
@@ -531,9 +538,11 @@ export class Garages implements Underground {
    */
   stopFlight(from: Readonly<Vector3>, to: Vector3): void {
     if (!this.flies(from.x, from.y, from.z)) {
-      // (from the top of a ramp, or from the street beside it, nobody dives into the rock)
+      // from the street or the top of a ramp nobody dives into the rock, and into the rooms only by an opening. Away from a garage a flight is left alone
+      if (!this.at(from.x, from.z) && !this.at(to.x, to.z)) return;
       const [before, ground] = [this.terrainAt(from.x, from.z), this.terrainAt(to.x, to.z)];
-      if (before !== undefined && ground !== undefined && to.y < ground && from.y > before - BELOW && !this.hidesTerrain(to.x, to.z) && !this.flies(to.x, to.y, to.z)) to.y = ground;
+      if (before === undefined || ground === undefined || to.y >= ground || from.y <= before - BELOW || this.hidesTerrain(to.x, to.z)) return;
+      if (!this.flies(to.x, to.y, to.z) || !this.overOpening(from, to)) to.y = ground;
       return;
     }
     const [dx, dy, dz] = [to.x - from.x, to.y - from.y, to.z - from.z];

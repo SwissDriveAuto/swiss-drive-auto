@@ -422,6 +422,16 @@ test('one flies out of a garage by its ramp, into it again, and out of the rock'
     const out = fly(s, 0, [-20, 0], [60, 0], speed, { seconds: 70 / speed, rock: true });
     assert.ok(out.at[0] > 40 && out.y > s.terrain(...s.toWorld(...out.at)), `${speed} m/s: out at ${out.at}, ${out.y - s.g.height}`);
   }
+  // (from the street over the hall, far from the ramp: nobody dives through the street into it)
+  for (const down of [20, 72, 150, 390]) {
+    const out = fly(s, 0, [-20, 0], [60, 0], 1, { seconds: 1 / 60, over: s.g.floors[0]!.depth + 0.3, rock: true, down });
+    assert.ok(out.y > s.g.height, `${down} m/s down: ${out.y - s.g.height}`);
+  }
+  // (far from a garage a flight is left alone: it may go down into the tunnel of a road, and the ground is not asked for)
+  const far = s.toWorld(400, 0);
+  const to = new Vector3(far[0] + 1, s.g.height - 0.7, far[1]);
+  s.garages.stopFlight(new Vector3(far[0], s.g.height + 0.1, far[1]), to);
+  assert.equal(to.y, s.g.height - 0.7);
   // (out at full speed with the key for down: already in the next frame not under the street, just behind the mouth)
   let behind = 0;
   for (let from = 14; from < 24; from += 0.25)
