@@ -137,8 +137,8 @@ export function nearestFree(x: number, z: number, blocked: (x: number, z: number
 
 /** What a placement asks of the world. */
 export interface PlaceQueries {
-  /** The drivable road point nearest (x, z) within `reach`, facing along it the way nearest `yaw`, or undefined. */
-  road(x: number, z: number, reach: number, yaw: number): Pose2 | undefined;
+  /** The drivable road point nearest (x, z) within `reach`, facing along it the way nearest `yaw`, or undefined; on a bridge with its height `y`. */
+  road(x: number, z: number, reach: number, yaw: number): (Pose2 & { y?: number }) | undefined;
   /** Nobody can stand at (x, z): inside a building's plan, or against a wall. */
   blocked(x: number, z: number): boolean;
   /** The highest thing at (x, z) (terrain, roofs, tree tops, bridge decks), undefined where nothing is loaded. */
@@ -163,7 +163,7 @@ const LOOK_DOWN = -Math.PI / 3;
 
 export interface Placement extends Pose2 {
   mode: MoveMode;
-  /** Flying: the altitude. Driving: the height of the road, when it was chosen by its height (over a building). */
+  /** Flying: the altitude. Driving: the height of the road, when it is a bridge or was chosen by its height (over a building). */
   y?: number;
   /** The view up or down, when it changes, radians. */
   pitch?: number;

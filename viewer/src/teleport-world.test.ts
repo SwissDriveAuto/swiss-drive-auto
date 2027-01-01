@@ -119,6 +119,13 @@ describe('a teleport with the car to a road at a building', () => {
     assert.deepEqual(first((d) => d.placeBack(60, 110, 1.75, -Math.PI / 2)), first((d) => d.placeClear(60, 1.75, -Math.PI / 2)));
   });
 
+  it('arrives on the bridge that was chosen, also where a road crosses under its lane, and on that road when it was chosen', () => {
+    // (flat ground; the bridge is 7 m wide, so its lane is 1.75 m from its middle)
+    const { arrive } = setup([line(110, EAST), line(GROUND, NORTH)], undefined);
+    assert.equal(arrive(0.5, 0), 110);
+    assert.equal(arrive(0.2, 6), GROUND);
+  });
+
   it('without a building all is as before', () => {
     assert.equal(setup([line(110, EAST)], undefined).arrive(20, 30), 110);
   });

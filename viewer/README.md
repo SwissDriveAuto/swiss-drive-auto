@@ -702,7 +702,7 @@ An optional arcade driving mode over the map (desktop only; it needs a world pac
 | Space | Handbrake (the rear lets go: a short slide) |
 | Mouse drag | Look around the car; the camera swings back when you let go |
 | X | Chase camera / hood view |
-| U | Back onto the nearest road (stuck, upside down in a field, lost) |
+| U | Back onto the nearest road (on a bridge: that bridge, not a road under it) (stuck, upside down in a field, lost) |
 | G | A little hill to jump from, in front of you; with one in view: take it away (not in a race) |
 | I | The next strength of the hill, 1 to 5 and again from 1 (not in a race) |
 | N | In a race: restart it |
