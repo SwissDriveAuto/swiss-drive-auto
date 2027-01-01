@@ -2,7 +2,7 @@ import type { Messages } from '../../i18n.ts';
 import type { map as en } from '../en/map.ts';
 
 export const map: Messages<typeof en> = {
-  'map.search.placeholder': 'Vieta, gatvė, E,N arba platuma, ilguma',
+  'map.search.placeholder': 'Vieta, gatvė, E,N ar platuma, ilguma',
   'map.button.clear.title': 'Išvalyti tikslą (Delete; pultas X)',
   'map.button.teleport.title': 'Teleportuotis: {place}',
   'map.button.teleport.titleKeys': 'Teleportuotis: {place} ({keys})',
