@@ -161,6 +161,51 @@ describe('bridge edges', () => {
           }
     });
 
+    it('have planks over the strip of road of the package where the cross-fall changes', () => {
+      // (the package divides it in four: from one end to the other it would be up to 4 cm off)
+      const [ext, length, bank] = [1.55, 20, 0.025];
+      const roads = new RoadNetwork([narrow({ width: 2.2, points: [0, 10, 0, 0, 10, length], profile: [0, 10, -bank, length, 10, bank] })]);
+      const point = (side: number, z: number) => new Vector3(side * ext, 10 + side * ext * bank * ((2 * z) / length - 1), z);
+      for (const detail of [true, false]) {
+        const mesh = new Group().add(...pathBridgeMeshes(roads.pathDecks('').map((p) => ({ ...p, rails: [] })), detail));
+        mesh.updateMatrixWorld();
+        for (let k = 0; k < 4; k++) {
+          const [z0, z1] = [(k * length) / 4, ((k + 1) * length) / 4];
+          const [a, b, c, d] = [point(1, z0), point(-1, z0), point(-1, z1), point(1, z1)];
+          for (const tri of [[a, b, c], [a, c, d]]) for (const [u, v, w] of [[0.4, 0.3, 0.3], [0.2, 0.6, 0.2], [0.25, 0.25, 0.5], [0.45, 0.1, 0.45]]) {
+            const at = new Vector3().addScaledVector(tri[0]!, u!).addScaledVector(tri[1]!, v!).addScaledVector(tri[2]!, w!);
+            const top = new Raycaster(new Vector3(at.x, 30, at.z), new Vector3(0, -1, 0)).intersectObject(mesh)[0]!.point.y - at.y;
+            assert.ok(top > 0.03 && top < 0.045, `${top} m over the line at ${at.x}, ${at.z}`);
+          }
+        }
+      }
+    });
+
+    it('have no two posts close together where a short piece of the railing lies between two others', () => {
+      // (a knot of the profile 18 cm before a corner of the line)
+      const roads = new RoadNetwork([narrow({ points: [0, 10, -6, 0, 10, 0, 0.1, 10, 6], profile: [0, 10, 0, 5.82, 10, 0.001, 12, 10, 0] })]);
+      const paths = roads.pathDecks('');
+      assert.ok(paths.flatMap((p) => p.rails).some(({ a, b }) => Math.hypot(b.x - a.x, b.z - a.z) < 0.2), 'there is a short piece');
+      const p = pathBridgeMeshes(paths, true)[1]!.geometry.getAttribute('position');
+      const feet = new Set<number>();
+      for (let i = 0; i < p.count; i++) if (p.getX(i) > 1.05 && Math.abs(p.getY(i) - 9.7) < 0.01) feet.add(Math.round(p.getZ(i) * 100) / 100);
+      const edges = [...feet].sort((a, b) => a - b);
+      const posts = edges.filter((z, i) => i === 0 || z - edges[i - 1]! > 0.1);
+      assert.equal(posts.length, 8);
+      for (let i = 1; i < posts.length; i++) assert.ok(posts[i]! - posts[i - 1]! > 1.5 && posts[i]! - posts[i - 1]! < 1.9, `posts at ${posts}`);
+    });
+
+    it('have no railing where the roads around them leave less than a step', () => {
+      const street = (z: number): RoadCentreline => ({ ...deck([-20, 10, z, 20, 10, z], 5), carried: false });
+      const between = (half: number) => new RoadNetwork([narrow(), street(-half - 2.5), street(half + 2.5)]).pathDecks('')[0]!;
+      const step = between(0.5);
+      assert.ok(step.slabs.length, 'its planks stay');
+      assert.equal(step.rails.length, 0);
+      assert.ok(between(2).rails.length, 'a longer one keeps it');
+      const short = new RoadNetwork([narrow({ points: [0, 10, -0.5, 0, 10, 0.5], profile: undefined })]).pathDecks('')[0]!;
+      assert.equal(short.rails.length, 2, 'and so does a short one that is whole');
+    });
+
     it('go on without a wall across the deck where two pieces meet', () => {
       const count = (lines: RoadCentreline[]) => pathBridgeMeshes(new RoadNetwork(lines).pathDecks(''), false)[1]!.geometry.getAttribute('position').count;
       const one = count([narrow()]);

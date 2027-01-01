@@ -7,7 +7,7 @@
  * checkpoints of a run.
  */
 import type { RoadCentreline, RoadJunction, RoadLinesFile, RoadSurface } from '../../tools/map/types.ts';
-import { ROAD_LINES_FORMAT } from '../../tools/map/types.ts';
+import { ROAD_LINES_FORMAT, twistPieces } from '../../tools/map/types.ts';
 import { BOX_SLAB, BOX_WALL, halfWidthAt, roofAt, tubeSection, type TubeSection } from '../../tools/map/tunnels.ts';
 import { joinTubes } from './tunnel-joints.ts';
 import { exposed, railPush, sweptPush, uncovered, between, unfold, type Bridge, type Deck, type EdgePoint, type PathDeck, type Rail } from './bridge.ts';
@@ -178,9 +178,11 @@ export const DRIVABLE_WIDTH = 3;
 const hasRaceMargin = (s: Segment) => s.surface !== 'paved' || s.half * 2 < DRIVABLE_WIDTH;
 export const isDrivable = (s: Segment) => s.surface === 'paved' || (s.surface === 'track' && s.half * 2 >= DRIVABLE_WIDTH);
 
-/** Yaw of the direction (dx, dz): forward is (−sin yaw, −cos yaw). */
 /** A road or path this much lower than the bridge of a path, or more, passes under it and does not meet it, m. */
 const JOINS_BELOW = 0.5;
+/** The length of a deck along its middle, m. */
+const deckLength = (slabs: Deck['slabs']): number => slabs.reduce((sum, [a, b, c, d]) => sum + Math.hypot(c.x + d.x - a.x - b.x, c.z + d.z - a.z - b.z) / 2, 0);
+/** Yaw of the direction (dx, dz): forward is (−sin yaw, −cos yaw). */
 export const yawOf = (dx: number, dz: number) => Math.atan2(-dx, -dz);
 
 /** Checks a parsed road lines file. */
@@ -1059,6 +1061,9 @@ export class RoadNetwork {
         const [left, right] = this.pathRails(s)(parts[start ? 0 : parts.length - 1]!.at(start ? 0 : -1)!);
         piece.railsOn.push(left![start ? 0 : 1], right![start ? 0 : 1]);
       }
+      // what the roads and junctions around it leave of a very short one is a step: a railing would be a few posts that stand alone
+      const open = deckLength(pieces.flatMap((p) => p.slabs));
+      if (open < 2 * this.drawnHalf(line[0]!, 0) && open < deckLength(parts.flat()) - 0.1 && pieces.every((p) => !p.on.length)) for (const p of pieces) p.rails = [];
       paths.push(...pieces);
     }
     tile.paths = paths;
@@ -1141,8 +1146,16 @@ export class RoadNetwork {
       const d = k - s.s0;
       if (d > 0.02 && d < s.length - 0.02) cuts.push(d);
     }
-    for (const d of new Set(cuts.sort((a, b) => a - b))) append(d / s.length);
-    append(1);
+    const stations = [...new Set(cuts.sort((a, b) => a - b))].map((d) => d / s.length);
+    stations.push(1);
+    let from = 0;
+    for (const t of stations) {
+      // the planks of a path lie close over the road of the package, which has more pieces where the cross-fall changes
+      const pieces = railed || !profile ? 1 : twistPieces(profileAt(profile, s.s0 + from * s.length).b, profileAt(profile, s.s0 + t * s.length).b, profile.ext);
+      for (let i = 1; i < pieces; i++) append(from + ((t - from) * i) / pieces);
+      append(t);
+      from = t;
+    }
     return { slabs, rails };
   }
 

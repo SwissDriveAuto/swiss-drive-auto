@@ -64,7 +64,7 @@ Copy the new folder `viewer/public/textures/` next to the sounds and models, and
 ### Better and corrected
 
 - **Nobody starts under the map any more** when the page loads in a tab behind another one. Such a tab draws nothing, so the start waits until somebody looks at it. Above an underground garage they then rose only slowly out of the rock.
-- **Small bridges of paths look like bridges:** a closed deck of planks on two beams, a railing on both sides and clean ends. Before, they were a thin strip with faded edges. They are driven as before: no height changes, and the railing stops no vehicle.
+- **Small bridges of paths look like bridges:** a closed deck of planks on two beams, a railing on both sides and clean ends. Before, they were a thin strip with faded edges. No road comes through the planks, the posts stand evenly, and a rest of a deck between two junctions has no railing. They are driven as before: no height changes, and the railing stops no vehicle.
 - **Underground garages look like real ones:** ramps, ways in and halls have a floor of dark asphalt, and the walls are concrete with the seams of its formwork, stains and a darker foot. At the two low qualities, and without "Real surfaces", they have plain colours, dark ones too.
 - **The edges of a level way into an underground garage do not flicker any more**, nor do the low walls around the ramps.
 - **Underground garages:** buildings, walls and solid objects that stand over a hall stop nobody in it any more. At the door between a round ramp and a hall, a wheel no longer falls through a hairline gap, and at a ramp that is open all around it no longer jumps to the height of the street.

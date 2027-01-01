@@ -57,6 +57,11 @@ export const ROAD_TUNNEL_CODE = 64;
  */
 export const ROAD_LANES_CODE = 128;
 
+/** Height error allowed where a quad between two stations of a road twists with a changing cross-fall, m. */
+const TWIST_TOLERANCE = 0.01;
+/** In how many pieces a road is drawn between two stations with the cross-falls `b0` and `b1`, `ext` m wide on each side. A viewer that lays something on the road divides it the same way. */
+export const twistPieces = (b0: number, b1: number, ext: number): number => Math.max(1, Math.min(64, Math.ceil((Math.abs(b1 - b0) * ext) / 2 / TWIST_TOLERANCE)));
+
 /** One road or path centreline inside the square, world frame. */
 export interface RoadCentreline {
   /** The swissTLM3D class (`objektart`). */
