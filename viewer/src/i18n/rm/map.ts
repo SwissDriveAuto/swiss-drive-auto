@@ -2,7 +2,7 @@ import type { Messages } from '../../i18n.ts';
 import type { map as en } from '../en/map.ts';
 
 export const map: Messages<typeof en> = {
-  'map.search.placeholder': 'Tschertgar lieus, staziuns, vias, coordinatas',
+  'map.search.placeholder': 'Lieu, via, E,N u latituda, longituda',
   'map.button.clear.title': 'Stizzar la destinaziun (Delete; gamepad X)',
   'map.button.teleport.title': 'Teleportar a {place}',
   'map.button.teleport.titleKeys': 'Teleportar a {place} ({keys})',
@@ -31,6 +31,7 @@ export const map: Messages<typeof en> = {
   'map.near': 'Datiers da {place}',
   'map.noMap': 'Anc nagina charta a {place}: là n’è nagut publitgà',
   'map.noMapThere': 'Anc nagina charta là: nagut publitgà',
+  'map.paste.nothing': 'Il text encollà n’è ni in num da lieu ni coordinatas',
   'map.result.farTeleport': 'anc betg chargià: teleportescha',
   'map.result.far': 'anc betg chargià',
   'map.result.noMap': 'anc nagina charta',
@@ -43,6 +44,7 @@ export const map: Messages<typeof en> = {
   'map.kind.lift': 'pendiculara',
   'map.kind.street': 'via',
   'map.kind.position': 'coordinatas da la charta',
+  'map.kind.degrees': 'latituda, longituda',
 
   'map.compass.n': 'N',
   'map.compass.ne': 'NO',

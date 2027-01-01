@@ -235,6 +235,7 @@ export const bindings: Messages<typeof en> = {
   'bindings.pad.axis': 'Axa {n}',
   'bindings.pad.axisDir': 'Axa {n} {dir}',
   'bindings.help.levels': 'Siglir sin in plaun da la chasa (ti arrivas en quel)',
+  'bindings.help.paste': 'Teleportar al lieu u a las coordinatas copiadas',
   'bindings.help.bikeLean': 'moto: sa plegar (engiu: wheelie)',
   'bindings.help.getOut': 'sortir',
   'bindings.help.whileOpen': '{group}, durant ch’ella è averta',

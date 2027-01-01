@@ -282,9 +282,14 @@ export function makeSplitMaps(host: SplitMapsHost) {
     // (the status says that there is none)
     if (!to) return say(seat, nav.status(), true), undefined;
     map.close();
-    void travel(half, to.x, to.z, to.label).then((there) => {
+    leaveFor(half, to.x, to.z, to.label);
+  }
+
+  function leaveFor(half: Half, x: number, z: number, label: string): void {
+    const { seat } = half;
+    void travel(half, x, z, label).then((there) => {
       if (!there || !halves.includes(half)) return;
-      host.teleported(seat, to.label);
+      host.teleported(seat, label);
       for (const other of halves) {
         if (other === half) continue;
         other.asker = seat;
@@ -392,6 +397,13 @@ export function makeSplitMaps(host: SplitMapsHost) {
   return {
     action,
     say,
+    /** Whether "Teleport too?" waits for an answer of `seat`. */
+    asked: (seat: Seat): boolean => !!halfOf(seat)?.question.open,
+    /** Takes `seat` to a point, as the teleport of their own map does. Not in a race, where they have no map either. */
+    teleport(seat: Seat, x: number, z: number, label: string): void {
+      const half = halfOf(seat);
+      if (half && !game.races?.racing) leaveFor(half, x, z, label);
+    },
     /** Whether `seat` looks at the map of their part, or is on the way of a teleport: their keys and buttons are not the vehicle's. */
     busy(seat: Seat): boolean {
       const half = halfOf(seat);

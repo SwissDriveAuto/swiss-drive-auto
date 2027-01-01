@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { buildAddressTiles, type AddressInput } from '../../tools/map/world/address.ts';
 import type { AddressManifest } from '../../tools/map/world/address-format.ts';
-import { AddressTiles, decodeAddressTile, describeLocation, formatCoordinates, headingOf, LocationTracker, parsePosition, positionText, yawOf, type AddressTile, type Coordinates, type Where } from './location.ts';
+import { LV95, tmercConverter } from '../../tools/lib/crs.ts';
+import { AddressTiles, decodeAddressTile, describeLocation, findPosition, formatCoordinates, headingOf, LocationTracker, parsePosition, positionText, yawOf, type AddressTile, type Coordinates, type Where } from './location.ts';
 import { useLocale } from './locale.ts';
 import { jsonBytes } from './test-source.ts';
 
@@ -95,6 +96,68 @@ describe('a pasted position', () => {
 
   it('leaves names and unfinished input to the search by name', () => {
     for (const text of ['', '2600120', '2600120,', '12,,5', 'Dorfstrasse 12, 3000', 'Station 4', '12 34th Street', '2,600,120 1,200,340', `2600120,1200340,20,${'9'.repeat(310)}`, 'https://example.test/?at=', 'https://example.test/?at=here,there', 'https://example.test/?race=1,2', 'https://example.test/?at=2600120,1200340,20,bad']) assert.equal(parsePosition(text), undefined, text);
+  });
+});
+
+describe('a position on a map', () => {
+  const swiss = { e0: 2600000, n0: 1200000 };
+  /** A map of 10 km around its origin. */
+  const around = (x: number, z: number) => (Math.hypot(x, z) < 5000 ? ('here' as const) : ('none' as const));
+  const at = (text: string, frame: Parameters<typeof findPosition>[1] = { origin: swiss, mapAt: around }) => {
+    const p = findPosition(text, frame);
+    return p && { x: Math.round(p.x), z: Math.round(p.z), degrees: p.degrees, map: p.map };
+  };
+
+  it('is east and north, with a comma, a comma and a space, or a space', () => {
+    for (const text of ['2600120,1200340', '2600120, 1200340', '2600120 1200340']) assert.deepEqual(at(text), { x: 120, z: -340, degrees: false, map: 'here' }, text);
+    assert.deepEqual(findPosition('https://example.test/?at=2600120,1200340,20,90', { origin: swiss, mapAt: around })?.arrival, { above: 20, yaw: yawOf(90) });
+  });
+
+  it('is latitude and longitude, in this order, in the same three ways', () => {
+    const { lat, lon } = LV95.toWgs84({ e: 2600120, n: 1200340 });
+    for (const sep of [',', ', ', ' ']) {
+      const text = `${lat.toFixed(6)}${sep}${lon.toFixed(6)}`;
+      const p = at(text)!;
+      assert.ok(p.degrees && p.map === 'here' && Math.hypot(p.x - 120, p.z + 340) < 3, `${text}: ${JSON.stringify(p)}`);
+    }
+    assert.equal(at('46.9,7.4', { origin: swiss, mapAt: () => 'none' })?.degrees, true, 'without a map there, it is still the place that was meant');
+    assert.equal(at(`${lat},${lon}`, { origin: swiss, mapAt: (x, z) => (around(x, z) === 'here' ? 'far' : 'none') })?.map, 'far');
+  });
+
+  it('on a map with its own frame: latitude and longitude there, and small numbers where they lie on the map', () => {
+    const frame = { kind: 'tmerc', lat0: 40, lon0: -30, e0: 5_500_000, n0: 5_200_000 } as const;
+    const origin = { e0: frame.e0, n0: frame.n0 };
+    const { lat, lon } = tmercConverter(frame).toWgs84({ e: 5_500_300, n: 5_200_200 });
+    assert.deepEqual(at(`${lat.toFixed(7)} ${lon.toFixed(7)}`, { origin, projection: frame, mapAt: around }), { x: 300, z: -200, degrees: true, map: 'here' });
+    // a frame that counts from 0: 40.5 m east and 30.2 m north lie on its map
+    const small = { ...frame, e0: 0, n0: 0 };
+    assert.deepEqual(at('40.5, 30.2', { origin: { e0: 0, n0: 0 }, projection: small, mapAt: around }), { x: 41, z: -30, degrees: false, map: 'here' });
+    assert.deepEqual(at(`${lat.toFixed(7)}, ${lon.toFixed(7)}`, { origin: { e0: 0, n0: 0 }, projection: small, mapAt: (x, z) => (x > 100 && z < -100 ? around(x, z) : 'none') }), { x: 300, z: -200, degrees: true, map: 'here' });
+  });
+
+  it('takes whole degrees too', () => {
+    const { e, n } = LV95.fromWgs84({ lat: 47, lon: 8 });
+    const origin = { e0: Math.round(e), n0: Math.round(n) };
+    for (const text of ['47, 8', '47 8']) assert.deepEqual(at(text, { origin, mapAt: around }), { x: 0, z: 0, degrees: true, map: 'here' }, text);
+    assert.equal(at('12 34')?.map, 'none');
+  });
+
+  it('on both sides of the 180th meridian', () => {
+    const projection = { kind: 'tmerc', lat0: -17, lon0: 180, e0: 5_500_000, n0: 5_200_000 } as const;
+    const frame = { origin: { e0: projection.e0, n0: projection.n0 }, projection, mapAt: around };
+    for (const x of [-300, 300]) {
+      const { lat, lon } = tmercConverter(projection).toWgs84({ e: projection.e0 + x, n: projection.n0 });
+      for (const same of [lon, lon > 180 ? lon - 360 : lon]) if (same <= 180) assert.deepEqual({ ...at(`${lat.toFixed(7)}, ${same.toFixed(7)}`, frame), z: 0 }, { x, z: 0, degrees: true, map: 'here' });
+    }
+  });
+
+  it('is not latitude and longitude: a link, three numbers, more than 90° and the other side of the earth', () => {
+    for (const text of ['https://example.test/?at=46.95,7.44', '46.95, 7.44, 20', '95.5, 7.44', '46.95, 190.5', '-46.95, -172.56', '-33.9, 151.2', '0.5, 90.5']) {
+      const p = at(text);
+      assert.equal(p?.map, 'none', text);
+      assert.equal(p?.degrees, false, text);
+    }
+    assert.equal(at('Station 4'), undefined);
   });
 });
 

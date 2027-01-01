@@ -114,6 +114,7 @@ export const SOURCES: readonly (readonly [files: string, ...needs: (Area | TestF
   ['minimap.ts minimap-roads.ts', 'map.spec.ts', 'boxes.spec.ts', 'look.spec.ts', 'race-drive.spec.ts', 'races.spec.ts', 'objects.spec.ts'],
   ['teleport*.ts arrive-beside.ts drawn-wait.ts finished-view.ts jump-wait.ts', 'jump.spec.ts', 'map.spec.ts', 'landmarks.spec.ts', 'last-place.spec.ts', 'start.spec.ts', 'race-drive.spec.ts', 'races.spec.ts', 'house-place.spec.ts', 'objects.spec.ts'],
   ['game-map.ts', 'map', 'panels.spec.ts', 'phone.spec.ts', 'touch.spec.ts', 'start.spec.ts', 'races.spec.ts', 'race-edit.spec.ts', 'race-drive.spec.ts', 'objects.spec.ts', 'house-place.spec.ts', 'road-styles.spec.ts', 'zebra-crossings.spec.ts'],
+  ['game-paste.ts', 'map.spec.ts'],
   ['game-teleport.ts', 'jump.spec.ts', 'map.spec.ts', 'landmarks.spec.ts', 'last-place.spec.ts', 'start.spec.ts', 'race-drive.spec.ts', 'races.spec.ts', 'house-place.spec.ts', 'objects.spec.ts'],
   ['game-data-wait.ts', 'jump.spec.ts', 'map.spec.ts', 'drive.spec.ts', 'race-drive.spec.ts', 'objects.spec.ts'],
   ['block-names*.ts saved-maps*.ts data-wait.ts blocks-page.ts', 'map', 'settings', 'panels'],

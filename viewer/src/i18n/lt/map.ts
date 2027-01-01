@@ -2,7 +2,7 @@ import type { Messages } from '../../i18n.ts';
 import type { map as en } from '../en/map.ts';
 
 export const map: Messages<typeof en> = {
-  'map.search.placeholder': 'Ieškok vietų, stočių, gatvių, koordinačių',
+  'map.search.placeholder': 'Vieta, gatvė, E,N ar platuma, ilguma',
   'map.button.clear.title': 'Išvalyti tikslą (Delete; pultas X)',
   'map.button.teleport.title': 'Teleportuotis: {place}',
   'map.button.teleport.titleKeys': 'Teleportuotis: {place} ({keys})',
@@ -31,6 +31,7 @@ export const map: Messages<typeof en> = {
   'map.near': 'Netoli: {place}',
   'map.noMap': '{place}: žemėlapio dar nėra, ten nieko nepaskelbta',
   'map.noMapThere': 'Ten dar nėra žemėlapio: nieko nepaskelbta',
+  'map.paste.nothing': 'Įklijuotas tekstas nėra nei vietos pavadinimas, nei koordinatės',
   'map.result.farTeleport': 'dar neįkelta: teleportuoja',
   'map.result.far': 'dar neįkelta',
   'map.result.noMap': 'dar nėra žemėlapio',
@@ -43,6 +44,7 @@ export const map: Messages<typeof en> = {
   'map.kind.lift': 'lynų keltuvas',
   'map.kind.street': 'gatvė',
   'map.kind.position': 'žemėlapio koordinatės',
+  'map.kind.degrees': 'platuma, ilguma',
 
   'map.compass.n': 'Š',
   'map.compass.ne': 'ŠR',

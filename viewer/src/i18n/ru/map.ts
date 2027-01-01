@@ -2,7 +2,7 @@ import type { Messages } from '../../i18n.ts';
 import type { map as en } from '../en/map.ts';
 
 export const map: Messages<typeof en> = {
-  'map.search.placeholder': 'Поиск мест, станций, улиц, координат',
+  'map.search.placeholder': 'Место, улица, E,N или широта, долгота',
   'map.button.clear.title': 'Сбросить пункт назначения (Delete; геймпад X)',
   'map.button.teleport.title': 'Телепортироваться: {place}',
   'map.button.teleport.titleKeys': 'Телепортироваться: {place} ({keys})',
@@ -31,6 +31,7 @@ export const map: Messages<typeof en> = {
   'map.near': 'Рядом: {place}',
   'map.noMap': '{place}: карты пока нет, там ничего не опубликовано',
   'map.noMapThere': 'Там пока нет карты: ничего не опубликовано',
+  'map.paste.nothing': 'Вставленный текст — не название места и не координаты',
   'map.result.farTeleport': 'ещё не загружено: телепортация',
   'map.result.far': 'ещё не загружено',
   'map.result.noMap': 'карты пока нет',
@@ -43,6 +44,7 @@ export const map: Messages<typeof en> = {
   'map.kind.lift': 'канатная дорога',
   'map.kind.street': 'улица',
   'map.kind.position': 'координаты карты',
+  'map.kind.degrees': 'широта, долгота',
 
   'map.compass.n': 'С',
   'map.compass.ne': 'СВ',

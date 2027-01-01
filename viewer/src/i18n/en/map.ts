@@ -1,7 +1,7 @@
 /** English texts of the `map` namespace (see viewer/src/i18n/README.md). */
 export const map = {
   // the full-screen map (map-screen.ts)
-  'map.search.placeholder': 'Search places, stations, streets, coordinates',
+  'map.search.placeholder': 'Place, street, E,N or latitude, longitude',
   'map.button.clear.title': 'Clear the destination (Delete; pad X)',
   'map.button.teleport.title': 'Teleport to {place}',
   'map.button.teleport.titleKeys': 'Teleport to {place} ({keys})',
@@ -30,6 +30,7 @@ export const map = {
   'map.near': 'Near {place}',
   'map.noMap': 'No map at {place} yet: nothing is published there',
   'map.noMapThere': 'No map there yet: nothing is published there',
+  'map.paste.nothing': 'The pasted text is neither the name of a place nor coordinates',
   'map.result.farTeleport': 'not loaded yet: teleports',
   'map.result.far': 'not loaded yet',
   'map.result.noMap': 'no map yet',
@@ -43,6 +44,7 @@ export const map = {
   'map.kind.lift': 'cable car',
   'map.kind.street': 'street',
   'map.kind.position': 'map coordinates',
+  'map.kind.degrees': 'latitude, longitude',
 
   // compass points (compass.ts, minimap.ts)
   'map.compass.n': 'N',

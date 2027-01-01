@@ -28,6 +28,19 @@ describe('place search', () => {
     assert.deepEqual(names('SAINT-BÉ'), ['Église Saint-Bénin']);
   });
 
+  it('finds the nearest of the places with exactly a name, one without a map last', () => {
+    const same = new PlaceIndex(
+      checkPlaces({ format: PLACES_FORMAT, version: 1, places: [['Zürn', k('locality'), 0, 0, 1], ['Zürn', k('stop'), 900, 0, 0, 'Alpha Town'], ['Zürnau', k('town'), 500, 0, 5]] }),
+      undefined,
+      { file: checkPlaces({ format: PLACES_FORMAT, version: 1, places: [['Zürn', k('town'), 9000, 0, 3], ['Fernau', k('town'), 9500, 0, 3]] }), reaches: () => false },
+    );
+    assert.equal(same.named('zurn', { x: 100, z: 0 })?.x, 0);
+    assert.equal(same.named(' ZÜRN ', { x: 600, z: 0 })?.x, 900);
+    assert.equal(same.named('Zürn', { x: 9000, z: 0 })?.x, 900);
+    assert.equal(same.named('Fernau', { x: 0, z: 0 })?.noMap, true);
+    for (const text of ['Zür', 'Zürn West', '', '…', '()']) assert.equal(same.named(text, { x: 0, z: 0 }), undefined, text);
+  });
+
   it('keeps the area of a street and gives nothing for an empty query', () => {
     assert.equal(index.search('via del')[0]!.area, 'Alpha Town');
     assert.deepEqual(names('  '), []);

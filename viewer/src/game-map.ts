@@ -24,7 +24,7 @@ import type { Minimap } from './minimap.ts';
 import { Navigation } from './navigation.ts';
 import { peopleOf } from './people.ts';
 import { resolvePlaceLabel } from './place-label.ts';
-import { checkPlaces } from './places.ts';
+import { checkPlaces, type PlaceIndex } from './places.ts';
 import type { PluginContext } from './plugins.ts';
 import { DesignLayer, type RoadStorage, type RoadStore } from './road-design.ts';
 import { RoadEditor } from './road-editor.ts';
@@ -86,6 +86,8 @@ export function makeGameMap(host: GameMapHost) {
   /** The map, destination and route (M); made once the scenery is loaded. */
   let nav: Navigation | undefined;
   let roadEditor: RoadEditor | undefined;
+  /** Done when the country's places were read, or could not be. */
+  let countryRead: Promise<void> | undefined;
 
   /** The same menu in the top line of the map, which covers the button at the top right. */
   const mapMenuButton = document.createElement('button');
@@ -125,7 +127,7 @@ export function makeGameMap(host: GameMapHost) {
     // the country's outline and places are in LV95: a world with its own frame lies elsewhere
     const swiss = !projectionOf(w.manifest);
     if (swiss && options.outline) void loadOutline(nav, options.outline, w.origin);
-    if (swiss && options.countryPlaces) void loadCountryPlaces(nav, options.countryPlaces, w.origin);
+    if (swiss && options.countryPlaces) countryRead = loadCountryPlaces(nav, options.countryPlaces, w.origin);
     if (roadEditor?.layer.changes.length) void nav.load();
   }
 
@@ -164,6 +166,7 @@ export function makeGameMap(host: GameMapHost) {
   /** The map and routes over the scenery (a package without the map layer: the map key says so). */
   function makeNavigation(v: WorldStreamer): Navigation {
     const [first] = game.seats;
+    const projection = projectionOf(v.manifest);
     return new Navigation({
       parent: container,
       map: game.worldPkg?.manifest.map,
@@ -183,6 +186,7 @@ export function makeGameMap(host: GameMapHost) {
       people: () => peopleOf(game.seats),
       house,
       origin: v.origin,
+      ...(projection ? { projection } : {}),
       playerHeight: () => playerPosition() && { y: playerPosition()!.y, aboveGround: heightToCopy() },
       terrainHeightAt: (x, z) => v.terrainHeightAt(x, z),
       note: (text) => void (host.sayTo(first, text) || hud.setNote(text)),
@@ -278,6 +282,12 @@ export function makeGameMap(host: GameMapHost) {
     else hud.setNote(t('game.teleport.howTo', { keys: keys('map') }));
   }
 
+  /** All places that the map's search can find, read now if they were not yet. */
+  async function allPlaces(): Promise<PlaceIndex | undefined> {
+    await countryRead;
+    return nav?.allPlaces();
+  }
+
   /** Opens the map on an area (`PluginContext.showOnMap`). */
   function showOnMap({ minE, minN, maxE, maxN }: MapBox): boolean {
     if (game.disposed || !nav || !game.scenery) return false;
@@ -296,6 +306,7 @@ export function makeGameMap(host: GameMapHost) {
     navigationOf,
     toggle,
     teleportToDestination,
+    allPlaces,
     showOnMap,
   };
 }

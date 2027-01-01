@@ -235,6 +235,7 @@ export const bindings: Messages<typeof en> = {
   'bindings.pad.axis': 'Eksen {n}',
   'bindings.pad.axisDir': 'Eksen {n} {dir}',
   'bindings.help.levels': 'Evin bir katına atla (seni o kata bırakır)',
+  'bindings.help.paste': 'Kopyaladığın yere veya koordinatlara ışınlan',
   'bindings.help.bikeLean': 'motosiklet: yaslan (aşağı: wheelie)',
   'bindings.help.getOut': 'in',
   'bindings.help.whileOpen': '{group}, açıkken',
