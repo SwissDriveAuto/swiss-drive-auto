@@ -119,6 +119,9 @@ test('no post stands on a road, a path or a railway, but under a bridge', () => 
   assert.equal(part!.rule, 'free');
   assert.ok(part!.at.length >= 4);
   for (const [e, n] of part!.at) assert.ok(Math.abs(n - 7) > 3.5 && Math.abs(e - 3) > 1.5, `${e}, ${n}`);
+  // the outer side of a sharp bend belongs to the road too
+  const bend: [number, number][] = [[-20, 2], [20, 2], [20, 40]];
+  for (const [e, n] of at(b, { ways: [way(bend, 5)] })[0]!.at) assert.ok(Math.hypot(e - 20, n - 2) > 2.5, `${e}, ${n}`);
   const all = at(b)[0]!.at;
   assert.deepEqual(at(b, { ways: [way([[-20, 7], [40, 7]], 20, { carried: true, h: 12 })] })[0]!.at, all, 'a bridge over the roof');
   assert.notDeepEqual(at(b, { ways: [way([[-20, 7], [40, 7]], 10, { carried: true, h: 1 })] })[0]!.at, all, 'a bridge under the roof');
