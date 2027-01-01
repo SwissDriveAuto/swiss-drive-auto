@@ -416,6 +416,20 @@ test('who flies against a wall of a garage stays in the hall, at the same height
   }
 });
 
+test('a flight at one garage does not build another one far away', () => {
+  const g = load('straight');
+  const far = { ...g, id: 'far', at: [g.at[0] + 5000, g.at[1]] as typeof g.at };
+  let asked = 0; // (who builds a garage asks for the ground around it)
+  const terrain = (x: number): number => {
+    if (x > 4000) asked++;
+    return g.height;
+  };
+  const garages = new Garages([g, far], { e0: g.at[0], n0: g.at[1] }, terrain);
+  asked = 0;
+  garages.stopFlight(new Vector3(0, g.height + 2, 0), new Vector3(0.5, g.height + 1.9, 0));
+  assert.equal(asked, 0);
+});
+
 test('one flies out of a garage by its ramp, into it again, and out of the rock', () => {
   const s = scene('straight');
   for (const speed of [2, 10, 50]) {
@@ -427,6 +441,20 @@ test('one flies out of a garage by its ramp, into it again, and out of the rock'
     const out = fly(s, 0, [-20, 0], [60, 0], 1, { seconds: 1 / 60, over: s.g.floors[0]!.depth + 0.3, rock: true, down });
     assert.ok(out.y > s.g.height, `${down} m/s down: ${out.y - s.g.height}`);
   }
+  // (nor through the roof of the ramp, when the way began over its opening)
+  for (const back of [3, 6]) {
+    const [a, b] = [s.toWorld(back, 0), s.toWorld(-back, 0)];
+    const end = new Vector3(b[0], s.terrain(...b) - 2, b[1]);
+    s.garages.stopFlight(new Vector3(a[0], s.terrain(...a) + 2, a[1]), end);
+    assert.ok(end.y >= s.terrain(...b), `from ${back} m before: ${end.y - s.g.height}`);
+  }
+  // (a road tunnel close to the garage stays free)
+  const [bySide, next] = [s.toWorld(22, 8), s.toWorld(21, 8)];
+  const into = new Vector3(next[0], s.g.height - 0.9, next[1]);
+  s.garages.stopFlight(new Vector3(bySide[0], s.g.height + 0.3, bySide[1]), into, () => true);
+  assert.equal(into.y, s.g.height - 0.9);
+  s.garages.stopFlight(new Vector3(bySide[0], s.g.height + 0.3, bySide[1]), into, () => false);
+  assert.ok(into.y >= s.terrain(...next));
   // (far from a garage a flight is left alone: it may go down into the tunnel of a road, and the ground is not asked for)
   const far = s.toWorld(400, 0);
   const to = new Vector3(far[0] + 1, s.g.height - 0.7, far[1]);

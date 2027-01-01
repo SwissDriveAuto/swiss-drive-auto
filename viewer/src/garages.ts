@@ -478,11 +478,33 @@ export class Garages implements Underground {
     return this.under(s, x, y, z) && s.built!.floors.groundAt(x, z, y + REACH, REACH + 4) !== undefined;
   }
 
-  /** Whether the way from `from` to `to` goes over an opening. */
-  private overOpening(from: Readonly<Vector3>, to: Readonly<Vector3>): boolean {
+  /** What who flies lands on near a garage: the roof of a hall that stands out of the ground, else the ground; undefined over an opening. */
+  private cover(x: number, z: number): number | undefined {
+    let roof: number | undefined;
+    for (const s of this.slots) {
+      // (not one far away: it would be built now, in the middle of a flight)
+      if (!within(s.box, x, z, 1) || !this.built(s)) continue;
+      if (within(s.hole, x, z) && insideRings(s.openings, x, z)) return undefined;
+      roof = this.roofOver(s, x, z) ?? roof;
+    }
+    return roof ?? this.terrainAt(x, z);
+  }
+
+  /** One step from `from`, outside of the rooms: it goes down only by an opening, or into a road tunnel; else it ends on the ground or on the roof. */
+  private landFlight(from: Readonly<Vector3>, to: Vector3, tunnel: ((p: Readonly<Vector3>) => boolean) | undefined): void {
+    const start = this.cover(from.x, from.z);
+    // (in the rock already: they come up)
+    if (start !== undefined && from.y <= start - BELOW) return;
     const n = Math.max(1, Math.ceil(Math.hypot(to.x - from.x, to.z - from.z) / FLY_ROOM));
-    for (let i = 0; i <= n; i++) if (this.hidesTerrain(from.x + ((to.x - from.x) * i) / n, from.z + ((to.z - from.z) * i) / n)) return true;
-    return false;
+    for (let i = 0; i <= n; i++) {
+      const [x, y, z] = [from.x + ((to.x - from.x) * i) / n, from.y + ((to.y - from.y) * i) / n, from.z + ((to.z - from.z) * i) / n];
+      const cover = this.cover(x, z);
+      if (cover === undefined ? !this.flies(x, y, z) : y >= cover) continue;
+      // here it goes under the street: in by an opening, and then not on into the rock, or through the ground
+      const end = this.cover(to.x, to.z);
+      if (end !== undefined && to.y < end && !(cover === undefined && this.flies(to.x, to.y, to.z)) && !tunnel?.(to)) to.y = end;
+      return;
+    }
   }
 
   /** Whether who flies at height y is in a garage: also close under a ceiling that is hardly below the street, where a vehicle (`holds`) never is. */
@@ -535,14 +557,12 @@ export class Garages implements Underground {
   /**
    * The walls and the floor stop also who flies in a garage, else they would come into the rock: `to`, the end of one step from `from`,
    * moves back into the rooms. Not who leaves by an opening, and not who is in the rock already: they come up.
+   * `tunnel`: whether a place is in the tunnel of a road; asked only where the step would end on the ground.
    */
-  stopFlight(from: Readonly<Vector3>, to: Vector3): void {
+  stopFlight(from: Readonly<Vector3>, to: Vector3, tunnel?: (p: Readonly<Vector3>) => boolean): void {
     if (!this.flies(from.x, from.y, from.z)) {
-      // from the street or the top of a ramp nobody dives into the rock, and into the rooms only by an opening. Away from a garage a flight is left alone
-      if (!this.at(from.x, from.z) && !this.at(to.x, to.z)) return;
-      const [before, ground] = [this.terrainAt(from.x, from.z), this.terrainAt(to.x, to.z)];
-      if (before === undefined || ground === undefined || to.y >= ground || from.y <= before - BELOW || this.hidesTerrain(to.x, to.z)) return;
-      if (!this.flies(to.x, to.y, to.z) || !this.overOpening(from, to)) to.y = ground;
+      // (away from a garage a flight is left alone)
+      if (this.at(from.x, from.z) || this.at(to.x, to.z)) this.landFlight(from, to, tunnel);
       return;
     }
     const [dx, dy, dz] = [to.x - from.x, to.y - from.y, to.z - from.z];
