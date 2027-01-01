@@ -20,7 +20,7 @@ export interface GamePasteHost {
   /** Gets the `paste` events, and says what has the focus. */
   page: Pick<Document, 'addEventListener' | 'activeElement' | 'body'>;
   container: Pick<Node, 'contains'>;
-  game: Pick<GameState, 'disposed' | 'scenery' | 'worldPkg' | 'nav' | 'races' | 'seats'>;
+  game: Pick<GameState, 'disposed' | 'scenery' | 'worldPkg' | 'nav' | 'races' | 'ride' | 'seats'>;
   /** The world's own frame; undefined: LV95. */
   projection(): LocalFrame | undefined;
   mapAt: NonNullable<PositionFrame['mapAt']>;
@@ -78,13 +78,14 @@ export function makeGamePaste(host: GamePasteHost): void {
   async function toPlace(seat: Seat, name: string): Promise<void> {
     const mine = last;
     const attempt = game.races?.run;
+    const ride = game.ride;
     const loading = t('map.nav.loading');
     if (!game.nav?.placeIndex) host.say(seat, loading);
     const places = await host.allPlaces();
     if (mine !== last || game.disposed) return;
     host.unsay(loading);
-    // (meanwhile the player opened something, left, or is in another attempt of a race, which this must not end)
-    if (!host.free() || !hasFocus() || !game.seats.includes(seat) || host.busy(seat) || game.races?.run !== attempt) return;
+    // (meanwhile the player opened something, left, got on or off a train, plays on a split screen without the keys, or is in another attempt of a race, which this must not end)
+    if (!host.free() || !hasFocus() || who() !== seat || host.busy(seat) || game.races?.run !== attempt || game.ride !== ride) return;
     if (!places) return host.say(seat, game.worldPkg?.manifest.map && game.nav ? game.nav.status() : t('game.map.none'));
     const from = seatPosition(seat);
     const place = places.named(name, from);

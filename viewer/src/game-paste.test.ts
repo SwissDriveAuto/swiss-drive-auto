@@ -21,7 +21,7 @@ const country: Place[] = [['Fernwald', k('town'), 90_000, 0, 5]];
 function setup({ seats = 1, late = false, pads = false }: { seats?: number; late?: boolean; pads?: boolean } = {}) {
   const index = new PlaceIndex(checkPlaces({ format: PLACES_FORMAT, version: 1, places }), undefined, { file: checkPlaces({ format: PLACES_FORMAT, version: 1, places: country }), reaches: () => false });
   const log: unknown[] = [];
-  const state = { free: true, busy: false, run: undefined as object | undefined, disposed: false };
+  const state = { free: true, busy: false, run: undefined as object | undefined, ride: undefined as object | undefined, disposed: false };
   let wait = (): void => undefined;
   const read = late ? new Promise<void>((done) => (wait = done)) : Promise.resolve();
   // (on the split screen the first one plays with a gamepad)
@@ -39,6 +39,7 @@ function setup({ seats = 1, late = false, pads = false }: { seats?: number; late
       worldPkg: { manifest: { map: {} } },
       nav: { placeIndex: late ? undefined : index, searchOnMap: (text: string) => log.push(['map', text]) },
       races: { get run() { return state.run; } },
+      get ride() { return state.ride; },
       seats: people,
     },
     projection: () => undefined,
@@ -59,7 +60,7 @@ function setup({ seats = 1, late = false, pads = false }: { seats?: number; late
     await new Promise((r) => setTimeout(r));
     return { taken: e.defaultPrevented, did: [...log] };
   };
-  return { paste, state, log, wait: () => wait(), gone, page, inGame };
+  return { paste, state, people, log, wait: () => wait(), gone, page, inGame };
 }
 
 test('coordinates of the map, a link and latitude with longitude teleport there, also to an area that is not loaded', async () => {
@@ -122,6 +123,21 @@ test('a race that was restarted while the places were read is not ended; the sam
     await new Promise((r) => setTimeout(r));
     assert.equal(g.log.length, again ? 1 : 2);
   }
+});
+
+test('a name that was looked up before the player got on a train or gave the keys to another one moves nobody', async () => {
+  for (const change of [(g: ReturnType<typeof setup>) => void (g.state.ride = {}), (g: ReturnType<typeof setup>) => void g.people.push({ ...g.people[0]!, desktop: { hasKeys: true } }) ]) {
+    const g = setup({ late: true, pads: true });
+    await g.paste('Örlau');
+    change(g);
+    g.wait();
+    await new Promise((r) => setTimeout(r));
+    assert.deepEqual(g.log, [t('map.nav.loading')]);
+  }
+});
+
+test('a height without sense brings nobody out of sight of the map', async () => {
+  assert.deepEqual((await setup().paste('2600120,1200340,1e100')).did, [['go', 0, 120, -340, '', { above: 20_000 }]]);
 });
 
 test('a second paste that is nothing takes back the one that waits', async () => {
