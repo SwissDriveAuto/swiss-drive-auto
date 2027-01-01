@@ -22,7 +22,8 @@
  *   fast stops it dead.
  * - Collision: three spheres along the body against the obstacle
  *   world (buildings and the house); a hit removes the speed into the wall
- *   and some of the rest, so the car stops or slides along. Steps of
+ *   and some of the rest, so the car stops or slides along (in a race it
+ *   always slides along: wall-slide.ts). Steps of
  *   1/120 s move at most 0.3 m at top speed, well under the sphere radius,
  *   so it never tunnels.
  * - Boost (ramps of a race): `startBoost` raises the speed along the heading
@@ -40,6 +41,7 @@ import type { CollisionWorld } from './collider.ts';
 import { RoofRide, type RoofGround } from './roofs.ts';
 import { StepMotion } from './step-motion.ts';
 import { TakeOff } from './take-off.ts';
+import { SLIDE, WallSlide } from './wall-slide.ts';
 
 export { CAR, KART, SURFACES, type Surface, type SurfaceGrip, type VehicleKind };
 
@@ -153,7 +155,8 @@ export interface DriveVehicle {
    * of races: open ground beside the roads, tracks, paths and squares is slow (car-specs.ts `raceGround`), and it leaves the ground
    * only where that falls below its height. Off: it stays fast on every ground (car-specs.ts `openGround`) and takes off
    * by its flight (take-off.ts). It counts on the ground only, so a change during a flight does nothing before the
-   * landing, and it changes how the vehicle speeds up and slows down, never its speed.
+   * landing, and it changes how the vehicle speeds up and slows down, never its speed. It also slides along what it hits
+   * (wall-slide.ts).
    */
   raceRules: boolean;
   readonly speed: number;
@@ -219,6 +222,7 @@ export class Vehicle implements DriveVehicle {
   boost: { target: number; rate: number; left: number } | undefined;
   raceRules = false;
   private readonly takeOff = new TakeOff();
+  private readonly slide = new WallSlide();
   readonly roof: RoofRide;
   private readonly env: VehicleEnv;
   private readonly motion: StepMotion<Vehicle>;
@@ -243,6 +247,7 @@ export class Vehicle implements DriveVehicle {
     this.steer = 0;
     this.boost = undefined;
     this.takeOff.reset();
+    this.slide.reset();
     const bare = this.wheelGround(nearY === Infinity ? 1e5 : nearY);
     const g = this.roof.place(this, nearY, bare?.height) ?? bare;
     this.position.y = g?.height ?? (Number.isFinite(nearY) ? nearY : 0);
@@ -319,7 +324,7 @@ export class Vehicle implements DriveVehicle {
     let vr = this.vx * rx + this.vz * rz;
     const surface = (this.surface = this.surfaceHere());
     const s = this.raceRules ? S.raceSurfaces[surface] : onSlope(S.openSurfaces[surface], S.surfaces[surface], steepness(this.pitch, this.roll));
-    const throttle = Math.max(-1, Math.min(1, input.throttle));
+    const throttle = this.slide.step(this, Math.max(-1, Math.min(1, input.throttle)), vf, dt, slides(this));
     this.airTime = this.grounded ? 0 : this.airTime + dt;
 
     // steering: the lock shrinks with speed; the wheels turn at a limited rate
@@ -402,7 +407,7 @@ export class Vehicle implements DriveVehicle {
     const oz = p.z;
     p.x += this.vx * dt;
     p.z += this.vz * dt;
-    collideBody(this, this.env, ox, oz, this.bottom, this.top, S, S.bodyCircles, 0.15, this.roof.rise);
+    collideBody(this, this.env, ox, oz, this.bottom, this.top, S, S.bodyCircles, 0.15, this.roof.rise, slides(this) ? this.slide : undefined);
 
     this.level = this.env.levelAt?.(p.x, p.z, p.y, this.level, !this.grounded);
     const g = this.wheelGround(p.y);
@@ -529,13 +534,18 @@ export function underRoof(v: Pick<DriveVehicle, 'position' | 'vy' | 'level'>, en
 /** Walls that push a body further than this in one step stand too close together for it, or pushed it through one of them, m. */
 const WEDGED = 0.3;
 
+/** Whether a vehicle slides along what it hits (wall-slide.ts). */
+export const slides = (v: Pick<DriveVehicle, 'raceRules'>): boolean => v.raceRules || SLIDE.freeDriving;
+
 /** Resolve the vehicle's overlapping body circles each fixed substep, before sampling wheels.
  * `rise`: how much the roof under the vehicle rises to a circle, which is lifted by it.
+ * `along`: it slides along what it hits.
  * Returns the normal impact speed for the rider's crash check. */
 export function collideBody(
   vehicle: DriveVehicle, env: VehicleEnv, ox: number, oz: number, bottom: Vector3, top: Vector3,
   body: { bodyLow: number; bodyRadius: number }, offsets: readonly number[], bounce: number,
   rise?: (x: number, y: number, z: number) => number,
+  along?: WallSlide,
 ): number {
   vehicle.hit = false;
   const world = env.obstacles;
@@ -590,6 +600,10 @@ export function collideBody(
   nz /= len;
   const vn = vehicle.vx * nx + vehicle.vz * nz;
   if (vn >= 0) return 0;
+  if (along) {
+    along.hit(vehicle, nx, nz, vn, bounce);
+    return -vn;
+  }
   // remove the speed into the wall (a little bounce) and lose some of the rest with the impact
   const tx = vehicle.vx - vn * nx;
   const tz = vehicle.vz - vn * nz;

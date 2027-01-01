@@ -88,6 +88,7 @@ export const SOURCES: readonly (readonly [files: string, ...needs: (Area | TestF
   // (a vehicle at a place of its own, and one that is half see-through)
   ['place-world.ts start-grid.ts see-through.ts', 'split-screen.spec.ts', 'split-race.spec.ts'],
   ['ramp-ride.ts', 'races'],
+  ['wall-slide.ts', 'drive', 'races'],
   // (no browser test has a garage under the ground: these say that all is as before without one; the rest is in their unit tests)
   ['garage.ts garages.ts garage-mesh.ts gone-walls.ts', 'drive', 'walk'],
   // on foot
