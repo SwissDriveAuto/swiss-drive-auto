@@ -826,7 +826,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     raceArea,
     useWorld(w) {
       scenery = worldPkg = w;
-      w.garages?.allow(garagesAllowed);
+      w.allowGarages(garagesAllowed);
       if (w.garages) w.garages.people = () => seats.flatMap((s) => (s.driving?.active ? s.driving.vehicle.position : (s.walker?.position ?? [])));
     },
     useWalker: (w) => void (seat.walker = w),
@@ -1205,7 +1205,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     openGarages(which) {
       if (which) {
         garagesAllowed = which;
-        worldPkg?.garages?.allow(which);
+        worldPkg?.allowGarages(which);
       }
       return worldPkg?.garages?.list ?? [];
     },
