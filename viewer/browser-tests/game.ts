@@ -124,6 +124,8 @@ export class Game {
       await this.until('V gets into the vehicle', (vt) => vt.driving?.active);
     }
     await this.vt((vt, p) => vt.placeCar(p.x, -p.y, (-(p.heading ?? 0) * Math.PI) / 180), at);
+    // one frame of the game: the player is where the vehicle is, and no longer at the start of a race they were put away from
+    await this.page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => done())));
   }
 
   /**

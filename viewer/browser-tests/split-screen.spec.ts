@@ -810,7 +810,10 @@ test('while that note is there, the button it names opens the split screen, and 
   await tap(game, 1, BUTTON.start);
   await game.until('the dialog is open', (vt) => vt.split.dialog.isOpen);
   await tap(game, 0, BUTTON.a);
+  // (two gamepads pressed within 100 ms count as one that shows up twice)
+  await expect(dialog(game).locator('.split-place').first()).toContainText('Pad 1');
   await tap(game, 1, BUTTON.a);
+  await expect(dialog(game).locator('.split-place').nth(1)).toContainText('Pad 2');
   await pressStart(game, 0);
   await game.until('two people drive', (vt) => vt.split.on && vt.seats.length === 2);
 });
