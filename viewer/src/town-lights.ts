@@ -15,6 +15,7 @@
 import type { Material } from 'three';
 import { isAirportCode } from '../../tools/map/airport-style.ts';
 import { FACADE_MATERIALS, FACADE_UNIT, GRAND_CODE, roomForWindows, unpackStyle, type FacadeMaterial } from '../../tools/map/facade-style.ts';
+import { shaderTables } from './shader-tables.ts';
 
 /** The share of the windows lit in the evening, per wall material, in a house as busy as most. */
 const LIT: Readonly<Record<FacadeMaterial, number>> = { plaster: 0.42, stone: 0.36, wood: 0.36, industrial: 0.2, modern: 0.46, shed: 0, block: 0.5, town: 0.46 };
@@ -34,10 +35,13 @@ export function homeLight(material: number, seed: number): number {
   return busy < AWAY ? 0 : LIT[FACADE_MATERIALS[material] ?? 'shed'] * (0.5 + busy);
 }
 
+const TABLES = shaderTables({ VT_LIT: FACADE_MATERIALS.map((m) => LIT[m]) });
+/** What `WINDOW_LIGHT_GLSL` reads. */
+export const WINDOW_LIGHT_UNIFORMS = TABLES.uniforms;
+
 /** The light of a building's rooms (`vtWindowLight`, black by day, is declared with the lamps' light, lamp-light.ts). */
 export const WINDOW_LIGHT_GLSL = /* glsl */ `
-const float VT_LIT[8] = float[8](${FACADE_MATERIALS.map((m) => f(LIT[m])).join(', ')});
-float vtHomeLight(int material, float seed) {
+${TABLES.glsl}float vtHomeLight(int material, float seed) {
   float busy = fract(seed * 0.618034);
   return busy < ${f(AWAY)} ? 0.0 : VT_LIT[material] * (0.5 + busy);
 }
@@ -94,6 +98,7 @@ export function townLightsOn(material: Material): void {
   const previousKey = material.customProgramCacheKey;
   material.onBeforeCompile = (shader, renderer) => {
     previous.call(material, shader, renderer);
+    Object.assign(shader.uniforms, WINDOW_LIGHT_UNIFORMS);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>${WINDOW_LIGHT_GLSL}${TOWN_LIGHTS_GLSL}`)
       .replace(

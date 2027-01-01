@@ -144,6 +144,8 @@ describe('the looks of the motorbike', () => {
     assert.ok(meshes(naked.root).length <= meshes(moto.root).length);
     assert.ok(triangles(naked.root) < 22_000, `${triangles(naked.root)} triangles`);
     naked.sync(make(), 0);
+    // (the shadow on the ground is wider than the bike)
+    naked.root.getObjectByName('ground-shade')!.removeFromParent();
     const size = new Box3().setFromObject(naked.root).getSize(new Vector3());
     assert.ok(size.x < 1.05 && size.y > 1.5 && size.y < 2 && size.z > 2 && size.z < 2.4, size.toArray().join(' '));
     for (const m of meshes(naked.root)) assert.ok([...m.geometry.getAttribute('position').array].every(Number.isFinite));

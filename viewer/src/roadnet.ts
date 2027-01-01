@@ -214,7 +214,11 @@ export class RoadNetwork {
   /** Junction patches (flat x, y, z: centre, then the ring) and the grid cells they cover. */
   private readonly junctions: (Float64Array | undefined)[] = [];
   private readonly junctionGrid = new Map<string, number[]>();
+  /** Per patch how far its ring is from its middle at most, m, squared. */
+  private readonly junctionReach: number[] = [];
   private readonly grid = new Map<string, number[]>();
+  /** How many segments in tunnels a cell has: most cells have none, and are asked about each tree and each parked car. */
+  private readonly tubeCells = new Map<string, number>();
   /** Per cell the ends of tubes past a node where they meet others at an angle: tube, but no road. */
   private readonly passages = new Map<string, Segment[]>();
   private readonly tiles = new Map<string, TileParts>();
@@ -280,12 +284,15 @@ export class RoadNetwork {
       let x1 = -Infinity;
       let z0 = Infinity;
       let z1 = -Infinity;
+      let reach = 0;
       for (let k = 0; k < j.points.length; k += 3) {
+        reach = Math.max(reach, (j.points[k]! - j.points[0]!) ** 2 + (j.points[k + 2]! - j.points[2]!) ** 2);
         x0 = Math.min(x0, j.points[k]!);
         x1 = Math.max(x1, j.points[k]!);
         z0 = Math.min(z0, j.points[k + 2]!);
         z1 = Math.max(z1, j.points[k + 2]!);
       }
+      this.junctionReach[i] = reach * 1.001 + 1e-6;
       bounds.minX = Math.min(bounds.minX, x0);
       bounds.minZ = Math.min(bounds.minZ, z0);
       bounds.maxX = Math.max(bounds.maxX, x1);
@@ -441,6 +448,10 @@ export class RoadNetwork {
         const at = list.indexOf(i);
         if (at >= 0) list.splice(at, 1);
         if (!list.length) this.grid.delete(k);
+        if (!s.tunnel) return;
+        const tubes = this.tubeCells.get(k)! - 1;
+        if (tubes) this.tubeCells.set(k, tubes);
+        else this.tubeCells.delete(k);
       });
       if (s.tunnel?.section.rise === 0) this.boxes--;
       this.segments[i] = undefined;
@@ -557,6 +568,7 @@ export class RoadNetwork {
       const list = this.grid.get(k);
       if (list) list.push(i);
       else this.grid.set(k, [i]);
+      if (s.tunnel) this.tubeCells.set(k, (this.tubeCells.get(k) ?? 0) + 1);
     });
     this.min.x = Math.min(this.min.x, s.ax, s.bx);
     this.min.z = Math.min(this.min.z, s.az, s.bz);
@@ -580,6 +592,7 @@ export class RoadNetwork {
 
   /** `forEachNear` for the tubes only, then their ends past the nodes where they meet (no road is there, `passage`). */
   forEachTube(x: number, z: number, r: number, fn: (s: Segment & { tunnel: NonNullable<Segment['tunnel']> }, passage: boolean) => void): void {
+    if (!this.tubesNear(x, z, r)) return;
     this.forEachNear(x, z, r, (s) => void (s.tunnel && fn(s as Parameters<typeof fn>[0], false)));
     if (!this.passages.size) return;
     const c = this.cell;
@@ -587,6 +600,18 @@ export class RoadNetwork {
     for (let cx = Math.floor((x - r) / c); cx <= Math.floor((x + r) / c); cx++)
       for (let cz = Math.floor((z - r) / c); cz <= Math.floor((z + r) / c); cz++) for (const s of this.passages.get(this.key(cx, cz)) ?? []) seen.add(s);
     for (const s of seen) fn(s as Parameters<typeof fn>[0], true);
+  }
+
+  /** Whether `forEachTube` may find anything within `r` m of (x, z). */
+  tubesNear(x: number, z: number, r = 0): boolean {
+    if (!this.tubeCells.size && !this.passages.size) return false;
+    const c = this.cell;
+    for (let cx = Math.floor((x - r) / c); cx <= Math.floor((x + r) / c); cx++)
+      for (let cz = Math.floor((z - r) / c); cz <= Math.floor((z + r) / c); cz++) {
+        const key = this.key(cx, cz);
+        if (this.tubeCells.has(key) || this.passages.has(key)) return true;
+      }
+    return false;
   }
 
   /** Closest point of segment `s` to (x, z). */
@@ -907,7 +932,7 @@ export class RoadNetwork {
   junctionAt(x: number, z: number, skip?: (y: number) => boolean): number | undefined {
     for (const i of this.junctionGrid.get(this.key(Math.floor(x / this.cell), Math.floor(z / this.cell))) ?? []) {
       const p = this.junctions[i];
-      if (!p) continue;
+      if (!p || (x - p[0]!) ** 2 + (z - p[2]!) ** 2 > this.junctionReach[i]!) continue;
       const n = p.length / 3 - 1;
       for (let k = 0; k < n; k++) {
         const a = 0;
@@ -929,6 +954,28 @@ export class RoadNetwork {
   /** Half the width of the road as drawn at distance `t` (0…1) along segment `s`, with its shoulder, m: a bridge's rails stand there. */
   drawnHalf(s: Segment, t: number): number {
     return (this.surfaces[s.line]?.ext ?? s.half) + this.widerAt(s, t);
+  }
+
+  /** How far the edge of the road is from its middle at distance `t` (0…1) along segment `s`, without the shoulder, m. */
+  edgeOf(s: Segment, t: number): number {
+    return s.half + this.widerAt(s, t);
+  }
+
+  /** The height of the road at distance `t` (0…1) along segment `s`, `u` m to the left of its middle. */
+  surfaceOn(s: Segment, t: number, u: number): number {
+    const surf = this.surfaces[s.line];
+    if (!surf) return s.ay + (s.by - s.ay) * t;
+    const { h, b } = profileAt(surf, s.s0 + t * s.length);
+    return h + b * u;
+  }
+
+  /** Every junction patch (its middle, then its ring; x, y, z each) in the grid cells within `r` m of (x, z), once. */
+  forEachJunction(x: number, z: number, r: number, fn: (patch: Float64Array) => void): void {
+    const c = this.cell;
+    const seen = new Set<number>();
+    for (let cx = Math.floor((x - r) / c); cx <= Math.floor((x + r) / c); cx++)
+      for (let cz = Math.floor((z - r) / c); cz <= Math.floor((z + r) / c); cz++) for (const i of this.junctionGrid.get(this.key(cx, cz)) ?? []) seen.add(i);
+    for (const i of seen) fn(this.junctions[i]!);
   }
 
   /** How much further each side of the road reaches at distance `t` (0…1) along segment `s` than its half width, m (below 0: less far). */

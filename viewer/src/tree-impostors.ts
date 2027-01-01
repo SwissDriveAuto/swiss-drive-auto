@@ -1,10 +1,13 @@
 /**
  * The middle step of the game look's vegetation: far trees as camera-facing
- * cards (impostors) with a tree picture made in code, from where the 3D trees
- * end (trees.ts) out to several kilometres, so forests keep a canopy
- * silhouette and texture from the air and at the horizon.
+ * cards (impostors) with a picture of a tree, from where the 3D trees end
+ * (trees.ts) out to several kilometres, so forests keep a canopy silhouette
+ * and texture from the air and at the horizon.
  *
- * - **Pictures** (`impostorAtlas`): one RGBA atlas of 2 × 2 cells, the
+ * - **Pictures of the near trees** (`setPictures`, tree-pictures.ts): taken by
+ *   the game itself once the near trees have real leaves. These cards are so
+ *   like the trees that they begin at `PICTURED` instead of far away.
+ * - **Painted pictures** (`impostorAtlas`), without those and in winter: one RGBA atlas of 2 × 2 cells, the
  *   broadleaf and the conifer of trees.ts seen from the side and from above,
  *   ray-cast analytically from the same shapes (masses of leaves as bumps,
  *   layers of branches). Colour in one texture, the surface normal (in the card's frame)
@@ -47,6 +50,8 @@ import { SNOW_GLSL } from './ground-material.ts';
 import { hash } from './procedural.ts';
 import { SNOW_UP_GLSL } from './snow-cover.ts';
 import { BAND, CROWN_LOBES, CellSet, DENSITY_GLSL, STRIDE, TWIG_SNOW, cellSphere, coniferTiers, countBelow, instanceAttributes, leafColour, needleColour, treeDensity, type Box2, type TreeBudget, type TreeCell, type TreeSource, type TreeUniforms, type TreeView } from './trees.ts';
+import { patchPictureCards, type TreePictures } from './tree-pictures.ts';
+import { still } from './still.ts';
 
 /** Side of one picture of the atlas, px. */
 export const IMPOSTOR_CELL = 128;
@@ -453,6 +458,8 @@ export class ImpostorLayer {
   private readonly pictures: Partial<Record<'leafy' | 'bare', { colour: DataTexture; normal: DataTexture }>> = {};
   /** The broadleaf trees stand without leaves. */
   private bare = false;
+  /** Those of the trees with real leaves (tree-pictures.ts); not this layer's to free. */
+  private photographed: TreePictures | undefined;
   /** The pictures shown. */
   private readonly atlas: { vtAtlasC: { value: DataTexture | null }; vtAtlasN: { value: DataTexture | null } } = { vtAtlasC: { value: null }, vtAtlasN: { value: null } };
   private readonly cells: CellSet;
@@ -461,6 +468,7 @@ export class ImpostorLayer {
   /** `uniforms`: the 3D trees' (eye and budget), shared; `fade`: the edge fade of lighting.ts. */
   constructor(uniforms: TreeUniforms, fade?: (m: Material) => void) {
     this.root.name = 'tree-cards';
+    still(this.root);
     this.quad = new InstancedBufferGeometry();
     this.quad.setAttribute('position', new BufferAttribute(new Float32Array([-0.5, -0.5, 0, 0.5, -0.5, 0, 0.5, 0.5, 0, -0.5, 0.5, 0]), 3));
     this.quad.setIndex([0, 1, 2, 0, 2, 3]);
@@ -468,6 +476,10 @@ export class ImpostorLayer {
     this.material.name = 'tree-cards';
     this.material.onBeforeCompile = (shader: WebGLProgramParametersWithUniforms, renderer: WebGLRenderer) => {
       Object.assign(shader.uniforms, uniforms, this.atlas);
+      if (this.likeNear) {
+        patchPictureCards(shader, !!renderer.getContext().getContextAttributes()?.antialias);
+        return;
+      }
       shader.vertexShader = shader.vertexShader
         .replace('#include <common>', `#include <common>${VERTEX_HEAD}`)
         .replace('#include <beginnormal_vertex>', 'vec3 objectNormal = vec3(0.0, 0.0, 1.0);')
@@ -482,7 +494,7 @@ export class ImpostorLayer {
         shader.fragmentShader = `${msaa}#define VT_BARE_TREES\n${shader.fragmentShader.replace('#include <common>', `#include <common>${BARE_ALPHA_GLSL}`)}`;
       }
     };
-    this.material.customProgramCacheKey = () => (this.bare ? 'vt-tree-cards-bare' : 'vt-tree-cards');
+    this.material.customProgramCacheKey = () => (this.bare ? 'vt-tree-cards-bare' : this.likeNear ? 'vt-tree-cards-photo' : 'vt-tree-cards');
     fade?.(this.material);
     this.cells = new CellSet(
       'card',
@@ -507,12 +519,33 @@ export class ImpostorLayer {
   setBare(bare: boolean): void {
     if (bare === this.bare) return;
     this.bare = bare;
+    this.change();
+  }
+
+  /** Shows the trees as they are close by (`takeTreePictures`), or the painted ones (undefined), at the next update. */
+  setPictures(pictures: TreePictures | undefined): void {
+    if (pictures === this.photographed) return;
+    this.photographed = pictures;
+    if (!this.bare) this.change();
+  }
+
+  /** The cards look like the near trees: they may stand close to the camera. */
+  get likeNear(): boolean {
+    return !!this.photographed && !this.bare;
+  }
+
+  private change(): void {
     this.atlas.vtAtlasC.value = this.atlas.vtAtlasN.value = null;
     this.material.needsUpdate = true;
   }
 
   /** The pictures of the season, painted at first use. */
   private showPictures(): void {
+    if (this.likeNear) {
+      this.atlas.vtAtlasC.value = this.photographed!.colour;
+      this.atlas.vtAtlasN.value = this.photographed!.normal;
+      return;
+    }
     const look = this.bare ? 'bare' : 'leafy';
     let p = this.pictures[look];
     if (!p) {
@@ -525,6 +558,7 @@ export class ImpostorLayer {
 
   /** Plants, thins and drops the cells of the card step (after the 3D trees' update, which sets the shared uniforms); returns the time spent planting. */
   update(view: TreeView, b: TreeBudget, src: TreeSource, budgetMs = 2): number {
+    if (b.solid !== this.budget?.solid) this.cells.refresh();
     this.budget = b;
     this.root.visible = b.impostors > 0;
     if (!b.impostors) {
@@ -532,7 +566,7 @@ export class ImpostorLayer {
       return 0;
     }
     if (!this.atlas.vtAtlasC.value) this.showPictures();
-    const inner = b.radius * BAND;
+    const inner = b.solid * BAND;
     return this.cells.update(view, b.impostors, (near, far) => (far < inner || near >= b.impostors ? 0 : treeDensity(Math.max(near, inner), b)), src, budgetMs);
   }
 
@@ -561,6 +595,8 @@ export class ImpostorLayer {
     geo.boundingSphere = cellSphere(cell.box, [list], 4);
     const mesh = new Mesh(geo, this.material);
     mesh.name = `tree-cards/${cell.id}`;
+    // (only the pictures of the near trees ask for shadows)
+    mesh.receiveShadow = true;
     mesh.matrixAutoUpdate = false;
     mesh.userData.list = list;
     this.root.add(mesh);
@@ -571,7 +607,7 @@ export class ImpostorLayer {
     const b = this.budget!;
     for (const mesh of cell.meshes) {
       const geo = mesh.geometry as InstancedBufferGeometry;
-      geo.instanceCount = near >= b.impostors ? 0 : countBelow(mesh.userData.list as Float32Array, treeDensity(Math.max(near, b.radius * BAND), b));
+      geo.instanceCount = near >= b.impostors ? 0 : countBelow(mesh.userData.list as Float32Array, treeDensity(Math.max(near, b.solid * BAND), b));
       mesh.visible = geo.instanceCount > 0;
     }
   }

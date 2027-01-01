@@ -3,6 +3,7 @@ import { describe, it } from 'node:test';
 import { BoxGeometry, Group, Matrix4, Mesh, MeshLambertMaterial, Raycaster, Vector3 } from 'three';
 import { mergeFurniture, prepareHinges, prepareInterior } from './interior.ts';
 import { computeSpawn } from './spawn.ts';
+import { standsStill } from './sun-shadow.ts';
 import { samplePlan } from './test-helpers.ts';
 
 describe('optional house interior', () => {
@@ -25,13 +26,18 @@ describe('optional house interior', () => {
     assert.ok(Math.abs(pivot.rotation.y) < 0.01);
   });
 
-  it('opens a door of the house itself, whose matrices do not update by themselves', () => {
+  it('opens a door of the house itself, which stands still but for its doors', () => {
     const house = new Group(), pivot = new Group();
     pivot.userData.door = { center: [0, 0, 0], angle: 1.5, radius: 1 };
     house.add(pivot);
     house.updateMatrixWorld(true);
     house.traverse((o) => (o.matrixAutoUpdate = false));
     const doors = prepareHinges(house);
+    // (else its shadow would stay where the door was: sun-shadow.ts)
+    const leaf = new Group();
+    leaf.matrixAutoUpdate = false;
+    pivot.add(leaf);
+    assert.deepEqual([standsStill(leaf), house.matrixAutoUpdate], [false, false]);
     doors.update(new Vector3(5, 0, 0), 1);
     assert.equal(pivot.rotation.y, 0);
     doors.update(new Vector3(0.5, 0, 0), 1);

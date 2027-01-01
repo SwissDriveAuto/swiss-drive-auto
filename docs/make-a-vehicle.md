@@ -91,13 +91,20 @@ The game adds the rider. Do not put a person in the file.
 | `paint` | Necessary. The painted parts: the player chooses the colour in the settings. A plain colour without an image. Your colour is the one that the player sees first. |
 | `headlight` | Necessary. The lamps in front. |
 | `taillight` | Necessary. The lamps behind. They shine at night and when the vehicle brakes. |
-| `glass` | Not necessary. Windows and mirrors: the sky shows in them. Dark glass that one cannot look through hides the empty inside. |
+| `glass` | Not necessary. Windows: the sky shows in them. Dark glass that one cannot look through hides the empty inside. With an inside, make the glass see-through (Blender: Alpha, 0.4 to 0.7). |
 
-All other materials may have any name. Give shiny things (metal) a small roughness and dull things (rubber, plastic) a large one.
+All other materials may have any name. The game looks at two of their values:
+
+- **Roughness.** Up to 0.3 the surface shines like varnish (black trim, plastic lamps), from 0.6 it is dull (rubber, cloth).
+- **Metallic.** With a roughness of at most 0.3 it is bare metal, which mirrors the sky (rims, exhausts). Everything else gets 0.
+
+**Shade in the gaps.** A vehicle looks more real when little light reaches its gaps and corners. Bake that light into the colours of the points (Blender: a colour attribute). On dull surfaces multiply the colour with it. On `paint` and on what shines put it into the alpha of the colour, 1 for all of the light: the game then darkens only the light from the sky there, not that of the sun. Below 0.6 m the game adds the shade of the vehicle itself. [ghepardo.mjs](../tools/object/vehicles/ghepardo.mjs) does all of this.
+
+**A driver.** You may put a simple driver behind the glass of a car. Do not make the face of a real person.
 
 ## Vehicles that come with the game
 
-They are in `viewer/public/models/vehicles/<id>/`, with a line in `index.json` there and a line in [CREDITS.md](../CREDITS.md). The two first ones are made by scripts, which you can use as an example: `tools/object/vehicles/marmotta.mjs` (a car) and `tools/object/vehicles/lucertola.mjs` (a motorbike).
+They are in `viewer/public/models/vehicles/<id>/`, with a line in `index.json` there and a line in [CREDITS.md](../CREDITS.md). Scripts make them, which you can use as an example: `tools/object/vehicles/marmotta.mjs` (a car), `tools/object/vehicles/lucertola.mjs` (a motorbike) and `tools/object/vehicles/ghepardo.mjs` (a car made from a free model of somebody else: fewer triangles, no logo, our own size). A host chooses which one a new player drives: the option `defaults` of the game ([viewer/ENGINE.md](../viewer/ENGINE.md)).
 
 ## A new kind of vehicle
 

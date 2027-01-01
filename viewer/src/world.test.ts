@@ -24,6 +24,27 @@ describe('composite world', () => {
     assert.deepEqual(world.built, ['low', 'high']);
   });
 
+  it('sees parts that come and go where it has looked before, also through a view of some of them', () => {
+    const world = new CompositeWorld();
+    const box = (x: number) => ({ min: { x, y: 0, z: 0 }, max: { x: x + 10, y: 10, z: 10 } });
+    const houses = world.subset((n) => n.startsWith('house'));
+    const both = (x: number): (number | undefined)[] => [world, houses].map((w) => w.groundAt(x, 5, 9, 9));
+    assert.deepEqual(both(5), [undefined, undefined]);
+    world.add({ name: 'house 1', box: box(0), make: () => fake(3) });
+    world.add({ name: 'street', box: box(0), make: () => fake(4) });
+    assert.deepEqual(both(5), [4, 3]);
+    houses.add({ name: 'house 2', box: box(20), make: () => fake(5) });
+    assert.deepEqual([...both(25), ...both(5)], [5, 5, 4, 3]);
+    world.remove('street');
+    world.remove('house 2');
+    assert.deepEqual([...both(25), ...both(5)], [undefined, undefined, 3, 3]);
+    // and all along a line that is longer than what is kept, and at more places than are kept
+    for (let k = 1; k < 9; k++) world.add({ name: `house ${k + 2}`, box: box(100 * k), make: () => ({ ...fake(k), blocks: () => k === 8 }) });
+    assert.ok(world.blocks(new Vector3(-50, 5, 5), new Vector3(900, 5, 5)));
+    assert.ok(!world.blocks(new Vector3(-50, 5, 5), new Vector3(790, 5, 5)));
+    for (let turn = 0; turn < 2; turn++) for (let k = 1; k < 9; k++) assert.equal(world.groundAt(100 * k + 5, 5, 9, 9), k);
+  });
+
   it('combines pushes from the parts the capsule touches', () => {
     const world = new CompositeWorld();
     const box = { min: { x: 0, y: 0, z: 0 }, max: { x: 10, y: 10, z: 10 } };

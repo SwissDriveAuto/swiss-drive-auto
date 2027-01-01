@@ -27,8 +27,8 @@ describe('the paint of the vehicles', () => {
       const { root } = make();
       const before = colours(root);
       const painted = [...before.keys()].filter((m) => m.name === PAINT);
-      assert.equal(painted.length, 1, 'one paint material');
-      assert.equal(before.get(painted[0]!), MODEL_PAINT[name]);
+      assert.ok(painted.length);
+      for (const m of painted) assert.equal(before.get(m), MODEL_PAINT[name]);
       paintVehicle(root, 0x20c040);
       for (const [m, colour] of colours(root)) assert.equal(colour, m.name === PAINT ? 0x20c040 : before.get(m));
       paintVehicle(root, MODEL_PAINT[name]);

@@ -6,7 +6,7 @@ import type { ObjectPlace } from './standard.ts';
 
 /** The first JSON block after this heading of the guide. */
 const guide = readFileSync(path.resolve(import.meta.dirname, '../../docs/make-an-object.md'), 'utf8');
-const example = guide.slice(guide.indexOf('\n## An underground garage\n')).match(/```json\n([\s\S]*?)```/)![1]!;
+const [example, levels] = [...guide.slice(guide.indexOf('\n## An underground garage\n')).matchAll(/```json\n([\s\S]*?)```/g)].map((m) => m[1]!);
 export const EXAMPLE = JSON.parse(`{${example}}`) as { kind: 'landmark'; real: true; place: ObjectPlace; collision: 'none'; garage: ObjectGarage };
 
 const CASTELLO_HALL: Omit<ObjectGarageFloor, 'depth'> = {
@@ -40,11 +40,47 @@ export const CASTELLO: { place: ObjectPlace & { height: number }; garage: Object
   },
 };
 
+/** The second one: a level way in, and a ramp between two halls. */
+export const LEVELS = { ...EXAMPLE, ...(JSON.parse(`{${levels}}`) as { garage: ObjectGarage }) };
+
+/** A made-up garage with two halls, a ramp from the ground to the first one, and a ramp from there to the second one. */
+export const TWO_HALLS: { place: ObjectPlace & { height: number }; garage: ObjectGarage } = {
+  place: { map: 'lv95', at: [2600000, 1200000], heading: 180, height: 500 },
+  garage: {
+    parapet: 1,
+    floors: [3, 6].map((depth) => ({
+      depth,
+      clear: 2.4,
+      outline: [[-30, -12], [30, -12], [30, 12], [-30, 12]],
+      lamps: [-4.6, 4.6],
+      rows: [
+        { from: [-28, -7], to: [22, -7], count: 20, length: 5, pillarEvery: 4 },
+        { from: [22, 7], to: [-20, 7], count: 17, length: 5, pillarEvery: 4 },
+      ],
+    })),
+    ways: [{ shape: 'straight', from: [54, 0], to: [30, 0], width: 6, floor: 0 }],
+    ramps: [{ from: [12, 0], to: [-11, 0], width: 3.6, floor: 1 }],
+    stairs: [{ at: [-26, 5.5], width: 2.6, length: 7.4, up: '+z' }],
+  },
+};
+
+/** A made-up garage with a round ramp between two halls: the first lies on its left, the second, deeper one on its right. */
+export const TWO_SIDES: { place: ObjectPlace & { height: number }; garage: ObjectGarage } = {
+  place: { map: 'lv95', at: [2600000, 1200000], heading: 180, height: 500 },
+  garage: {
+    parapet: 1,
+    floors: [
+      { depth: 3.2, clear: 2.5, outline: [[-60, -13], [-8, -13], { around: [0, 0], radius: 13.6, from: 130, to: 230 }, [-8, 24], [-60, 24]], lamps: [-5, 8], rows: [{ from: [-20, 19], to: [-55, 19], count: 14, length: 5, pillarEvery: 3 }] },
+      { depth: 6.2, clear: 2.5, outline: [[60, -24], [3, -24], { around: [0, 0], radius: 13.6, from: 80, to: -70 }, [5, 15], [60, 15]], lamps: [-8, 8] },
+    ],
+    ways: [{ shape: 'round', around: [0, 0], core: 4.2, divider: 9.2, outside: 13.6, top: [100, 170], landings: [[140, 215], [-10, 60]] }],
+  },
+};
+
 /**
  * A supermarket with its car park below it, after a real one, at an invented place: one drives in level from the open car
  * park at its side, at 290.5 m, and nothing goes down. The way in, this height and the free height are real, the outline and
- * the rows are invented. The ground of the map over it is 10 m higher. No version knows a level way in yet, and its fields
- * are only a guess: this shows that the other fields have room for it, and what happens until then.
+ * the rows are invented. The ground of the map over it is 10 m higher.
  */
 export const LEVEL_WAY = { shape: 'level', from: [38, -12], to: [30, -12], width: 6, floor: 0 } as const;
 export const MARKET: { place: ObjectPlace & { height: number }; garage: ObjectGarage } = {
@@ -64,6 +100,6 @@ export const MARKET: { place: ObjectPlace & { height: number }; garage: ObjectGa
         ],
       },
     ],
-    ways: [],
+    ways: [LEVEL_WAY],
   },
 };

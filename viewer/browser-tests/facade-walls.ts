@@ -31,12 +31,15 @@ const camera = new OrthographicCamera(0, WALL.length, WALL.height, 0, 1, 1000);
 camera.position.z = 200;
 /** The light of the rooms: black by day. */
 const rooms = { value: new Color(0, 0, 0) };
+/** 1: as with the photographs (photo-surfaces.ts), which also bring the rooms behind the windows. */
+const photos = { value: 0 };
 const mats = createFacadeMaterials(1, (m) => {
   // the place in the world and the light of the windows, as lighting.ts gives them
   const compile = m.onBeforeCompile.bind(m);
   m.onBeforeCompile = (shader, r) => {
     compile(shader, r);
     shader.uniforms.vtWindowLight = rooms;
+    shader.uniforms.vtPhotoOn = photos;
     shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vtWorldPos;').replace('#include <project_vertex>', '#include <project_vertex>\nvtWorldPos = transformed;');
     shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vtWorldPos;\nuniform vec3 vtWindowLight;');
   };
@@ -173,6 +176,27 @@ export function lights(w: MadeWall): { lit: number; beside: number } {
   }
   return { lit, beside };
 }
+/** How many pixels of a wall the rooms behind its windows change, seen from 100 m to its left (200 m away), and in how many they show something else from as far to its right. */
+export function behind(w: MadeWall): { rooms: number; turned: number } {
+  const [left, right] = [-100, 100].map((x) => {
+    camera.position.x = x;
+    [camera.left, camera.right] = [-x, WALL.length - x];
+    camera.updateProjectionMatrix();
+    // (without the rooms: what the panes mirror, which is another part of the sky from each place)
+    const [plain, seen] = [0, 1].map((on) => ((photos.value = on), draw(w)));
+    return Array.from(seen!, (v, i) => v - plain![i]!);
+  });
+  photos.value = 0;
+  camera.position.x = 0;
+  [camera.left, camera.right] = [0, WALL.length];
+  camera.updateProjectionMatrix();
+  const count = (of: (i: number) => number) => {
+    let n = 0;
+    for (let i = 0; i < left!.length; i += 4) if (Math.abs(of(i)) + Math.abs(of(i + 1)) + Math.abs(of(i + 2)) > 24) n++;
+    return n;
+  };
+  return { rooms: count((i) => left![i]!), turned: count((i) => left![i]! - right![i]!) };
+}
 /** A picture of the wall, to look at. */
 const canvasOf = (w: MadeWall): string => (draw(w), renderer.domElement.toDataURL());
-Object.assign(window, { openings, openShare, wallColour, plainHeight, lights, canvasOf });
+Object.assign(window, { openings, openShare, wallColour, plainHeight, lights, behind, canvasOf });

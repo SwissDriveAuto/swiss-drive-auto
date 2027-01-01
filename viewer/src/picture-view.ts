@@ -14,11 +14,11 @@ export type PictureGraphics = 'picture' | 'mine' | 'best';
 export const PICTURE_GRAPHICS: readonly PictureGraphics[] = ['picture', 'mine', 'best'];
 
 /** The best of each option that is about the quality only. */
-const BEST = { quality: QUALITIES.indexOf('high'), resolution: 1, treeDetail: 0, grassDetail: 0, farBuildings: true, shadows: true, sky: true, antialias: true } as const satisfies Partial<PictureOptions>;
+const BEST = { quality: QUALITIES.indexOf('high'), resolution: 1, treeDetail: 0, grassDetail: 0, surfaces: true, photoLeaves: true, pavements: true, streetDetails: true, softShade: true, farBuildings: true, shadows: true, sky: true, photoSky: true, waterMirror: true, antialias: true } as const satisfies Partial<PictureOptions>;
 const GRAPHICS = Object.keys(BEST) as (keyof typeof BEST)[];
 
 /** The parts of the view that the player can change in an opened picture. */
-export const SCENE_OPTIONS = ['night', 'snowing', 'xmasEdition', 'treeSeason', 'trees', 'parkedCars', 'groundLook', 'buildingLook'] as const satisfies readonly PictureOption[];
+export const SCENE_OPTIONS = ['night', 'evening', 'snowing', 'xmasEdition', 'treeSeason', 'trees', 'parkedCars', 'groundLook', 'buildingLook'] as const satisfies readonly PictureOption[];
 export type SceneOption = (typeof SCENE_OPTIONS)[number];
 export type SceneChanges = Partial<Pick<PictureOptions, SceneOption>>;
 
@@ -31,6 +31,8 @@ const only = (o: Partial<PictureOptions>, keep: (k: PictureOption) => boolean): 
 export function viewOptions(recipe: Partial<PictureOptions>, mine: PictureOptions, graphics: PictureGraphics, changes: SceneChanges): Partial<PictureOptions> {
   const isGraphics = (k: PictureOption): boolean => (GRAPHICS as readonly PictureOption[]).includes(k);
   return {
+    // (a picture from before this option says nothing about it, and has no evening light)
+    evening: false,
     ...only(recipe, (k) => !NOT_SHOWN.includes(k)),
     ...(graphics === 'mine' ? only(mine, isGraphics) : graphics === 'best' ? BEST : {}),
     ...changes,

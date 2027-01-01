@@ -3,7 +3,7 @@
  * nearest station with room for it, and those on their way. A train is a place on its route and a run (train-motion.ts):
  * out of sight it costs a few sums a frame. All cars of one shape are one instanced draw call for each level of detail.
  */
-import { DynamicDrawUsage, Group, InstancedMesh, Matrix4, Vector3, type Material } from 'three';
+import { DynamicDrawUsage, Group, InstancedMesh, Matrix4, Sphere, Vector3, type Material } from 'three';
 import type { CollisionWorld } from './collider.ts';
 import { placeOn, RAIL_TOP, sinkAt, type Place, type RailNet } from './rail-paths.ts';
 import { besideWay, extended, inTunnel, routeThrough, turnedRoute, speedLimit, standAt, type Route } from './rail-routes.ts';
@@ -488,8 +488,8 @@ export class Trains implements CollisionWorld {
       m = new InstancedMesh(t.model.shapes[shape]![level], this.material, 128);
       m.instanceMatrix.setUsage(DynamicDrawUsage);
       m.name = key;
-      // the trains spread over kilometres
-      m.frustumCulled = false;
+      // (the trains spread over kilometres: always in view)
+      m.boundingSphere = new Sphere(undefined, 1e9);
       m.castShadow = level === 'near';
       m.receiveShadow = true;
       this.meshes.set(key, m);

@@ -43,7 +43,7 @@ To send it, pack the folder as a zip. The zip and its content have at most 30 MB
 | `bench`, `street-lamp`, `traffic-light`, `street-furniture` (bins, bollards, racks, signs) | 1,500 | 3 | 2 | 256 px | 500 kB |
 | `bus-stop`, `fountain`, `playground`, `garden`, `animal`, `structure` (cranes, pylons, towers), `other` | 5,000 | 5 | 4 | 512 px | 2 MB |
 | `landmark` (one famous building or monument) | 30,000 | 8 | 4 | 1024 px | 5 MB |
-| `vehicle` (a car or a motorbike, [with rules of its own](make-a-vehicle.md)) | 20,000 | 12 | 2 | 512 px | 2 MB |
+| `vehicle` (a car or a motorbike, [with rules of its own](make-a-vehicle.md)) | 40,000 | 12 | 2 | 512 px | 2 MB |
 
 These are the largest values. Use less when you can: a good bench needs 100 to 700 triangles. `other` is for everything without a kind of its own.
 
@@ -292,30 +292,65 @@ This is one hall of 50 × 18 m in front of the building, with 28 places. One dri
 | `floors[].rows` | Optional. Parking places side by side: their open ends are on the line, and they lie to the left of it. `count` places, each `length` deep. `pillarEvery: 3` puts a solid pillar at the open end after every third place |
 | `floors[].lamps` | Optional. The z of each row of lamps. The rows go along x. At most 4 rows in the whole garage |
 | `ways` | 1 to 4 ways in for vehicles, each with a `shape`. See below |
+| `ramps` | Optional, at most 6. Straight ramps inside the halls, from one floor to the next. See below |
 | `stairs` | Optional, at most 4. A box in the hall with a flight of steps for each floor, one beside the other along x. `at` is its middle, `up` (`+z` or `-z`) the side where one comes out at the ground. The doors are in the middle of its two ends |
 | `parapet` | The height of the low walls around the openings, 0 to 1.5 m. 0 when your model has its own |
 | `ground` | Optional. How much higher than the height 0 of the model the ground over the garage is. Without it: 0. When the building stands 2 m lower than the square with the ramp, write 2 |
 | `at`, `turn` | Optional. A frame of its own for the garage when it is not parallel to the building: its middle, and how many degrees it is turned against the clock. All other points are then in this frame |
 | `noWalls` | Optional. Areas (lists of corners) where the map shows walls of the garage itself on the street, and where they must go |
 
-**The ways in:**
+**The ways in:** a ramp from the ground, straight or round, or a level way.
 
 - `{ "shape": "straight", "from": [x, z], "to": [x, z], "width": 6, "floor": 0 }` goes from the ground down to the edge of a floor. `floor` is its number in `floors`; the first is 0. It ends at a right angle to a straight side of the hall.
-- `{ "shape": "round", "around": [x, z], "core": 4.2, "divider": 9.2, "outside": 13.6, "top": [100, 185], "landing": [80, 158] }` is a spiral with two lanes in a disc beside the halls. It goes down against the clock, to all floors. `core`, `divider` and `outside` are the radii of the inner wall, the line between the lanes and the outer wall. `top` is where one drives in, `landing` where one drives into each hall. The outline of each floor goes around the disc with an arc of the same radius. Optional: `street` (a line `{ "from", "to" }` from the side -x to the side +x; the ground stays closed to the left of it, and one drives in from there) and `rim` (a flat border around the hole, m).
+- `{ "shape": "level", "from": [x, z], "to": [x, z], "width": 6, "floor": 0 }` is a road as high as the floor of the hall: at the side of a hill, or into the hall below a building. It goes from the open ground to the edge of the hall, at a right angle to it, and is at least 3 m long. It is open to the sky: the game takes the ground of the map away over it, and puts walls beside it and over the door where the ground is higher. So begin (`from`) where the real ground is as high as the floor, and end (`to`) at the door.
+- `{ "shape": "round", "around": [x, z], "core": 4.2, "divider": 9.2, "outside": 13.6, "top": [100, 185], "landing": [80, 158] }` is a spiral with two lanes in a disc beside the halls. It goes down against the clock, to all floors. `core`, `divider` and `outside` are the radii of the inner wall, the line between the lanes and the outer wall. `top` is where one drives in, `landing` where one drives into each hall. The outline of each floor goes around the disc with an arc of the same radius. The halls need not have the same outline. When they lie on different sides of the ramp, write `"landings": [[140, 215], [-10, 60]]` in place of `landing`, with one for each floor. Optional: `street` (a line `{ "from", "to" }` from the side -x to the side +x; the ground stays closed to the left of it, and one drives in from there) and `rim` (a flat border around the hole, m).
 
-Other shapes come later: a ramp between two floors, and a level way in at the side of a hill. The check refuses a shape or a field that it does not know, so no game opens a garage that it understands only in part.
+**From floor to floor:** `"ramps": [{ "from": [12, 0], "to": [-11, 0], "width": 3.6, "floor": 1 }]` is a straight ramp from the floor above down to `floors[1]`. `from` is where it begins on the floor above, `to` where it ends. It lies inside both halls, not at their edge. The game makes the hole in the floor and a low wall of 0.2 m on each side of the ramp, on both floors. The room under the ramp is closed. A car drives down and up on it, so one ramp is enough; write two when the real garage has one for each direction.
+
+**An example with both:** a car park of two floors behind the wall of a hill. One drives in level to the first floor, and down a ramp to the second.
+
+```json
+"garage": {
+  "ground": 6,
+  "floors": [
+    {
+      "depth": 0,
+      "clear": 2.5,
+      "outline": [[-30, -12], [30, -12], [30, 12], [-30, 12]],
+      "lamps": [0],
+      "rows": [{ "from": [-26, -7], "to": [22, -7], "count": 19, "length": 5, "pillarEvery": 3 }]
+    },
+    {
+      "depth": 3,
+      "clear": 2.5,
+      "outline": [[-30, -12], [30, -12], [30, 12], [-30, 12]],
+      "lamps": [0],
+      "rows": [{ "from": [-26, -7], "to": [22, -7], "count": 19, "length": 5, "pillarEvery": 3 }]
+    }
+  ],
+  "ways": [{ "shape": "level", "from": [38, 0], "to": [30, 0], "width": 6, "floor": 0 }],
+  "ramps": [{ "from": [13, 6], "to": [-9, 6], "width": 4, "floor": 1 }],
+  "parapet": 1
+}
+```
+
+With a level way in, `ground` is the height of the hill over the hall, here 6 m above the road. For a hall below a building on flat ground, write at least the free height and 0.5 m more: then the building lies over it. Where the ground of the map is lower than the ceiling, the game shows a plain roof and plain walls of concrete around the hall; your model hides them when it stands around them.
+
+The check refuses a shape or a field that it does not know, so no game opens a garage that it understands only in part.
 
 **What the check asks for:**
 
-- A ramp has at most 20 %. A straight one is flat over its first and last 1.5 m: for a drop of 3.2 m it is at least 19 m long.
+- A ramp has at most 20 %, also between two floors. A straight one is flat over its first and last 1.5 m: for a drop of 3.2 m it is at least 19 m long.
 - The free height is at least 2.1 m: the body of a car in the game reaches that high. At the foot of a straight ramp, a car still points down and needs more: 2.4 m for a slope of 15 %, 2.46 m for 20 %. A round ramp needs 2.2 m under the edge of the street.
 - A lane is at least 2.5 m wide, in a round ramp 3 m. The middle of its inner lane is at least 5 m from the middle of the ramp.
-- The ceiling of the first floor is at least 0.5 m below the ground, and there are at least 0.3 m between a floor and the ceiling below it. So two floors are at least 2.4 m apart.
-- A vehicle reaches each floor. Behind the foot of a straight ramp, 5 m are free. A hall has at least 50 m².
+- The ceiling of the first floor is at least 0.5 m below the ground (`ground`, which is 0 without it), and there are at least 0.3 m between a floor and the ceiling below it. So two floors are at least 2.4 m apart.
+- A vehicle reaches each floor. Behind the foot of a straight ramp, 5 m are free, and at a ramp between two floors at both of its ends. From the way in to the beginning of each ramp there is a lane of 2.5 m, beside the low walls of the other ramps and the stairs.
+- With a level way in, the outlines of the halls have at most 48 corners together; an arc counts one for each 5 degrees, and the same outline on more floors counts once.
+- A hall has at least 50 m².
 - All together is at most 200 m long, at most 20 m deep, and at most 100 m away from the origin of the model.
-- **Nothing of `collision` stands in the garage:** not in the halls and the stairs, not up to 2.3 m over a ramp, and not in the 5 m in front of a ramp or the 1.5 m in front of stairs. The reason: a race through the garage keeps working when a new version of the building has other solid parts. A pillar of the garage belongs into `rows`.
+- **Nothing of `collision` stands in the garage:** not in the halls and the stairs, not up to 2.3 m over a ramp or a level way in, and not in the 5 m in front of a ramp or a way in or the 1.5 m in front of stairs. The reason: a race through the garage keeps working when a new version of the building has other solid parts. A pillar of the garage belongs into `rows`.
 
-**What only a person sees:** if the ramp begins at the real street, if the ground over the hall is higher than its ceiling, and if a house or a tree stands in the way. Measure what you can, and say in `sources` where the numbers come from. When you guess the inside, say that too.
+**What only a person sees:** if the ramp or the level way in begins at the real street and at its height, if the ground over the hall is higher than its ceiling, and if a house or a tree stands in the way. Measure what you can, and say in `sources` where the numbers come from. When you guess the inside, say that too.
 
 ## Light by night
 

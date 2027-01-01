@@ -75,8 +75,8 @@ test.describe('vehicles from files', () => {
     await game.settings(text('settings.tab.driving'));
     await expect(swatch).toHaveText('olive');
     await standard.click();
-    expect(await paint(), 'the default colour, without opening').toEqual([0xc4161c, undefined]);
-    await expect(swatch).toHaveText('#c4161c');
+    expect(await paint(), 'the default colour, without opening').toEqual([0xb01217, undefined]);
+    await expect(swatch).toHaveText('#b01217');
     await expect(swatch).toBeFocused();
     await expect(choice).toHaveCount(0);
   });
@@ -89,7 +89,7 @@ test.describe('vehicles from files', () => {
     const panels = page.locator('.colour-panel');
     const row = async (id: string) => (await page.locator('tr', { has: game.page.locator(id) }).boundingBox())!;
     expect((await row('#opt-carPaint')).height, 'as high as the line above').toBeLessThanOrEqual((await row('#opt-carModel')).height + 4);
-    await expect(car).toHaveAccessibleName(/: #c4161c$/);
+    await expect(car).toHaveAccessibleName(/: #b01217$/);
     await expect(car).toHaveAttribute('aria-expanded', 'false');
 
     const { y } = await row('#opt-carPaint');

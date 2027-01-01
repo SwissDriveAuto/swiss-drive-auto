@@ -29,6 +29,7 @@ export const RACE_GROUPS: Readonly<Record<RaceGroup, (c: RaceClass) => boolean>>
   walls: () => true,
   ground: () => true,
   objects: (c) => !!c.realistic,
+  rails: (c) => !!c.realistic,
 };
 
 /** At most this many blocks in one run (blocks are 16 km wide). */
@@ -53,15 +54,19 @@ export class RunBuildRecorder {
   /**
    * The vehicle is at `x`, `z` (scene coordinates) in a map with the race builds `map`. `objectsKnown`: the street
    * objects there are the map's (WorldStreamer.objectsKnownAt); a run that once drove without them has no id for them
-   * in that block, so in a realistic race it counts as one on another build.
+   * in that block, so in a realistic race it counts as one on another build. `railsKnown`: the ballast that keeps
+   * obstacles away is loaded there. If it was ever missing, the rail id is omitted as well.
    */
-  add(x: number, z: number, origin: { e0: number; n0: number } | undefined, map: readonly RaceBuild[], objectsKnown = true): void {
+  add(x: number, z: number, origin: { e0: number; n0: number } | undefined, map: readonly RaceBuild[], objectsKnown = true, railsKnown = true): void {
     if (!origin) return;
     const e = origin.e0 + x;
     const n = origin.n0 - z;
     const holds = ({ area: a }: RaceBuild): boolean => e >= a.minE && e < a.maxE && n >= a.minN && n < a.maxN;
     if (!this.last || !holds(this.last)) this.enter(map.find(holds));
-    if (!objectsKnown && this.last && Object.hasOwn(this.blocks, this.last.id)) delete this.blocks[this.last.id]!.objects;
+    if (!this.last || !Object.hasOwn(this.blocks, this.last.id)) return;
+    const groups = this.blocks[this.last.id]!;
+    if (!objectsKnown) delete groups.objects;
+    if (!railsKnown) delete groups.rails;
   }
 
   private enter(block: RaceBuild | undefined): void {

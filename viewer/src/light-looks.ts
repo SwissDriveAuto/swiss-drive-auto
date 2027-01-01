@@ -92,7 +92,10 @@ export interface Night {
   marks: Triple;
 }
 
-export type LightLookName = 'sunny' | 'snowing';
+export type LightLookName = 'sunny' | 'evening' | 'snowing';
+
+/** The look that the settings ask for: falling snow has a closed sky, and the evening's sun is gone by night. */
+export const lookOf = (o: { snowing: boolean; evening: boolean; night: boolean }): [LightLookName, night: boolean] => [o.snowing ? 'snowing' : o.evening && !o.night ? 'evening' : 'sunny', o.night];
 
 /**
  * The sun: bearing and height above the horizon, degrees. Read from the
@@ -106,17 +109,18 @@ export const LIGHT_LOOKS: Readonly<Record<LightLookName, LightLook>> = {
   sunny: {
     flat: { sky: 0xbfd6ea, hemiSky: 0xffffff, hemiGround: 0xc9c1b2, hemi: 2.4, sun: 1.0, fogNear: Infinity, fogFar: Infinity },
     atmosphere: {
-      zenith: 0x4d86d2,
-      horizon: 0xcbdae7,
-      sunColour: 0xfff1df,
-      sun: 3.5,
+      zenith: 0x2f73cf,
+      horizon: 0xc4d9ec,
+      sunColour: 0xffecd0,
+      sun: 4.6,
       ...SUN,
       sunGlow: 1,
       sunDisc: 1,
       shadows: true,
-      hemiSky: 0xc6d6e8,
-      hemiGround: 0xb9ad96,
-      hemi: 1.6,
+      // (less light from the sky than from the sun: the shadows give the streets their depth)
+      hemiSky: 0xb4cdf0,
+      hemiGround: 0xb39f80,
+      hemi: 1.9,
       indoorSky: 0xffffff,
       indoorGround: 0xc9c1b2,
       indoor: 2.6,
@@ -124,8 +128,34 @@ export const LIGHT_LOOKS: Readonly<Record<LightLookName, LightLook>> = {
       cloudLit: [1.0, 0.995, 0.98],
       cloudThick: [0.74, 0.79, 0.86],
     },
-    mirror: { low: [0.56, 0.69, 0.8], high: [0.12, 0.29, 0.66], cloud: [0.86, 0.88, 0.91], land: [1, 1, 1] },
-    water: { low: [0.58, 0.7, 0.8], high: [0.11, 0.27, 0.62], sun: [1.0, 0.9, 0.74] },
+    mirror: { low: [0.56, 0.69, 0.8], high: [0.09, 0.26, 0.66], cloud: [0.86, 0.88, 0.91], land: [1, 1, 1] },
+    water: { low: [0.55, 0.69, 0.82], high: [0.07, 0.24, 0.62], sun: [1.2, 1.05, 0.8] },
+  },
+  // the hour before the sun sets: it stands low in the south-west, the sky goes from blue to rose, and the shadows are long and violet
+  evening: {
+    flat: { sky: 0xe9bfa6, hemiSky: 0xffeadb, hemiGround: 0xc9ab92, hemi: 2.1, sun: 1.2, fogNear: Infinity, fogFar: Infinity },
+    atmosphere: {
+      zenith: 0x4467b8,
+      horizon: 0xffbd98,
+      sunColour: 0xffae74,
+      sun: 4.8,
+      sunAzimuth: 238,
+      sunElevation: 17,
+      sunGlow: 0.95,
+      sunDisc: 1,
+      shadows: true,
+      hemiSky: 0xc4bce0,
+      hemiGround: 0xc79a80,
+      hemi: 2.4,
+      indoorSky: 0xfff0e4,
+      indoorGround: 0xc9b39e,
+      indoor: 2.6,
+      minFogDensity: 1.6e-4,
+      cloudLit: [1.0, 0.8, 0.7],
+      cloudThick: [0.74, 0.54, 0.66],
+    },
+    mirror: { low: [0.92, 0.58, 0.38], high: [0.14, 0.21, 0.46], cloud: [0.95, 0.6, 0.46], land: [0.8, 0.66, 0.6] },
+    water: { low: [0.9, 0.55, 0.38], high: [0.11, 0.17, 0.38], sun: [1.6, 0.95, 0.45] },
   },
   snowing: {
     flat: { sky: 0xc2c8ce, hemiSky: 0xf4f7fb, hemiGround: 0xb4b4b2, hemi: 2.5, sun: 0.25, fogNear: 120, fogFar: 3200 },

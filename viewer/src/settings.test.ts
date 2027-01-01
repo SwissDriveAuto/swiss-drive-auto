@@ -111,6 +111,16 @@ describe('settings storage', () => {
     assert.deepEqual(fromStored({ version: 1, options: { quality: 0 } }).settings.options.quality, 0);
   });
 
+  it('has the finer details of the picture by default, the automatic resolution on request, and keeps the choices', () => {
+    const off = { surfaces: false, pavements: false, streetDetails: false, softShade: false, photoSky: false, waterMirror: false };
+    for (const key of Object.keys(off) as (keyof typeof off)[]) assert.equal(DEFAULT_OPTIONS[key], true, key);
+    assert.equal(DEFAULT_OPTIONS.autoResolution, false);
+    const { settings, warnings } = fromStored({ version: 1, options: { ...off, autoResolution: true } });
+    assert.deepEqual(warnings, []);
+    assert.deepEqual(toStored(settings).options, { autoResolution: true, ...off });
+    assert.deepEqual(fromStored({ version: 1, options: { quality: 1 } }).settings.options.surfaces, true, 'also in settings stored before them');
+  });
+
   it('has the sky on and the tree and grass detail as the quality level by default, keeps them, and reads a saved switch as a level', () => {
     assert.deepEqual([DEFAULT_OPTIONS.sky, DETAIL_CHOICES[DEFAULT_OPTIONS.treeDetail], DETAIL_CHOICES[DEFAULT_OPTIONS.grassDetail]], [true, 'quality', 'quality']);
     assert.deepEqual(toStored(fromStored({ version: 1, options: { quality: 1 } }).settings).options, { quality: 1 });

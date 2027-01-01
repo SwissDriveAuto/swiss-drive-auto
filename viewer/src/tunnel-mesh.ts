@@ -25,6 +25,7 @@ import { HEADLIGHTS_GLSL, nightUniforms, type NightUniforms } from './headlights
 import { distanceCell, fittingsAlong, SIGN, SIGN_COLUMNS } from './tunnel-fittings.ts';
 import { ARCH, coversIn, drawnRoof, endWall, FLOOR, goesOn, insideCover, meet, mouthOf, pointAt, wallPieces, type Cover, type Station, type Tube, type WallPiece } from './tunnel-joints.ts';
 import { signTexture } from './tunnel-signs.ts';
+import { still } from './still.ts';
 
 /** Lamps along the crown every this many metres. */
 export const LAMP_SPACING = 12;
@@ -518,7 +519,5 @@ export function tunnelMesh(geometry: BufferGeometry, material: MeshBasicMaterial
   m.name = name;
   m.castShadow = true;
   m.receiveShadow = false;
-  m.matrixAutoUpdate = false;
-  m.updateMatrix();
-  return m;
+  return still(m);
 }

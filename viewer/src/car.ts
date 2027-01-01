@@ -11,19 +11,18 @@
 import {
   BoxGeometry,
   BufferGeometry,
-  CircleGeometry,
   CylinderGeometry,
   Float32BufferAttribute,
   Group,
   Mesh,
   MeshBasicMaterial,
   MeshLambertMaterial,
-  MeshPhongMaterial,
   type Material,
 } from 'three';
 import { TailLight } from './headlights.ts';
-import { mirrorSky } from './sky-mirror.ts';
-import { MODEL_PAINT, PAINT } from './vehicle-paint.ts';
+import { restsHidden } from './still.ts';
+import { glassMaterial, groundShade, metalMaterial, paintMaterial, STAND } from './vehicle-look.ts';
+import { MODEL_PAINT } from './vehicle-paint.ts';
 import { CAR, type DrawnVehicle } from './vehicle.ts';
 
 const GLASS = 0x10171d;
@@ -220,7 +219,7 @@ export function takePlace<T extends { readonly root: Group; dispose(): void }>(o
 }
 
 export class CarModel {
-  readonly root = new Group();
+  readonly root = restsHidden(new Group());
   /** The look from a file; undefined: the built-in car. */
   readonly look: CarDesign | undefined;
   private readonly pivots: Group[] = [];
@@ -228,7 +227,7 @@ export class CarModel {
   private readonly spins: { group: Group; rate: number }[] = [];
   /** The rear light. */
   tail = new TailLight(BRAKE_OFF, BRAKE_ON);
-  private readonly owned: (BufferGeometry | Material)[] = [];
+  private readonly owned: { dispose(): void }[] = [];
 
   constructor(look?: CarDesign) {
     this.look = look;
@@ -238,7 +237,12 @@ export class CarModel {
       look.build({
         body: this.root,
         wheel: (x, y, z, steers, radius) => this.wheel(x, y, z, steers, CAR.wheelRadius / radius),
-        add: (group, geometry, material) => void group.add(new Mesh(this.geo(geometry), this.mat(material))),
+        add: (group, geometry, material) => {
+          const mesh = new Mesh(this.geo(geometry), this.mat(material));
+          // (glass comes after the roads, which are see-through at their edges too)
+          if (material.transparent) mesh.renderOrder = 8;
+          group.add(mesh);
+        },
         tail: (off, braking) => (this.tail = new TailLight(off, braking)).material,
       });
     else this.buildCoupe();
@@ -259,10 +263,8 @@ export class CarModel {
 
   private buildCoupe(): void {
     const r = CAR.wheelRadius;
-    const paint = this.mat(new MeshPhongMaterial({ name: PAINT, color: MODEL_PAINT.car, specular: 0x8a8a8a, shininess: 70 }));
-    const glass = this.mat(new MeshPhongMaterial({ color: GLASS, specular: 0xa8c4d8, shininess: 120 }));
-    mirrorSky(paint, 0.05, 0.75);
-    mirrorSky(glass, 0.12, 0.75);
+    const paint = this.mat(paintMaterial({ color: MODEL_PAINT.car }));
+    const glass = this.mat(glassMaterial({ color: GLASS }, 1));
     const trim = this.mat(new MeshLambertMaterial({ color: TRIM }));
     const add = (geometry: BufferGeometry, mat: Material, x = 0, y = 0, z = 0): Mesh => {
       const m = new Mesh(this.geo(geometry), mat);
@@ -281,16 +283,16 @@ export class CarModel {
     box(1.0, 0.13, 0.06, trim, 0, 0.36, F + 0.035);
     for (const s of [-1, 1]) box(0.08, 0.09, CAR.wheelbase - 0.95, trim, s * 0.84, 0.17, 0);
     box(1.3, 0.16, 0.3, trim, 0, 0.27, R - 0.14);
-    // the lip on the tail
-    box(1.34, 0.03, 0.16, paint, 0, BODY_SHELL.top(R - 0.13) + 0.01, R - 0.13).rotation.x = 0.2;
+    // the lip on the tail (what is painted is built at its height over the ground, where the paint is darker)
+    add(new BoxGeometry(1.34, 0.03, 0.16).rotateX(0.2).translate(0, BODY_SHELL.top(R - 0.13) + 0.01, R - 0.13), paint);
     // exhausts and mirrors
     const pipe = this.geo(new CylinderGeometry(0.05, 0.05, 0.12, 10).rotateX(Math.PI / 2));
-    const metal = this.mat(new MeshPhongMaterial({ color: RIM, specular: 0xffffff, shininess: 90 }));
+    const metal = this.mat(metalMaterial({ color: RIM }));
     for (const s of [-1, 1]) {
       const p = new Mesh(pipe, metal);
       p.position.set(s * 0.42, 0.3, R + 0.01);
       this.root.add(p);
-      box(0.1, 0.06, 0.09, paint, s * 0.79, 0.9, -0.52);
+      add(new BoxGeometry(0.1, 0.06, 0.09).translate(s * 0.79, 0.9, -0.52), paint);
     }
     // slim headlights that follow the wings, and a tail light across the whole rear
     const head = this.mat(new MeshBasicMaterial({ color: 0xfff6d8 }));
@@ -334,13 +336,7 @@ export class CarModel {
 
   /** The contact shadow. */
   private addShadow(): void {
-    const blob = new Mesh(
-      this.geo(new CircleGeometry(1, 24).rotateX(-Math.PI / 2).scale(CAR.width * 0.62, 1, L * 0.56)),
-      this.mat(new MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.35, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8 })),
-    );
-    blob.position.y = 0.04;
-    blob.renderOrder = 1;
-    this.root.add(blob);
+    this.root.add(groundShade(CAR.width, L, (part) => this.owned.push(part)));
   }
 
   private geo<T extends BufferGeometry>(g: T): T {
@@ -360,7 +356,7 @@ export class CarModel {
 
   /** Moves the model to the vehicle's pose. */
   sync(v: DrawnVehicle): void {
-    this.root.position.copy(v.position);
+    this.root.position.copy(v.position).y += STAND;
     this.root.rotation.set(v.pitch, v.yaw, -v.roll);
     for (const p of this.pivots) p.rotation.y = -v.steer;
     for (const s of this.spins) s.group.rotation.x = -v.wheelSpin * s.rate;

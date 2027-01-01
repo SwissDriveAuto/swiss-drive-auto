@@ -23,8 +23,9 @@
  * ignore the extra bytes.
  *
  * After that may come the lawn plane (header flag `GROUND_FLAG_LAWN`), one byte per pixel: the share of it that is
- * the mown grass of a public park, always a part of the grass. Only a look: nothing else asks for it, and it is no part
- * of the race build (race-build.ts). Only tiles with a park have it, with pixels of `LAWN_MAX_PIXEL` or less.
+ * the mown grass of a public park, always a part of the grass or, where the trees of the park stand on it, of the forest.
+ * Only a look: nothing else asks for it, and it is no part of the race build (race-build.ts). Only tiles with a park have
+ * it, with pixels of `LAWN_MAX_PIXEL` or less.
  *
  * Last may come the vineyard plane (header flag `GROUND_FLAG_VINES`), two bytes per pixel, one after the other for the
  * whole tile: first the share of each pixel that is planted with vines, always a part of the grass, then the direction of

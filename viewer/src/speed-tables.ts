@@ -19,6 +19,7 @@ import { CALMING, isCalming, type MapObject } from '../../tools/map/world/object
 import { LastEyes, nearestEye, type Eye } from './eyes.ts';
 import { RoadNetwork } from './roadnet.ts';
 import { facing } from './street-objects.ts';
+import { still } from './still.ts';
 
 /** One that is loaded: a rectangle on the road. */
 export interface SpeedTable {
@@ -255,6 +256,7 @@ export class SpeedTableLayer {
     this.tables = tables;
     this.roads = roads;
     this.root.name = 'speed-tables';
+    still(this.root);
     const paint = new MeshLambertMaterial({ color: 0xc8c8c2, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8, name: 'speed-table-marks' });
     adopt?.(paint);
     this.asphalt = new Mesh(new BufferGeometry(), road);

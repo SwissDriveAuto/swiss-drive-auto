@@ -25,6 +25,7 @@ import { TrainLabels } from './train-labels.ts';
 import { TrainRide } from './train-ride.ts';
 import type { VehicleInput } from './vehicle.ts';
 import type { Train } from './trains.ts';
+import type { Walker } from './walker.ts';
 import type { CompositeWorld } from './world.ts';
 
 /** Keyboard turn rate, radians per second. */
@@ -70,7 +71,7 @@ export interface GameVehiclesHost {
   touch: TouchControls;
   hud: Hud;
   prefs: GameSettings;
-  applied: Pick<ReturnType<typeof makeGameSettings>, 'usePhysics' | 'useVehicleLooks' | 'useVehicleOptions' | 'tellVehicleProblem' | 'showTrainLine' | 'keyLayout'>;
+  applied: Pick<ReturnType<typeof makeGameSettings>, 'usePhysics' | 'useVehicleLooks' | 'dressVehicles' | 'useVehicleOptions' | 'tellVehicleProblem' | 'showTrainLine' | 'keyLayout'>;
   jumps: Pick<GameTeleport, 'put'>;
   hills: Pick<GameHills, 'list'>;
   /** The key of an action for a note: the sign on a touch screen, else the key. */
@@ -90,23 +91,18 @@ export interface GameVehiclesHost {
 export function makeGameVehicles(host: GameVehiclesHost) {
   const { game, renderer, scene, eyeHeight, world, graphics, touch, hud, prefs, applied, jumps } = host;
   const { storage, keys, boundKeys, showHint, placingHouse, stopAutopilot } = host;
-  const { usePhysics, useVehicleLooks, useVehicleOptions, tellVehicleProblem } = applied;
+  const { usePhysics, useVehicleLooks, dressVehicles, useVehicleOptions, tellVehicleProblem } = applied;
 
   /** The time of the trains, s: it stands still while the map is open. */
   let trainTime = 0;
   /** Of all seats, for the trains. */
   const cameras: Vector3[] = [];
 
-  /** Loads the road centrelines and makes the driving mode, or says why it cannot. `around`: also waits for the roads near the walker (they are there already for a vehicle that is put beside another one). */
-  async function makeDriving({ walker, gamepad }: Pick<Seat, 'walker' | 'gamepad'>, around = true): Promise<Driving | string> {
+  /** Makes the driving mode, or says why it cannot. The roads can still be on their way (`roadsNear`). */
+  async function makeDriving({ gamepad }: Pick<Seat, 'gamepad'>): Promise<Driving | string> {
     if (!game.scenery) return t('game.drive.needsMap');
     const dr = await game.scenery.driveRoads();
     if (typeof dr === 'string') return dr;
-    // a world package: wait for the road tiles around the player
-    if (dr.around && walker && around) {
-      hud.setNote(t('game.drive.loadingRoads'));
-      await dr.around(walker.position.x, walker.position.z);
-    }
     const d = new Driving(
       {
         roads: dr.roads,
@@ -154,23 +150,47 @@ export function makeGameVehicles(host: GameVehiclesHost) {
     if (why) hud.setNote(why);
   }
 
+  /** The vehicles of `seat`, made when they are first asked for, or why there are none. */
+  async function vehiclesOf(seat: Seat): Promise<Driving | string> {
+    seat.drivingLoad ??= makeDriving(seat).catch((err: unknown) => t('game.drive.roadsFailed', { message: err instanceof Error ? err.message : String(err) }));
+    const d = await seat.drivingLoad;
+    // not kept: the roads may come later (a neighbouring block joins)
+    if (typeof d === 'string') seat.drivingLoad = undefined;
+    return d;
+  }
+
+  /** Waits for the roads near a walker when they are not there yet (after a fast flight, in a block that has just opened), and says so. */
+  async function roadsNear({ position: { x, z } }: Walker): Promise<void> {
+    const dr = await game.scenery?.driveRoads();
+    if (!dr || typeof dr === 'string' || !dr.around) return;
+    // (mostly they are: then it is silent)
+    const slow = setTimeout(() => hud.setNote(t('game.drive.loadingRoads')), 150);
+    await dr.around(x, z).finally(() => clearTimeout(slow));
+  }
+
+  /**
+   * Makes the vehicles of `seat` beside the game, with the chosen looks and their shaders, first those of the one that
+   * the person drives: so the game does not stand still when they get in or change the vehicle. What goes wrong is said
+   * when they do.
+   */
+  async function prepare(seat: Seat): Promise<void> {
+    const d = await vehiclesOf(seat);
+    if (typeof d === 'string' || game.disposed) return;
+    const chosen = await dressVehicles(seat, d);
+    for (const root of new Set([chosen, d.model.root, d.bikeModel.root, d.kartModel.root])) if (!game.disposed) await renderer.compileAsync(root, seat.camera, scene);
+  }
+
   /** Gets into the vehicle, or returns why not ('' when it is said already, or there is nothing to say). `wanted`: asked once the roads are there, false when it is too late for it. */
   async function getIn(seat: Seat, back?: { x: number; y: number; z: number; yaw: number }, wanted = () => true): Promise<string> {
     const { walker, desktop, gamepad } = seat;
     if (!walker || placingHouse()) return '';
     seat.ride = undefined;
     stopAutopilot();
-    seat.drivingLoad ??= makeDriving(seat).catch((err: unknown) => {
-      seat.drivingLoad = undefined;
-      return t('game.drive.roadsFailed', { message: err instanceof Error ? err.message : String(err) });
-    });
-    const d = await seat.drivingLoad;
+    const d = await vehiclesOf(seat);
+    // (the vehicles are made at the start of the game, wherever that is)
+    if (typeof d !== 'string') await roadsNear(walker);
     if (game.disposed || !wanted()) return '';
-    if (typeof d === 'string') {
-      // not kept: the roads may come later (a neighbouring block joins)
-      seat.drivingLoad = undefined;
-      return d;
-    }
+    if (typeof d === 'string') return d;
     // someone who got on a train meanwhile stays there
     if (seat.ride) return '';
     seat.driving = d;
@@ -531,5 +551,5 @@ export function makeGameVehicles(host: GameVehiclesHost) {
     camera.rotation.set(pose.pitch, 0, 0);
   }
 
-  return { makeDriving, toggleDriving, getIn, leaveCar, updateDriving, trainAction, flyAway, usedKey, aimsAtTrain, updateTrains, updateTrainHelp, updateRide };
+  return { makeDriving, prepare, toggleDriving, getIn, leaveCar, updateDriving, trainAction, flyAway, usedKey, aimsAtTrain, updateTrains, updateTrainHelp, updateRide };
 }

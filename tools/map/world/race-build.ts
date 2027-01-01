@@ -11,6 +11,7 @@ import { createHash } from 'node:crypto';
 import { readFile, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { gunzipSync } from 'node:zlib';
+import { ballastSegments, checkRails, RailNet } from '../../../viewer/src/rail-paths.ts';
 import { withLock } from '../../lib/lock.ts';
 import { packageFile } from '../../lib/package-path.ts';
 import { CALMING, type CalmingKind, type ObjectKind, type ObjectsFile } from './objects-format.ts';
@@ -47,7 +48,21 @@ export const RACE_GROUP_LAYERS: Readonly<Record<RaceGroup, RaceGroupSpec>> = {
   walls: { layer: 'walls', files: (m) => tileFiles(m.walls), parts: glbShape },
   // where the mapped objects stand, and where they and the painted crossings keep the guessed lamps and the parked cars away
   objects: { layer: 'objects', files: (m) => tileFiles(m.objects), parts: standingObjects },
+  rails: { layer: 'rails', files: (m) => m.rails?.files ?? [], parts: trackBallast },
 };
+
+/** Only the footprint used to keep parked cars and lamps away. Station data and tracks carried off the ballast don't count. */
+function trackBallast(file: Uint8Array): Uint8Array[] | undefined {
+  const rails = checkRails(JSON.parse(new TextDecoder().decode(file)));
+  const { tracks } = new RailNet([{ ...rails, stations: [] }]);
+  const segments = new Set<string>();
+  for (const track of tracks)
+    for (const [ax, az, bx, bz] of ballastSegments(track)) {
+      const forward = ax < bx || (ax === bx && az <= bz);
+      segments.add(forward ? `${ax},${az} ${bx},${bz}` : `${bx},${bz} ${ax},${az}`);
+    }
+  return segments.size ? [new TextEncoder().encode([...segments].sort().join('\n'))] : undefined;
+}
 
 /** The kinds of street objects that are solid in the viewer (viewer/src/street-life.ts, street-furniture.ts) or lift a vehicle (speed-tables.ts). */
 const SOLID: ReadonlySet<string> = new Set<ObjectKind>(['street-lamp', 'traffic-light', 'bench', 'fountain', 'bus-stop', 'parking-space', 'parking-street', ...(Object.keys(CALMING) as CalmingKind[])]);

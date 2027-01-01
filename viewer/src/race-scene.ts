@@ -39,6 +39,7 @@ import { BikeModel } from './bike-model.ts';
 import { KartModel } from './kart-model.ts';
 import type { BikeLook } from './settings.ts';
 import { CarModel } from './car.ts';
+import { STAND } from './vehicle-look.ts';
 import { Collider } from './collider.ts';
 import type { Leg, RoadLevel } from './gate-level.ts';
 import type { GhostPose } from './ghost.ts';
@@ -47,6 +48,7 @@ import { isPad, rampGround, rampLocal, rampPush, rampRise, type Ramp, type RampB
 import { decalGeometry, decalMaterials, decalTexture, drape, LABEL_FAR, LABEL_LIFT, labelHeight, labelSprite } from './start-marker.ts';
 import type { VehicleKind } from './vehicle.ts';
 import type { CompositeWorld } from './world.ts';
+import { still } from './still.ts';
 
 export type { GateLook };
 /** How a gate is shown: racing (next, after, hidden) or designing (all, one selected). */
@@ -347,7 +349,7 @@ export class GhostCar {
     if (!p) return;
     if (vehicle === 'bike') return this.bike.showPose(p);
     if (vehicle === 'kart') return this.kart.showPose(p);
-    root.position.set(p.x, p.y, p.z);
+    root.position.set(p.x, p.y + STAND, p.z);
     root.rotation.set(p.pitch, p.yaw, -p.roll);
   }
 }
@@ -387,6 +389,7 @@ export class RaceScene {
     this.root.name = 'races';
     this.gateRoot.name = 'race-gates';
     this.markerRoot.name = 'race-start-markers';
+    for (const layer of [this.root, this.gateRoot, this.markerRoot]) still(layer);
     this.column = new Mesh(columnGeometry(), new MeshBasicMaterial({ color: COLOURS.checkpoint, vertexColors: true, transparent: true, depthWrite: false, side: DoubleSide, fog: false }));
     this.column.renderOrder = 3;
     // taller than a plain beacon column, so the next gate shows from far over roofs and trees

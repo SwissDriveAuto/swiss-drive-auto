@@ -173,6 +173,11 @@ export interface GameOptions {
   garages?: readonly Garage[];
   /** Where the settings and the best times are kept (local storage; undefined: for the visit only). */
   settingsStorage?: Storage;
+  /**
+   * The host's own defaults of the player's options, over those of the engine and of the device, for example
+   * `{ carModel: 'ghepardo' }` for a car from its `vehicles`. What the player saved and what `visit` sets win.
+   */
+  defaults?: Partial<Options>;
   /** Optional features; missing ones take `DEFAULT_FEATURES`. */
   features?: Partial<GameFeatures>;
   /**

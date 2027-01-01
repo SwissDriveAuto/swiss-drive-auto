@@ -7,6 +7,7 @@
  */
 import { BufferAttribute, BufferGeometry, CanvasTexture, DoubleSide, Group, Mesh, MeshBasicMaterial, RepeatWrapping, SRGBColorSpace } from 'three';
 import type { TileNode, TileTree } from './tiles.ts';
+import { still } from './still.ts';
 
 /** A piece of the edge: from (x0, z0) to (x1, z1), from `bottom` to `top` (m). */
 export interface EdgePiece {
@@ -117,6 +118,7 @@ export class WorldEdge {
         .replace('#include <map_fragment>', `#include <map_fragment>\ndiffuseColor.a *= 1.0 - smoothstep(${SEEN[0].toFixed(1)}, ${SEEN[1].toFixed(1)}, length(vtFromCamera));`);
     };
     this.root.name = 'world-edge';
+    still(this.root);
   }
 
   /** Draws the edge of what `world` covers now. */
@@ -144,7 +146,7 @@ export class WorldEdge {
     geo.setAttribute('uv', new BufferAttribute(uv, 2));
     geo.setIndex(index);
     geo.computeBoundingSphere();
-    this.mesh = new Mesh(geo, this.material);
+    this.mesh = still(new Mesh(geo, this.material));
     this.mesh.renderOrder = 4;
     this.root.add(this.mesh);
   }

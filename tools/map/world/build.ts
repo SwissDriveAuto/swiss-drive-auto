@@ -69,14 +69,16 @@ export function roadsVersions(file: string): Record<'roads' | 'roads-national', 
 
 /** Version of the pavement rule (../pavements.ts): part of the key of the ground tiles that it paints in, so those of other open data stay as they are. */
 const PAVEMENTS_VERSION = 2;
+/** Version of the paved ground around the houses of a town: only in the keys of a build from open data alone. Elsewhere the cadastral survey says what lies around a house. */
+const FORECOURTS_VERSION = 1;
 /** Version of what the ground layer takes from the cadastral survey (survey-cover.ts): only in the keys of a build with the survey. */
 const COVER_VERSION = 5;
 /** Version of what the ground layer takes from OpenStreetMap: only in the keys of a build with its additions. */
 const AREAS_VERSION = 1;
 /** Version of how the ground layer paints the paved ground of airports: only in the keys of the tiles that have some. */
 const TARMAC_VERSION = 1;
-/** Version of the lawns of the parks in the ground layer: only in the keys of the tiles that have some. */
-const LAWN_VERSION = 1;
+/** Version of the lawns of the parks in the ground layer: only in the keys of the tiles that have some. 2: also under the trees of a park. */
+const LAWN_VERSION = 2;
 /** Version of the vineyards in the ground layer: only in the keys of the tiles that have some. Of their data the walls of the survey are in this part; the file of swissTLM3D and the table `cover` of the survey are in every key. */
 const VINES_VERSION = 1;
 /** Version of the looks of the buildings of airports (airport-buildings.ts): only in the keys of the tiles that have some. */
@@ -681,6 +683,8 @@ async function buildPackage(opts: WorldBuildOptions): Promise<WorldBuildResult> 
       // open data has its own pavements (tools/osm-import), but for a strip with swisstopo's streets in it: there the rule holds on both sides
       // of the border, with the buildings of both, so a street beyond it may get a pavement that the import, without the Swiss buildings, does not give; the national base's widest tiles show none
       const pavements = (!files.open || !!files.open.mixed) && t.rect.maxE - t.rect.minE <= PAVEMENTS_TILE;
+      // (in such a strip the houses of both sides keep the yards of the Swiss ones)
+      const forecourts = !!files.open && !files.open.mixed;
       // squares and parking of OpenStreetMap, as the pavements not on the widest tiles
       const areas = t.rect.maxE - t.rect.minE <= PAVEMENTS_TILE ? additions.filter((a) => rectsOverlap(a.rect, t.rect)) : [];
       const lawns = (t.rect.maxE - t.rect.minE) / shape.ground <= LAWN_MAX_PIXEL ? parks.filter((p) => rectsOverlap(p.box, t.rect) && polygonIntersectsRect(p.polygons, t.rect)) : [];
@@ -688,11 +692,11 @@ async function buildPackage(opts: WorldBuildOptions): Promise<WorldBuildResult> 
       jobs.push({
         id: `ground:${t.id}`,
         kind: `ground`,
-        key: `ground:${JOB_VERSIONS.ground}:${t.id}:${shape.ground}:${leaf}:${fingerprint(tlm)}${widthsKey}${lanesKey}${pavements ? `:pavements=${PAVEMENTS_VERSION}` : ''}${coverKey}${rowsKey}${newerKey}${areas.length ? `:areas=${AREAS_VERSION},${areas.map((a) => a.tables.area).join(',')}` : ''}${tarmac.some((r) => rectsOverlap(r, pad(t.rect, 30))) ? `:tarmac=${TARMAC_VERSION}` : ''}${lawns.length ? `:lawn=${LAWN_VERSION},${createHash('sha256').update(lawns.map((p) => p.id).sort().join()).digest('hex').slice(0, 12)}` : ''}${vines ? `:vines=${VINES_VERSION}${opts.survey ? `,${opts.survey.cut.tables.wall_line},${opts.survey.cut.tables.wall_area}` : ''}` : ''}`,
+        key: `ground:${JOB_VERSIONS.ground}:${t.id}:${shape.ground}:${leaf}:${fingerprint(tlm)}${widthsKey}${lanesKey}${pavements ? `:pavements=${PAVEMENTS_VERSION}` : ''}${forecourts ? `:forecourts=${FORECOURTS_VERSION}` : ''}${coverKey}${rowsKey}${newerKey}${areas.length ? `:areas=${AREAS_VERSION},${areas.map((a) => a.tables.area).join(',')}` : ''}${tarmac.some((r) => rectsOverlap(r, pad(t.rect, 30))) ? `:tarmac=${TARMAC_VERSION}` : ''}${lawns.length ? `:lawn=${LAWN_VERSION},${createHash('sha256').update(lawns.map((p) => p.id).sort().join()).digest('hex').slice(0, 12)}` : ''}${vines ? `:vines=${VINES_VERSION}${opts.survey ? `,${opts.survey.cut.tables.wall_line},${opts.survey.cut.tables.wall_area}` : ''}` : ''}`,
         // the buildings of these cells (their boxes) are part of the input, and for the pavements the decks of the road network
         deps: [...cells.map((c) => `buildings:${c.id}`), ...(pavements ? ['roads'] : [])],
         priority: t.priority + 0.3,
-        def: (result) => ({ kind: 'ground', id: t.id, rect: t.rect, size: shape.ground, trees: leaf, pavements, boxes: cells.filter((c) => result(`buildings:${c.id}`)?.files.length).map((c) => boxesFile(ctx, c.id)), shards: pavements ? shardsOver(t.rect) : [], ...(areas.length ? { additions: areas.map((a) => a.file) } : {}), ...(lawns.length ? { parks: lawns.flatMap((p) => p.polygons) } : {}), ...(vines ? { vines } : {}) }),
+        def: (result) => ({ kind: 'ground', id: t.id, rect: t.rect, size: shape.ground, trees: leaf, pavements, boxes: cells.filter((c) => result(`buildings:${c.id}`)?.files.length).map((c) => boxesFile(ctx, c.id)), shards: pavements ? shardsOver(t.rect) : [], ...(areas.length ? { additions: areas.map((a) => a.file) } : {}), ...(lawns.length ? { parks: lawns.flatMap((p) => p.polygons) } : {}), ...(vines ? { vines } : {}), ...(forecourts ? { forecourts: true } : {}) }),
         ...(areas.length ? { notes: { dates: [...new Set(areas.map((a) => a.entry.itemDate.slice(0, 10)))].sort() } } : {}),
       });
     }

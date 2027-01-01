@@ -22,7 +22,9 @@
  * - **Clouds:** fair-weather clouds drawn on the sky dome from a noise texture
  *   on a plane `CLOUD_HEIGHT` above the sea, drifting with the wind; the same
  *   clouds dim the sun on the ground, the trees and the buildings under them.
- *   The haze takes the sun's glow on the sunny side.
+ *   The haze takes the sun's glow on the sunny side. By day a photographed sky
+ *   can take their place (`setSkyPhoto`, sky-photo.ts); its clouds stand
+ *   still, and only their shadows on the ground move.
  * - **Light looks:** the colours and strengths of all this come as one set of
  *   values per weather (light-looks.ts): the sunny day, and the closed grey sky
  *   of "Snowing" with its falling snow (snowfall.ts), each by day or by night.
@@ -49,8 +51,8 @@ import {
   Material,
   MathUtils,
   Mesh,
+  MeshDepthMaterial,
   MeshLambertMaterial,
-  NeutralToneMapping,
   NoToneMapping,
   PCFShadowMap,
   ShaderMaterial,
@@ -68,13 +70,18 @@ import {
   type WebGLRenderer,
 } from 'three';
 import { SunLight } from 'three/examples/jsm/lights/SunLight.js';
+import { filmToneMapping } from './film-tone.ts';
+import { smoothShadowEdges } from './shadow-edge.ts';
 import { byte, fbm, tilingTexture } from './procedural.ts';
 import { CachedSunShadow } from './sun-shadow.ts';
 import { Headlights, lightAtNight, nightUniforms, type HeadlightPose, type LampUniforms, type NightUniforms } from './headlights.ts';
 import { lightLook, type LightLook, type LightLookName } from './light-looks.ts';
 import { snowOn } from './snow-cover.ts';
+import { photoTextures, photoUniforms, type PhotoUniforms } from './photo-surfaces.ts';
 import { skyMirrorUniforms } from './sky-mirror.ts';
+import { SKY_PHOTO_GLSL, SKY_PHOTOS, skyPhoto, type SkyPhoto, type SkyPhotoUniforms } from './sky-photo.ts';
 import { Snowfall, SnowView, type Shelters } from './snowfall.ts';
+import { WaterMirror, waterMirrorUniforms, type WaterMirrorUniforms } from './water-mirror.ts';
 import { LOWEST_VIEW, QUALITY_SETTINGS, shadowDistance, sunDirection, type Quality, type QualitySettings } from './graphics.ts';
 
 /** The atmospheric look (medium, high), what is the same in every light look (light-looks.ts has the rest). */
@@ -90,6 +97,18 @@ const ATMOS = {
   /** Width of the edge fade of the map area, m. */
   edgeWidth: 350,
 } as const;
+
+/** The tone mapping of medium and high (its curve is in the shaders before the first material is compiled). */
+const FILM = filmToneMapping();
+smoothShadowEdges();
+
+/**
+ * How buildings throw their shadow (`Mesh.customDepthMaterial`): with all their faces, a little behind where they are,
+ * and the more so the flatter the sun shines on them. So lit walls and roofs do not shadow themselves (acne). With only
+ * the faces turned away from the sun, the inside of a house was sunny in the shadow map, and the soft edge drew a bright
+ * line along the foot of its shady walls.
+ */
+const SOLID_DEPTH = new MeshDepthMaterial({ polygonOffset: true, polygonOffsetFactor: 3, polygonOffsetUnits: 4 });
 
 /** Height of the clouds above the sea, m. */
 const CLOUD_HEIGHT = 1900;
@@ -141,7 +160,7 @@ function cloudTexture(): ReturnType<typeof tilingTexture> {
 }
 
 /** Uniforms shared by every patched material (one update reaches all of them). */
-interface WorldUniforms extends NightUniforms {
+interface WorldUniforms extends NightUniforms, PhotoUniforms, SkyPhotoUniforms, WaterMirrorUniforms {
   vtShadowTint: { value: Vector3 };
   vtPhotoDark: { value: Vector2 };
   /** (centre x, centre z, half-size in x, half-size in z) of the area. */
@@ -292,6 +311,9 @@ function makeSky(shared: WorldUniforms): Mesh<SphereGeometry, ShaderMaterial> {
       vtClouds: shared.vtClouds,
       vtTime: shared.vtTime,
       vtSunDir: shared.vtSunDir,
+      vtSkyPhoto: shared.vtSkyPhoto,
+      vtSkyPhotoOn: shared.vtSkyPhotoOn,
+      vtSkySun: shared.vtSkySun,
     },
     vertexShader: /* glsl */ `
       varying vec3 vDir;
@@ -317,6 +339,7 @@ function makeSky(shared: WorldUniforms): Mesh<SphereGeometry, ShaderMaterial> {
       varying vec3 vDir;
       ${CLOUD_GLSL}
       ${GRADIENT_GLSL}
+      ${SKY_PHOTO_GLSL}
       float hash(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
       // at most one star in each cell of a grid on a cube around the eye, mostly faint ones; none is smaller than a pixel, so they do not flicker
       vec3 starlight(vec3 d, float pixel) {
@@ -353,7 +376,10 @@ function makeSky(shared: WorldUniforms): Mesh<SphereGeometry, ShaderMaterial> {
         float height = ${CLOUD_HEIGHT}.0 - cameraPosition.y;
         float above = max(height, ${CLOUD_ABOVE}.0);
         float near = 1.0 - smoothstep(${CLOUD_LEAVE}.0, ${CLOUD_GONE}.0, cameraPosition.y);
-        if (d.y > 0.015 && near > 0.0) {
+        if (vtSkyPhotoOn > 0.0) {
+          // (the haze of the horizon lies before it)
+          c = mix(c, texture2D(vtSkyPhoto, vtSkyPlace(d)).rgb, near * smoothstep(0.0, 0.14, d.y));
+        } else if (d.y > 0.015 && near > 0.0) {
           // (also where they are lifted, the cloud before the sun is the one whose shadow lies on the camera)
           vec2 p = cameraPosition.xz + d.xz / d.y * above + sunDir.xz / sunDir.y * (height - above);
           float cover = vtCloudCover(p);
@@ -426,7 +452,9 @@ export class Graphics {
   private settings: QualitySettings;
   /** The light look shown (light-looks.ts); `apply` sets its values. */
   private look: LightLook = lightLook('sunny', false);
+  private weather: LightLookName = 'sunny';
   readonly sun = new SunLight();
+  private readonly sunShadow: CachedSunShadow;
   private readonly hemi = new HemisphereLight();
   /** The fill light of the look, outdoors and inside the house. */
   private readonly fill = { sky: new Color(), ground: new Color(), indoorSky: new Color(), indoorGround: new Color() };
@@ -455,12 +483,16 @@ export class Graphics {
     vtWaterHigh: { value: new Vector3() },
     vtWaterSun: { value: new Vector3() },
     ...skyMirrorUniforms(),
+    ...photoUniforms(),
+    ...waterMirrorUniforms(),
     ...nightUniforms(),
     ...this.headlights.uniforms,
     vtTunnelLight: { value: new Vector3() },
   };
   /** What the night's own unlit things read (the tunnels, the flakes). */
   readonly night: NightUniforms = this.uniforms;
+  /** Where the sun is, and whether it shines itself: for the shade that is drawn on the ground (foot-shade.ts). */
+  readonly sunlight: Pick<WorldUniforms, 'vtSunDir' | 'vtDirectSun'> = this.uniforms;
   /** Unlit materials whose own colour the night darkens. */
   private readonly dimmed = new Map<MeshBasicMaterial, Color>();
   /** The map area: centre and half-sizes, once known. */
@@ -481,6 +513,12 @@ export class Graphics {
   private readonly snowy = new WeakSet<Material>();
   /** The snow asked for, 0 … 1; it lies only in the game look (`aim`). */
   private snow = 0;
+  private wantsSurfaces = false;
+  private hasSurfaces = false;
+  private wantsSkyPhoto = false;
+  /** What stands at the water, mirrored in it: whoever draws the scene calls its `draw` before. */
+  readonly waterMirror: WaterMirror;
+  private readonly skyPhotos = new Map<SkyPhoto, Texture>();
   private readonly renderer: WebGLRenderer;
   private readonly scene: Scene;
 
@@ -490,7 +528,7 @@ export class Graphics {
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = PCFShadowMap;
     this.sun.name = 'sun';
-    this.sun.shadow = new CachedSunShadow();
+    this.sun.shadow = this.sunShadow = new CachedSunShadow(renderer);
     // a tiny depth bias: casters render their back faces and lit surfaces get a normal offset, so a larger one would only let light leak under thin roofs and slabs
     this.sun.shadow.bias = -0.00002;
     this.oldSun.position.set(6, 10, 4);
@@ -498,7 +536,27 @@ export class Graphics {
     scene.add(this.sun, this.hemi, this.oldHemi, this.oldSun, this.sky);
     this.chosen = this.quality = quality;
     this.settings = QUALITY_SETTINGS[quality];
+    this.waterMirror = new WaterMirror(renderer, scene, this.uniforms);
     this.apply();
+  }
+
+  /** Shows the photographed surfaces or not, at the qualities that have them; they are fetched when one first does. */
+  setSurfaces(on: boolean): void {
+    if (on === this.wantsSurfaces) return;
+    this.wantsSurfaces = on;
+    this.apply();
+  }
+
+  /** Shows the photographed sky or the drawn one, by day at the levels with a sky; a picture is fetched when it is first shown. */
+  setSkyPhoto(on: boolean): void {
+    if (on === this.wantsSkyPhoto) return;
+    this.wantsSkyPhoto = on;
+    this.apply();
+  }
+
+  /** Mirrors what stands at the water, at the levels with a sky, or only the sky. */
+  setWaterMirror(on: boolean): void {
+    this.waterMirror.wanted = on;
   }
 
   /** Chooses the desktop level (shown at once unless in a WebXR session). */
@@ -514,10 +572,17 @@ export class Graphics {
     this.apply();
   }
 
+  /** For something that stands (still.ts) and was moved: its shadow follows within some frames, or at once. */
+  renewShadows(atOnce = false): void {
+    this.sunShadow.renew(atOnce);
+  }
+
   /** Allows or forbids the clouds (with their shadows) and the haze of medium and high; the weather's own fog stays. */
   setSky(on: boolean): void {
+    if (on === this.skyOn) return;
     this.skyOn = on;
     this.uniforms.vtClouds.value = on ? 1 : 0;
+    this.apply();
   }
 
   /** The time that moves the water, the grass and the clouds, s: the steps of the world since the start. */
@@ -553,6 +618,7 @@ export class Graphics {
     const look = lightLook(weather, night);
     if (this.look === look) return;
     this.look = look;
+    this.weather = weather;
     for (const mat of this.glowing) mat.emissiveIntensity = Number(this.dark);
     this.apply();
   }
@@ -640,9 +706,13 @@ export class Graphics {
   /** Building meshes under `root` (one tile): cast and receive, fade at the edge; `cast: false` for far boxes. */
   adoptBuildings(root: Object3D, opts: { cast?: boolean } = {}): void {
     this.adopt(root, { edge: true, cast: opts.cast ?? true });
-    // overrides adopt's two-sided casting: the walls are double-sided: let only the faces turned away from the sun cast, so lit walls and roofs never shadow themselves (acne)
     root.traverse((c) => {
-      if ((c as Mesh).isMesh) ((c as Mesh).material as Material).shadowSide = BackSide;
+      const mesh = c as Mesh;
+      if (!mesh.isMesh) return;
+      const mat = mesh.material as Material;
+      // (what has openings throws its shadow in its own way: barrier-material.ts, and leaves cut out of a picture)
+      if (!mat.alphaTest && !mat.alphaToCoverage) mesh.customDepthMaterial ??= SOLID_DEPTH;
+      mat.shadowSide = mesh.customDepthMaterial === SOLID_DEPTH ? DoubleSide : BackSide;
     });
   }
 
@@ -796,7 +866,7 @@ export class Graphics {
     const base = QUALITY_SETTINGS[q];
     const s = (this.settings = (this.shadowsOn && this.look.atmosphere.shadows) || !base.shadows ? base : { ...base, shadows: false });
     const atmos = s.atmosphere;
-    this.renderer.toneMapping = atmos ? NeutralToneMapping : NoToneMapping;
+    this.renderer.toneMapping = atmos ? FILM : NoToneMapping;
     this.oldHemi.visible = this.oldSun.visible = !atmos;
     this.hemi.visible = this.sun.visible = this.sky.visible = atmos;
     this.showLook(atmos, q);
@@ -804,6 +874,9 @@ export class Graphics {
     this.uniforms.vtEdge.value.set(sq?.cx ?? 0, sq?.cz ?? 0, sq?.hx ?? 0, sq?.hz ?? 0);
     this.uniforms.vtEdgeWidth.value = atmos && sq ? this.edgeWidth : 0;
     this.uniforms.vtCloudShade.value = atmos ? CLOUD_SHADE : 0;
+    this.applySurfaces(this.wantsSurfaces && base.surfaces);
+    this.applySkyPhoto(this.wantsSkyPhoto && this.skyOn && atmos);
+    this.waterMirror.level = q === 'medium' || q === 'high' ? q : undefined;
     for (const sw of this.swaps) sw.mesh.material = sw.other ?? (this.photos ? sw.photo : sw.unlit);
     const shadow = this.sun.shadow;
     this.sun.castShadow = s.shadows;
@@ -816,7 +889,34 @@ export class Graphics {
       shadow.radius = s.shadowRadius;
       shadow.camera.far = s.shadowNear;
       shadow.normalBias = (NORMAL_BIAS_TEXELS * s.shadowNear) / s.shadowMapSize;
-    }
+    } else this.sunShadow.free();
+  }
+
+  private applySurfaces(on: boolean): void {
+    this.uniforms.vtPhotoOn.value = on && this.hasSurfaces ? 1 : 0;
+    if (!on || this.hasSurfaces) return;
+    void photoTextures().then((t) => {
+      if (!t || this.hasSurfaces) return;
+      this.hasSurfaces = true;
+      this.uniforms.vtPhoto.value = t.surfaces;
+      this.uniforms.vtWear.value = t.wear;
+      this.apply();
+    });
+  }
+
+  private applySkyPhoto(on: boolean): void {
+    const u = this.uniforms;
+    const look = on && !this.look.night && this.weather in SKY_PHOTOS ? (this.weather as SkyPhoto) : undefined;
+    const picture = look && this.skyPhotos.get(look);
+    u.vtSkyPhotoOn.value = picture ? 1 : 0;
+    if (picture) u.vtSkyPhoto.value = picture;
+    u.vtSkySun.value.set(u.vtSunDir.value.x, u.vtSunDir.value.z).normalize();
+    if (!look || picture) return;
+    void skyPhoto(look).then((t) => {
+      if (!t || this.skyPhotos.has(look)) return;
+      this.skyPhotos.set(look, t);
+      this.apply();
+    });
   }
 
   /** Sets every light, colour and distance of the light look. */

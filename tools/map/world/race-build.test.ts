@@ -10,6 +10,7 @@ import { Mesh } from '../../house/mesh.ts';
 import { encodeGround } from './ground-format.ts';
 import { OBJECT_KINDS } from './objects-format.ts';
 import { dropRaceBuild, publishedRaceBuild, raceBuildOf, replaceManifest, withPackage, writeRaceBuild } from './race-build.ts';
+import { RAILS_FILE, RAILS_FORMAT, RAILS_VERSION, type RailPath } from './rails-format.ts';
 import { TILE_FLAG_GROUND, TILE_FLAG_REFINABLE, type WorldManifest } from './types.ts';
 
 const lines = (width: number, name = 'Invented tunnel') => ({ format: 'yourmap-road-lines', version: 1, lines: [{ kind: '6m Strasse', width, points: [0, 1, 2, 3, 4, 5], tunnel: { name } }], junctions: [] });
@@ -104,6 +105,25 @@ describe('race build', () => {
     assert.deepEqual(b.area, { minE: 2592000, minN: 1200000, maxE: 2608000, maxN: 1216000 });
     assert.deepEqual(Object.keys(b.groups), ['roads', 'tunnels', 'terrain', 'buildings', 'ground']);
     for (const id of Object.values(b.groups)) assert.match(id, /^[0-9a-f]{8}$/);
+  });
+
+  it('names the rail ballast that changes obstacles and drops its id when rails are not published', async () => {
+    const rails = { files: [RAILS_FILE], paths: 1, length: 100, tunnel: 0, stations: 1 };
+    const file = { format: RAILS_FORMAT, version: RAILS_VERSION, x0: 0, z0: 0, stations: [{ name: 'Station', stops: [{ path: 0, at: 20 }] }] };
+    const track: RailPath = { points: [0, 0, 0, 10000, 0, 0], kind: 'main', spans: [], switches: [] };
+    const build = async (path: RailPath, x0 = 0, name = 'Station') => {
+      await put(RAILS_FILE, JSON.stringify({ ...file, x0, paths: [path], stations: [{ ...file.stations[0], name }] }));
+      return raceBuildOf(dir, { ...manifest, rails });
+    };
+    const first = await build(track);
+    const { rails: id, ...otherGroups } = first.groups;
+    assert.match(id!, /^[0-9a-f]{8}$/);
+    assert.deepEqual(otherGroups, await ids());
+    assert.equal((await build({ ...track, points: [0, 200, 0, 10000, 400, 0], switches: [25] }, 0, 'Renamed')).groups.rails, id);
+    assert.notEqual((await build(track, 1)).groups.rails, id);
+    assert.notEqual((await build({ ...track, spans: [[0, 25, 'street']] })).groups.rails, id);
+    assert.equal((await build({ ...track, spans: [[0, 100, 'bridge']] })).groups.rails, undefined);
+    assert.deepEqual(publishedRaceBuild({ ...manifest, rails, raceBuild: [first] }, (layer) => layer !== 'rails'), [{ ...first, groups: otherGroups }]);
   });
 
   it('keeps every id when nothing that a vehicle meets changes', async () => {

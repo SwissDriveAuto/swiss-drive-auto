@@ -31,6 +31,7 @@ import { collarCover, goesOn, inCover, joinTubes, meet, openEnd, openingsAlong, 
 import { portalSteps, tubeSteps, tunnelMaterial, tunnelMesh } from './tunnel-mesh.ts';
 import { isFormat } from '../../tools/lib/format-id.ts';
 import { t as tr } from './locale.ts';
+import { still } from './still.ts';
 
 /** Opening boxes the terrain shader tests at once. */
 export const MAX_BOXES = 32;
@@ -48,6 +49,8 @@ const LOOKS = 8;
 const GROUND_AGE = 60;
 /** Nothing grows this near to an opening in the ground, m. */
 const ROOTS = 1;
+/** A portal can keep obstacles away this far along either horizontal axis, m. */
+export const PORTAL_BLOCK_REACH = 150;
 /** A road over a tunnel carries a walker this far beside the openings too, m: the strip of ground between two bores is narrower than twice that. */
 const BESIDE_OPENING = 1;
 /** Whether two mouths open to the same side (not towards each other over a gap between two tunnels). */
@@ -182,6 +185,7 @@ export class Tunnels {
     this.network = network;
     this.terrainAt = terrainAt;
     this.root.name = 'tunnels';
+    still(this.root);
   }
 
   /** The portals of the given files (merged); files that fail are skipped. */
@@ -212,7 +216,14 @@ export class Tunnels {
   /** Portals whose cell lies within r of (x, z). */
   private near(x: number, z: number, r: number, fn: (p: TunnelPortal) => void): void {
     for (let cx = Math.floor((x - r) / CELL); cx <= Math.floor((x + r) / CELL); cx++)
-      for (let cz = Math.floor((z - r) / CELL); cz <= Math.floor((z + r) / CELL); cz++) for (const i of this.grid.get(this.key(cx, cz)) ?? []) fn(this.portals[i]!);
+      for (let cz = Math.floor((z - r) / CELL); cz <= Math.floor((z + r) / CELL); cz++) {
+        const list = this.grid.get(this.key(cx, cz));
+        if (!list) continue;
+        for (const i of list) {
+          const p = this.portals[i]!;
+          if (Math.abs(p.x - x) <= r && Math.abs(p.z - z) <= r) fn(p);
+        }
+      }
   }
 
   // ---------------------------------------------------------------- tubes
@@ -511,16 +522,19 @@ export class Tunnels {
 
   /** Whether no tree may grow at (x, z): in a portal's opening or in front of its head wall. */
   blocked(x: number, z: number): boolean {
-    // where the ground runs through a bore
-    const ground = this.terrainAt(x, z);
+    // where the ground runs through a bore (most places are far from any, and need no height)
+    let ground = this.network.tubesNear(x, z) ? this.terrainAt(x, z) : undefined;
     let hit = ground !== undefined && !!this.network.tubeAt(x, z, ground);
-    this.near(x, z, 150, (p) => {
+    this.near(x, z, PORTAL_BLOCK_REACH, (p) => {
       if (hit || p.closed) return;
       const { a, u } = portalLocal(p, x, z);
       const hw = portalSection(p).halfWidth;
       if (a >= -collarOf(p) - 6 && a <= p.open + 2 && Math.abs(u) <= hw + wingOf(p) + 2) hit = true;
       // the opening of a tunnel that bends goes on beside that strip
-      else hit = ground !== undefined && p.openings.some((b) => insideOpening([b[0], b[1], b[2], b[3], b[4] + ROOTS, b[5] + ROOTS, b[6], b[7], b[8], b[9]], x, ground, z));
+      else if (p.openings.length) {
+        const y = (ground ??= this.terrainAt(x, z));
+        hit = y !== undefined && p.openings.some((b) => insideOpening([b[0], b[1], b[2], b[3], b[4] + ROOTS, b[5] + ROOTS, b[6], b[7], b[8], b[9]], x, y, z));
+      }
     });
     return hit;
   }
@@ -535,7 +549,7 @@ export class Tunnels {
     return file.portals
       .filter((p) => !p.closed)
       .map((p) => {
-        const r = Math.min(150, p.open + portalSection(p).halfWidth + wingOf(p) + 10);
+        const r = Math.min(PORTAL_BLOCK_REACH, p.open + portalSection(p).halfWidth + wingOf(p) + 10);
         return { box: { minX: p.x - r, maxX: p.x + r, minZ: p.z - r, maxZ: p.z + r }, blocked: (x, z) => this.blocked(x, z) };
       });
   }

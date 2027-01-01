@@ -11,6 +11,7 @@ import { Driving, type CameraView } from './drive.ts';
 import { GHOST_RATE, GhostPlayer } from './ghost.ts';
 import { RoadNetwork } from './roadnet.ts';
 import { StepMotion } from './step-motion.ts';
+import { STAND } from './vehicle-look.ts';
 import { CAR, SURFACES, type VehicleKind } from './vehicle.ts';
 import { Walker } from './walker.ts';
 
@@ -111,7 +112,8 @@ describe('the picture at high speed', () => {
 
 const GAS = { throttle: 1, steer: 0, handbrake: false } as const;
 /** Where the model in use stands. */
-const model = (d: Driving) => (d.kind === 'car' ? d.model.root : d.bikeModel.frame).position;
+/** Where the model is drawn, without the small lift that all of them have. */
+const model = (d: Driving) => (d.kind === 'car' ? d.model.root : d.bikeModel.frame).position.clone().sub(new Vector3(0, STAND, 0));
 
 /** A vehicle at 300 km/h, drawn somewhere between two steps. */
 function fast(kind: VehicleKind): Driving {

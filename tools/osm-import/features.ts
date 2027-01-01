@@ -177,6 +177,10 @@ export function populationClass(t: Tags): string {
 const PLACE_KIND: Readonly<Record<string, string>> = { city: 'Ort', town: 'Ort', village: 'Ort', hamlet: 'Ort', suburb: 'Ortsteil', quarter: 'Ortsteil', neighbourhood: 'Quartierteil', locality: 'Flurname' };
 const STREAMS = new Set(['river', 'stream', 'canal', 'ditch', 'drain']);
 const RAILS = new Set(['rail', 'light_rail', 'narrow_gauge', 'tram']);
+/** What the ground is like where a tram has a bed of its own, as a railway. */
+const LOOSE = new Set(['ballast', 'gravel', 'fine_gravel', 'pebblestone', 'unpaved', 'dirt', 'ground', 'earth']);
+/** Whether the rails lie flush with the street or the pavement: a tram's do, unless the map says that it has a bed of its own. */
+const isFlush = (t: Readonly<Record<string, string>>): boolean => t.railway === 'tram' && !t.tunnel && !t.bridge && t.embedded !== 'no' && !LOOSE.has(t.surface ?? '');
 const PAVED_LINE: Readonly<Record<string, number>> = { runway: 45, taxiway: 15, taxilane: 12 };
 /** Smallest water area drawn without a kind of its own, m². */
 const SMALLEST_POND = 150;
@@ -226,8 +230,10 @@ export function landTables(map: LocalMap): Tables {
     const line = pts.flatMap(([e, n]) => [e, n, 0]);
     if (stream) put('tlm_gewaesser_fliessgewaesser', { values: { objektart: 'Fliessgewaesser', verlauf: t.tunnel ? 'Unterirdisch' : 'Oberirdisch', name: t.name ?? null }, line });
     if (rail) {
-      put('tlm_oev_eisenbahn', { values: { kunstbaute: t.tunnel ? 'Tunnel' : t.bridge ? 'Bruecke' : 'Keine', ausser_betrieb: 'Falsch' }, line, layer: layerOf(t) });
-      if (!t.tunnel && !t.bridge) for (const p of strips(pts, t.railway === 'tram' ? 3 : 4.5)) put('tlm_areale_verkehrsareal', { values: { objektart: 'Gleisareal' }, polygons: [p] });
+      const flush = isFlush(t);
+      put('tlm_oev_eisenbahn', { values: { kunstbaute: t.tunnel ? 'Tunnel' : t.bridge ? 'Bruecke' : 'Keine', auf_strasse: flush ? 'Wahr' : 'Falsch', ausser_betrieb: 'Falsch' }, line, layer: layerOf(t) });
+      // (rails in grass have grass between them)
+      if (!t.tunnel && !t.bridge && !(flush && t.surface === 'grass')) for (const p of strips(pts, t.railway === 'tram' ? 3.4 : 4.5)) put('tlm_areale_verkehrsareal', { values: { objektart: flush ? 'Verkehrsflaeche' : 'Gleisareal' }, polygons: [p] });
     }
     if (paved) for (const p of strips(pts, metres(t.width) ?? paved)) put('tlm_bauten_verkehrsbaute_ply', { values: { objektart: t.aeroway === 'runway' ? 'Hartbelagpiste' : 'Rollfeld Hartbelag' }, polygons: [p] });
     if (t.natural === 'tree_row') {

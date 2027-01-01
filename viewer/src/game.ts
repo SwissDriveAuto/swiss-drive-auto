@@ -29,6 +29,7 @@ import { makeGameCredits } from './game-credits.ts';
 import { makeGameDataWait } from './game-data-wait.ts';
 import { gameDebug } from './game-debug.ts';
 import { makeGameDisplays } from './game-displays.ts';
+import { AutoResolution } from './auto-resolution.ts';
 import { makeGameHills } from './game-hills.ts';
 import { makeGameFrame } from './game-frame.ts';
 import { makeGameHouse } from './game-house.ts';
@@ -44,7 +45,7 @@ import { DEFAULT_FEATURES, type GameFeatures, type GameHandle, type GameOptions,
 import type { GameState } from './game-state.ts';
 import { makeRaceDialogs } from './game-race-dialogs.ts';
 import { makeGameRaces } from './game-races.ts';
-import { chosenVehicle, loadGameSettings, makeGameSettings, padOptions } from './game-settings.ts';
+import { chosenVehicle, loadGameSettings, makeGameSettings, padOptions, type DrawnPixels } from './game-settings.ts';
 import { EYE_HEIGHT, makeSeat, seatFlies, type Seat } from './game-seat.ts';
 import { makeGameSplit, SPLIT_CLASS } from './game-split.ts';
 import { makeSplitGuides } from './split-guides.ts';
@@ -65,6 +66,7 @@ import { DriveHud } from './drive-hud.ts';
 import { WheelieMeter } from './bike-hud.ts';
 import { DEFAULT_QUALITY, QUALITIES } from './graphics.ts';
 import { Graphics } from './lighting.ts';
+import { lookOf } from './light-looks.ts';
 import { packageStamp } from './races.ts';
 import { gameMarkup } from './game-markup.ts';
 import { Minimap } from './minimap.ts';
@@ -76,6 +78,7 @@ import { gameLocale, saveLanguage, storedLanguage, t, useLocale } from './locale
 import type { Locale } from './i18n.ts';
 import { playingMode, PluginHost, type TeleportTarget } from './plugins.ts';
 import type { SweepItem } from './benchmark-report.ts';
+import { still } from './still.ts';
 
 export { DEFAULT_FEATURES } from './game-options.ts';
 export type { GameFeatures, GameHandle, GameOptions, HouseOptions, LoadingScreen, StartPoint, VisitOptions } from './game-options.ts';
@@ -130,17 +133,17 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
 
   const coarsePointer = window.matchMedia('(pointer: coarse)').matches;
   /** The settings: the player's own, and those of this visit. */
-  const prefs = loadGameSettings({ storage: settingsStorage, visit, coarsePointer });
+  const prefs = loadGameSettings({ storage: settingsStorage, visit, coarsePointer, ...(options.defaults ? { defaults: options.defaults } : {}) });
   const startOptions = prefs.options();
 
   // ---------------------------------------------------------------- renderer, scene
 
   // a reversed (floating-point) depth buffer keeps far terrain and buildings apart up to the horizon; `visit.reversedDepth: false` turns it off
   const renderer = new WebGLRenderer({ antialias: startOptions.antialias, powerPreference: 'high-performance', reversedDepthBuffer: visit.reversedDepth ?? true });
-  /** The render resolution: the resolution setting, and the half of it for one step of the benchmark's sweep. */
-  const drawn = { resolution: startOptions.resolution, sweepScale: 1 };
+  /** The render resolution: the resolution setting, the share of it that the automatic one draws while it is on, and the half of it for one step of the benchmark's sweep. */
+  const drawn: DrawnPixels = { resolution: startOptions.resolution, auto: startOptions.autoResolution ? new AutoResolution() : undefined, share: 1, sweepScale: 1 };
   /** The screen's pixel ratio (at most 2) × the render resolution. */
-  const pixelRatio = () => Math.min(window.devicePixelRatio, 2) * drawn.resolution * drawn.sweepScale;
+  const pixelRatio = () => Math.min(window.devicePixelRatio, 2) * drawn.resolution * drawn.share * drawn.sweepScale;
   renderer.setPixelRatio(pixelRatio());
   renderer.setSize(window.innerWidth, window.innerHeight);
   renderer.xr.enabled = features.xr;
@@ -161,14 +164,15 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     if (disposed) void renderer.xr.getSession()?.end().catch(() => undefined);
   });
 
-  const scene = new Scene();
+  const scene = still(new Scene());
   // Lights, sky, fog and shadows by graphics quality (O cycles, `visit.quality`); WebXR always gets low (see lighting.ts).
   // the saved quality, unless the visit names one (`?quality=`, in `urlSettings`)
   const graphics = new Graphics(renderer, scene, QUALITIES[startOptions.quality] ?? DEFAULT_QUALITY);
+  graphics.setSurfaces(startOptions.surfaces);
   graphics.setShadows(startOptions.shadows);
   graphics.setSky(startOptions.sky);
   graphics.setSnow(startOptions.xmasEdition ? 1 : 0);
-  graphics.setLook(startOptions.snowing ? 'snowing' : 'sunny', startOptions.night);
+  graphics.setLook(...lookOf(startOptions));
 
   window.addEventListener('resize', () => {
     // (each camera gets the shape of its part of the picture in the frame loop)
@@ -670,7 +674,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       return p && { x: p.x, y: p.y + 2.5, z: p.z };
     },
     recipe,
-    picture: { openFile: () => openPicture.choose(), plugins, logo: options.pictureLogo, gameName, credits: () => creditedSources(credits.sources).flatMap((s) => s.notices).join('\n') },
+    picture: { openFile: () => openPicture.choose(), plugins, waterMirror: graphics.waterMirror, logo: options.pictureLogo, gameName, credits: () => creditedSources(credits.sources).flatMap((s) => s.notices).join('\n') },
     onPause: () => placeArea.save(),
     onContinue(ms) {
       walkArea.delayAutopilot(ms);
@@ -1010,6 +1014,8 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     game,
     signal,
     renderer,
+    drawn,
+    pixelRatio,
     scene,
     eyeHeight: EYE_HEIGHT,
     graphics,
@@ -1123,6 +1129,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     alive();
     await loadArea.load();
     loaded = true;
+    void vehicleArea.prepare(seat).catch((err: unknown) => console.warn('[viewer] the vehicles are not ready:', err));
     const origin = scenery?.origin;
     plugins.events.emit('worldReady', { world: !!scenery, house: !!houseArea.house, ...(origin ? { origin: { e0: origin.e0, n0: origin.n0 } } : {}), ...(worldPkg ? { stamp: packageStamp(worldPkg.manifest as Parameters<typeof packageStamp>[0]) } : {}) });
   }
