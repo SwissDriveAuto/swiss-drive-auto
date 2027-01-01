@@ -4,7 +4,8 @@ import { buildRoadNetwork, profileAt } from '../map/road-network.ts';
 import { classifyRoad, type RoadAttributes, type RoadLine } from '../map/roads.ts';
 import { buildingModel, openBuildings, swissModel, type BuildingModel } from './buildings.ts';
 import type { Row } from './features.ts';
-import { footprint, HEADROOM, passagesOf, posts, withoutLanes } from './passages.ts';
+import { posts } from '../map/roof-posts.ts';
+import { footprint, HEADROOM, passagesOf, withoutLanes } from './passages.ts';
 import type { Tags } from './pbf.ts';
 
 type P2 = [number, number];

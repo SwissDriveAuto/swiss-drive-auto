@@ -9,10 +9,11 @@ import { signedArea, type Polygon } from '../lib/geometry.ts';
 import type { FacadeMaterial } from '../map/facade-style.ts';
 import { hash32 } from '../map/colours.ts';
 import { builtShare } from '../map/pavements.ts';
+import { FOOT, posts, postSides, type Lane } from '../map/roof-posts.ts';
 import { evenRoof } from './even-roof.ts';
 import { inRing, type LocalMap } from './features.ts';
 import { LOOKS_HEIGHT, type BuildingTags } from './looks.ts';
-import { footprint, HEADROOM, isRoof, posts, withoutLanes, type Lane, type Passage } from './passages.ts';
+import { footprint, HEADROOM, isRoof, withoutLanes, type Passage } from './passages.ts';
 import type { Tags } from './pbf.ts';
 
 type P2 = [number, number];
@@ -562,8 +563,6 @@ export function roofStructures(outer: readonly P2[], roofs: readonly P3[][], pit
   return out;
 }
 
-/** How far the walls go into the ground, m. */
-const FOOT = 0.35;
 /**
  * The map build digs the ground beside a road down to the road. So a wall goes down to the lowest ground this near, m:
  * what is under the ground is not seen, and beside a cutting it is the wall's plinth. The circles and directions it is looked for in.
@@ -600,8 +599,6 @@ const ROOF_DEPTH = 0.4;
 const OVER_PASSAGE = 0.6;
 /** Height of a roof over a road when the data has none, m. */
 const YARD_ROOF = 5;
-/** Half the width of a post, m. */
-const POST = 0.2;
 
 /** The highest point of the lanes, m. */
 const topOf = (lanes: readonly Lane[]): number => Math.max(-Infinity, ...lanes.map((l) => l.top));
@@ -609,7 +606,7 @@ const topOf = (lanes: readonly Lane[]): number => Math.max(-Infinity, ...lanes.m
 /** A roof on posts: its edge and its underside as walls, with the posts first. `rings`: the outline, then the holes. */
 function canopy(rings: readonly P2[][], z: number, clear: readonly Lane[], ground: (e: number, n: number) => number): { walls: P3[][]; standing: number } {
   const under = z - ROOF_DEPTH;
-  const feet = posts(rings, clear).flatMap(([e, n]) => roofBox([e, n], [1, 0], 2 * POST, 2 * POST, ground(e, n) - FOOT, under).walls);
+  const feet = posts(rings, clear).flatMap((p) => postSides(p, ground(...p) - FOOT, () => under).map((w) => w.map((c): P3 => [...c])));
   const edges = rings.flatMap((r, k) => sides(k ? [...r].reverse() : r).map(([a, b]): P3[] => [[...a, under], [...b, under], [...b, z], [...a, z]]));
   // (a hole keeps its edge; the underside is not cut out over it, as nothing is seen there but the sky)
   return { walls: [...feet, ...edges, ...(rings.length > 1 ? [] : [up([...rings[0]!].reverse(), under)])], standing: feet.length };
