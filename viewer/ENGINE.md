@@ -96,6 +96,8 @@ dialog.showModal();
 - It works at any time, also before `handle.ready`, for example from a `LoadingScreen` of your own whose `done()` keeps a card open: the plugin context has it from `setup` on.
 - The mouse on your screen is yours: the engine releases the pointer lock and takes the focus from its own controls, but its buttons stay clickable where your screen does not cover them. A modal `<dialog>` (`showModal()`) covers everything and keeps Tab inside it. Call `holdInput` before you focus something of your own inside the game's container.
 
+The engine listens to the `paste` event of the document while the player plays (Ctrl+V teleports to copied coordinates or to a place, [README.md](README.md#map-and-routes)). It leaves alone a paste into a field of your page, one while you hold the input, and one whose `preventDefault()` was called before it reaches the document.
+
 [`examples/custom-host/main.ts`](../examples/custom-host/main.ts) shows a card like this.
 
 ### Phones and tablets

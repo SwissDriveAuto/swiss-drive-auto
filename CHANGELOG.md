@@ -10,6 +10,8 @@ Copy the new folder `viewer/public/textures/` next to the sounds and models, and
 
 ### New for players
 
+- **Paste a place or coordinates, and you are there.** Ctrl+V (Cmd+V) while you play, with the map closed, teleports at once to the coordinates, the link or the exact name of a place that you copied. A part of a name opens the map with it in the search.
+- **Latitude and longitude** (`46.8000, 8.2000`) work in the map's search too, also on maps outside Switzerland.
 - **Vehicles land on roofs.** A car, a motorbike or a go-kart that comes from above lands on a roof, drives on it, and falls over the edge, in free driving and in races. A roof grips like a road. It throws a vehicle only as a hill does: after a few metres up on a slope, at the top. From the street, buildings stop vehicles as before.
 - Who gets out on a roof stands on the roof. After a crash on a roof the motorbike stands up there again. The reset key (U) goes to the nearest road, as everywhere.
 - **The little hill to jump from (G) also stands on roofs**, flat or sloping up to 40 degrees, for who drives up there. It lies nearer to the vehicle than on the ground (from 6 m), and only where the roof has room for all of it.
@@ -54,6 +56,7 @@ Copy the new folder `viewer/public/textures/` next to the sounds and models, and
 
 ### New for hosts and people who make objects
 
+- The engine listens to the `paste` event of the document while the player plays. A paste into a field, one while a host holds the input, and one that a host has already taken with `preventDefault()` are not for it. Nothing to change.
 - **The menu has an icon before each entry.** `PluginPage` and `PluginAction` have the optional `icon` (a name of the engine's icons, or an `<svg>` string), and an action with `last: true` stays the last entry and is set apart, for example "Sign out". A host needs to change nothing: an entry without an icon keeps its place empty.
 - **An object can bring an underground garage, as numbers.** `object.json` has the new optional field `garage` ([how to write it](docs/make-an-object.md#an-underground-garage)). The check explains each mistake (rule `garage`), a release keeps the field, and `garageKey(object)` gives a key that is the same as long as the garage is the same. New in `./tools/object-check`: `garageKey`, `GARAGE_LIMITS` and the type `ObjectGarage`. The game opens the garage with its object and closes it again, but never around somebody ([viewer/ENGINE.md](viewer/ENGINE.md#garages-of-objects)). `handle.openGarages()` says which garages are open and which may be, and plugins have `objects.heightAt`. `ExtraObject` has the optional `garage` too, and it is checked. An engine from before shows the object without its garage.
 - **A garage can have ramps from floor to floor.** The new optional list `ramps` of the field `garage` ([how to write it](docs/make-an-object.md#an-underground-garage)) puts a straight ramp inside the halls, with its hole and low walls. The key of a garage without it stays the same. An older version of the check refuses a garage with it.
