@@ -21,6 +21,7 @@ import { frameOf, hasLevelWay, insideRings, MAX_EDGES, MAX_WALLS, openingsOf, ou
 import { garageGeometry, garageMaterial, garageMesh, type GarageGeometry } from './garage-mesh.ts';
 import { goneWalls, type GoneWalls } from './gone-walls.ts';
 import type { NightUniforms } from './headlights.ts';
+import type { PhotoUniforms } from './photo-surfaces.ts';
 import type { WorldPart } from './world.ts';
 import { still } from './still.ts';
 
@@ -122,7 +123,8 @@ export class Garages implements Underground {
   private due = false;
   /** Those that cannot be built: told once. */
   private readonly bad = new Set<string>();
-  private readonly night: NightUniforms | undefined;
+  /** What all materials of the game share: the light of the night, and the photographed surfaces. */
+  private readonly shared: (NightUniforms & PhotoUniforms) | undefined;
   /** Those that wait to open. */
   private waiting: { key: string | undefined; slot: Slot }[] = [];
   /** Where people are, with their vehicles: at their feet or wheels. */
@@ -138,13 +140,13 @@ export class Garages implements Underground {
   private readonly low = new Vector3();
   private readonly high = new Vector3();
 
-  constructor(garages: readonly Garage[], origin: { e0: number; n0: number }, terrainAt: (x: number, z: number) => number | undefined, night?: NightUniforms) {
+  constructor(garages: readonly Garage[], origin: { e0: number; n0: number }, terrainAt: (x: number, z: number) => number | undefined, shared?: NightUniforms & PhotoUniforms) {
     this.origin = origin;
     this.terrainAt = terrainAt;
     this.root.name = 'garages';
     still(this.root);
     this.fixed = garages;
-    this.night = night;
+    this.shared = shared;
     this.slots = garages.map((garage) => this.slotOf(garage));
   }
 
@@ -166,7 +168,7 @@ export class Garages implements Underground {
           const ring = world(outlines.rings[outline]!);
           return { ring, outline, box: boundsOf(ring), low: garage.height - f.depth, roof: garage.height - f.depth + f.clear + ROOF };
         }) : [],
-        garage, openings, edge: [...openings.flat(), ...middles], material: garageMaterial(lamps, this.night), age: 0, hole: boundsOf(openings.flat()),
+        garage, openings, edge: [...openings.flat(), ...middles], material: garageMaterial(lamps, this.shared), age: 0, hole: boundsOf(openings.flat()),
         x: (box.minX + box.maxX) / 2, z: (box.minZ + box.maxZ) / 2,
         box: { ...box, minY: garage.height - Math.max(...garage.floors.map((f) => f.depth)) - 1 },
       };
