@@ -1,4 +1,4 @@
-/** No two faces of a garage lie on each other: the graphics card cannot say which one is in front, so the picture flickers there. */
+/** The faces of a garage: no two lie on each other (the graphics card cannot say which one is in front, so the picture flickers there), and none is missing at the edge of the ground. */
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
@@ -6,7 +6,7 @@ import { Vector3 } from 'three';
 import type { ObjectGarage } from '../../tools/object/garage-format.ts';
 import type { ObjectPlace } from '../../tools/object/standard.ts';
 import { CASTELLO, EXAMPLE, HILL_HALLS, LEVELS, MARKET, TWO_HALLS, TWO_SIDES } from '../../tools/object/test-garages.ts';
-import { frameOf, type Garage } from './garage.ts';
+import { frameOf, onCircle, openingsOf, type Garage, type RoundRamp } from './garage.ts';
 import { garageGeometry } from './garage-mesh.ts';
 import { garageOf } from './object-garage.ts';
 
@@ -81,6 +81,13 @@ function doubled(g: Garage, groundAt: (x: number, y: number) => number): string[
 const falls = (x: number, y: number): number => 0.1 + 0.002 * x - 0.004 * y;
 const hill = (slope: number) => (x: number): number => Math.min(0, -10.15 + Math.max(0, 30.5 - x) * slope);
 const withWalls = ({ garage, place }: { garage: ObjectGarage; place: ObjectPlace }) => ({ place, garage: { ...garage, parapet: 1 } });
+/** A ground with an edge of the map's triangles in the middle of a metre: it falls through the floor of the way in only after that. */
+const bent = (x: number): number => -10 + (x > 35 ? 0.2 : x > 34.5 ? 0.08 + (x - 34.5) * 0.24 : x > 34 ? -0.2 + (x - 34) * 0.56 : x > 32 ? -0.2 : (32 - x) * 2 - 0.2);
+/** The ramp of a real garage without a street over it, where one drives in from between two corners of the circle. */
+const openRamp = (() => {
+  const g = JSON.parse(readFileSync(new URL('../public/models/garages/lugano-piazza-castello.json', import.meta.url), 'utf8')) as Garage;
+  return { ...g, parapet: 0, ramps: g.ramps.map((r) => ({ ...(r as RoundRamp), street: undefined, rim: 2.5, top: [102.5, 185] as [number, number] })) };
+})();
 const files = new URL('../public/models/garages/', import.meta.url);
 
 const CASES: readonly (readonly [string, Garage, (x: number, y: number) => number])[] = [
@@ -88,9 +95,48 @@ const CASES: readonly (readonly [string, Garage, (x: number, y: number) => numbe
   ...Object.entries({ EXAMPLE, CASTELLO, TWO_HALLS, TWO_SIDES }).map(([name, o]) => [name, garageOf(name, o.garage, o.place), falls] as const),
   ['LEVELS', garageOf('levels', LEVELS.garage, LEVELS.place), (x) => Math.min(0.2, -6 + Math.max(0, 31 - x) * 2)],
   ...Object.entries({ MARKET, HILL_HALLS }).flatMap(([name, o]) => [20, 0.35, 0].map((slope) => [`${name} at a slope of ${slope}`, garageOf(name, withWalls(o).garage, o.place), hill(slope)] as const)),
+  ['MARKET on a bent ground', garageOf('market', withWalls(MARKET).garage, MARKET.place), bent],
+  ['a round ramp open from 102.5 degrees', openRamp, falls],
 ];
 
 for (const [name, garage, ground] of CASES) test(`no two faces of a garage lie on each other: ${name}`, () => {
   const out = doubled(garage, ground);
   assert.equal(out.length, 0, `${out.length} places, such as\n${out.slice(0, 12).join('\n')}`);
+});
+
+test('the walls beside a level way reach the ground also where it bends between two metres', () => {
+  const g = garageOf('market', MARKET.garage, MARKET.place);
+  const { all, frame } = triangles(g, bent);
+  for (const side of [9, 15]) {
+    // the walls of this side as x and height over the garage's own
+    const walls = all.map((t) => t.corners.map((c) => [...frame.toLocal(c.x, c.z), c.y - g.height] as const)).filter((t) => t.every(([, y]) => Math.abs(y - side) < 1e-3));
+    for (let x = 31.005; x < 38; x += 0.01) {
+      // (the floor of the way goes from the ground at its beginning to the hall, level in the last metre)
+      const floor = -10 + 0.2 * (1 - Math.min(1, (38 - x) / 7));
+      const [low, high] = [floor, bent(x)].sort((a, b) => a - b) as Flat;
+      for (let y = low + 0.005; y < high - 0.005; y += 0.01) {
+        const inside = walls.some((t) => {
+          const turns = t.map(([ax, , ay], i) => ((t[(i + 1) % 3]![0] - ax) * (y - ay) - (t[(i + 1) % 3]![2] - ay) * (x - ax)));
+          return turns.every((v) => v >= -1e-5) || turns.every((v) => v <= 1e-5);
+        });
+        assert.ok(inside, `open beside the way at ${x.toFixed(2)}, ${side}: ${(y - floor).toFixed(3)} m over its floor`);
+      }
+    }
+  }
+});
+
+test('the floor of an open round ramp reaches the edge of the ground where one drives in', () => {
+  const { around, outside, top } = openRamp.ramps[0]!;
+  const { all, frame } = triangles(openRamp, falls);
+  // (not the halls and the lanes below)
+  const floors = all.filter((t) => Math.abs(t.normal.y) > 0.5 && t.min.y > openRamp.height - 1).map((t) => t.corners.map((c) => frame.toLocal(c.x, c.z)));
+  const [hole] = openingsOf(openRamp);
+  const inside = (ring: readonly (readonly [number, number])[], [x, y]: Flat): boolean => ring.reduce((odd, [ax, ay], i) => {
+    const [bx, by] = ring[(i + 1) % ring.length]!;
+    return ay > y !== by > y && x < ax + ((bx - ax) * (y - ay)) / (by - ay) ? !odd : odd;
+  }, false);
+  for (let a = top[0] + 0.05; a < top[1]; a += 0.1) for (let r = outside - 0.03; r < outside + 0.01; r += 0.001) {
+    const p = onCircle(around, r, a) as Flat;
+    if (inside(hole!, p)) assert.ok(floors.some((t) => inside(t, p)), `no ground and no floor at ${a.toFixed(2)} degrees, ${r.toFixed(3)} m`);
+  }
 });

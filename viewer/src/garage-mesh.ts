@@ -6,7 +6,7 @@
 import { BufferAttribute, BufferGeometry, DoubleSide, Mesh, MeshBasicMaterial, ShapeUtils, Vector2, Vector4 } from 'three';
 import type { Vec2 } from '../../tools/house/types.ts';
 import {
-  ARC_STEP, arc, areaOf, clip, dropOf, flightsOf, frameOf, hasLevelWay, LANDING, landingOf, MAX_LAMPS, onCircle, openLength, RAIL, ringOf, ROOF, roundOpening, SLAB, spiralOf, stairFrame, STREET,
+  ARC_STEP, arc, arcSteps, areaOf, clip, dropOf, flightsOf, frameOf, hasLevelWay, LANDING, landingOf, MAX_LAMPS, onCircle, onSteps, openLength, RAIL, ringOf, ROOF, roundOpening, SLAB, spiralOf, stairFrame, STREET,
   type Garage, type GarageFloor, type InnerRamp, type LevelWay, type PlaceRow, type RoundRamp, type Stair, type StraightRamp,
 } from './garage.ts';
 import { HEADLIGHTS_GLSL, nightUniforms, type NightUniforms } from './headlights.ts';
@@ -358,6 +358,15 @@ function straightRamp(b: Builder, g: Garage, r: StraightRamp, at: (depth: number
   }
 }
 
+/** The parts of a metre, 0 to 1, in which the ground is a straight line: it bends at the edges of the map's triangles, which are not known here. */
+function straightParts(ground: (w: number) => number, from = 0, to = 1): Vec2[] {
+  const at = (t: number): number => ground(from + (to - from) * t);
+  const [first, last] = [at(0), at(1)];
+  if (to - from < 1 / 64 || [0.25, 0.5, 0.75].every((t) => Math.abs(at(t) - first - (last - first) * t) < 0.002)) return [[from, to]];
+  const middle = (from + to) / 2;
+  return [...straightParts(ground, from, middle), ...straightParts(ground, middle, to)];
+}
+
 /** The floor from the open ground to a hall, the walls beside it where the ground is higher, and the wall over the door. */
 function levelWay(b: Builder, g: Garage, r: LevelWay, at: (depth: number) => number, ground: (x: number, y: number) => number): void {
   const f = g.floors[r.floor]!;
@@ -383,15 +392,20 @@ function levelWay(b: Builder, g: Garage, r: LevelWay, at: (depth: number) => num
       const [ga, gc, ha, hc] = [ground(...a), ground(...c), h(p, left), h(q, left)];
       // (a way in as wide as the side of its hall: no wall behind the end of its low wall)
       const inWall = inHall(ringOf(f.outline), ...point(length + 0.05, left * (1 + 0.24 / half)));
-      // where the ground comes up through the floor, a new piece begins
-      const cross = (ga - ha) * (gc - hc) < 0 ? (ga - ha) / (ga - ha - gc + hc) : undefined;
-      const middle = cross === undefined ? [] : [{ at: mix(a, c, cross), ground: ga + (gc - ga) * cross, floor: ha + (hc - ha) * cross }];
-      const corners = [{ at: a, ground: ga, floor: ha }, ...middle, { at: c, ground: gc, floor: hc }];
+      // where the ground bends, and where it comes up through the floor, a new piece begins
+      const corners = [{ at: a, ground: ga, floor: ha }];
+      for (const [u, v] of straightParts((w) => ground(...mix(a, c, w)))) {
+        const [from, to] = [u, v].map((w) => ({ at: w === 1 ? c : mix(a, c, w), ground: w === 1 ? gc : ground(...mix(a, c, w)), floor: ha + (hc - ha) * w })) as [(typeof corners)[0], (typeof corners)[0]];
+        const [over, next] = [from.ground - from.floor, to.ground - to.floor];
+        const w = over / (over - next);
+        if (over * next < 0) corners.push({ at: mix(from.at, to.at, w), ground: from.ground + (to.ground - from.ground) * w, floor: from.floor + (to.floor - from.floor) * w });
+        corners.push(to);
+      }
       for (let k = 0; k + 1 < corners.length; k++) {
         const [from, to] = [corners[k]!, corners[k + 1]!];
         b.wall(from.at, to.at, [Math.min(from.ground, from.floor), Math.min(to.ground, to.floor)], [Math.max(from.ground, from.floor), Math.max(to.ground, to.floor)], COLOURS.concrete, day);
         // (nobody falls from less, and one gets in and out beside the road)
-        if (Math.max(from.ground - from.floor, to.ground - to.floor) <= LOW_EDGE) continue;
+        if (Math.max(ga - ha, gc - hc) <= LOW_EDGE || from.ground + to.ground <= from.floor + to.floor) continue;
         const groundOf = (x: number, y: number): number => corners.find(({ at }) => at[0] === x && at[1] === y)!.ground;
         parapet(b, from.at, to.at, g.parapet, groundOf, undefined, undefined, [from, to].map(({ at }) => (inWall && at === (left < 0 ? c : a) && t === length ? ceiling + ROOF : -Infinity)) as Vec2);
       }
@@ -503,11 +517,7 @@ function roundRamp(b: Builder, g: Garage, r: RoundRamp, at: (depth: number) => n
   /** Corners of the floors on the circle. */
   const corners = new Set(g.floors.flatMap((f) => ringOf(f.outline)).filter((p) => Math.abs(Math.hypot(p[0] - around[0], p[1] - around[1]) - r.outside) < 0.1).map((p) => turned(degreesOf(p, around))));
   // (the walls are also cut where the lanes meet the floors, and where the outline of a floor leaves the circle; such a corner lies on the straight side of the circle, as the floor's outline does)
-  const onSide = (radius: number, degrees: number): Vec2 => {
-    if (corners.has(degrees)) return point(radius, degrees);
-    const low = Math.floor(degrees / ARC_STEP) * ARC_STEP;
-    return mix(point(radius, low), point(radius, low + ARC_STEP), (degrees - low) / ARC_STEP);
-  };
+  const onSide = (radius: number, degrees: number): Vec2 => (corners.has(degrees) ? point(radius, degrees) : onSteps(around, radius, degrees));
   const cover = at(STREET);
   const h = (degrees: number, [x, y]: Vec2): number => {
     const depth = spiral.depthAt(degrees);
@@ -677,12 +687,6 @@ function clipLine(a: Vec2, b: Vec2, l: { from: Vec2; to: Vec2 }): [Vec2, Vec2] {
   const side = (p: Vec2) => (l.to[0] - l.from[0]) * (p[1] - l.from[1]) - (l.to[1] - l.from[1]) * (p[0] - l.from[0]);
   const [s, t] = [side(a), side(b)];
   return s < 0 && t > 0 ? [a, mix(a, b, s / (s - t))] : [a, b];
-}
-
-function arcSteps(from: number, to: number): number[] {
-  const out: number[] = [];
-  for (let d = Math.ceil(from / ARC_STEP) * ARC_STEP; d < to; d += ARC_STEP) out.push(d);
-  return out;
 }
 
 /** Whether the outline of the floors follows the outer wall of the ramp there (elsewhere the ground is behind the wall). */
