@@ -6,7 +6,9 @@
  * - **The middle of the vehicle stays so far from a railing that its side does not go through it**, but is never pushed
  *   over the middle of the deck: where the deck is too narrow, the vehicle is held at the middle and drives on or back.
  * - **Where it has no room to turn, a railing that it touches turns it along the deck**, so that it can go on or back.
- * - **The wheels stay on the deck**, also where a part of the body is over the railing.
+ * - **The bridge that carries its middle decides all of this**, with the bridges that it goes on in: no other one beside it
+ *   pushes the vehicle or takes its wheels.
+ * - **The wheels stay on that deck**, also where a part of the body is over the railing.
  * - Over the last `OPENS` m before an open end (the bank, or where a way joins) the railing holds less and less, and at the
  *   end only the middle of the vehicle: like a funnel, it catches nobody who drives on or off.
  */
@@ -16,9 +18,13 @@ import { RAIL_HEIGHT, type Push, type Rail } from './bridge.ts';
 const OPENS = 1.5;
 /** How fast a railing moves a vehicle that is too near to it away, m/s. */
 const GENTLE = 6;
-/** A line that turns by more than this, rad, within `WINDS_IN` m is a winding stair: its turns lie in one another, and no railing holds there. */
-const WINDS = 3.5;
+/** A deck that lies over itself within this length of its line, this much higher, is a winding stair: no railing holds between its turns, m. */
 const WINDS_IN = 4;
+const WINDS_UP = 0.3;
+/** The middle of the one turn is this near to that of the other, × half the width of the deck: a good part of the two decks lies over one another. */
+const WINDS_OVER = 1.5;
+/** The deck under a wheel is at most this much higher or lower than under the middle of the vehicle, for each m between them. */
+const STEEPEST = 1.5;
 /** How fast a vehicle that stands across the deck turns along it at a railing, rad/s. */
 const TURN = 2.5;
 /** So much more room than it is long a vehicle needs to each side to turn there by itself: with less it can stand between the railings for good, m. */
@@ -40,10 +46,11 @@ interface At {
 
 /** What a railing needs of the segment of the path under it. */
 export interface PathSpan {
-  line: number;
   ax: number;
+  ay: number;
   az: number;
   bx: number;
+  by: number;
   bz: number;
   /** Distance along the line at a, and its length, m. */
   s0: number;
@@ -108,10 +115,14 @@ export function railedLine(spans: readonly PathSpan[], rails: readonly (readonly
     }
   });
   const winding = new Set<PathSpan>();
-  for (const s of spans) {
-    const near = spans.filter((o) => Math.abs(o.s0 + o.length / 2 - s.s0 - s.length / 2) <= WINDS_IN / 2);
-    if (near.slice(1).reduce((sum, o, i) => sum + bend(near[i]!, o), 0) > WINDS) for (const o of near) winding.add(o);
-  }
+  spans.forEach((s, i) => {
+    const [x, z] = [(s.ax + s.bx) / 2, (s.az + s.bz) / 2];
+    for (let j = i + 1; j < spans.length && spans[j]!.s0 - s.s0 < WINDS_IN; j++) {
+      const o = spans[j]!;
+      const at = o.at(x, z);
+      if (at && Math.abs(at.u) <= WINDS_OVER * o.halfAt(at.t) && Math.abs(o.heightAt(at.t, at.u) - s.heightAt(0.5, 0)) > WINDS_UP) for (const w of spans.slice(i, j + 1)) winding.add(w);
+    }
+  });
   for (const o of out) if (winding.has(o.span)) o.sides = [[], []];
   for (const side of [0, 1] as const) {
     const runs = out.flatMap((o) => o.sides[side]).sort((p, q) => p.from - q.from);
@@ -123,12 +134,6 @@ export function railedLine(spans: readonly PathSpan[], rails: readonly (readonly
     }
   }
   return out;
-}
-
-/** The angle between two segments, rad. */
-function bend(p: PathSpan, q: PathSpan): number {
-  const [px, pz, rx, rz] = [p.bx - p.ax, p.bz - p.az, q.bx - q.ax, q.bz - q.az];
-  return Math.abs(Math.atan2(px * rz - pz * rx, px * rx + pz * rz));
 }
 
 /** The railing on a side of a span at `t`: how far from the middle it stands, and how much of the body it holds (0 to 1). */
@@ -153,29 +158,38 @@ function onLevel({ span }: RailedSpan, x: number, y: number, z: number): At | un
   return over >= -BELOW && over <= RAIL_HEIGHT ? at : undefined;
 }
 
-/** Whether (x, z), y is on a bridge: on its deck, and not beyond a railing. */
-const isOn = (spans: readonly RailedSpan[], x: number, y: number, z: number): boolean =>
-  spans.some((s) => {
+/** The span that carries who is at (x, z), y: the nearest in height of those whose deck is there. */
+function carrierAt(spans: readonly RailedSpan[], x: number, y: number, z: number): { s: RailedSpan; height: number } | undefined {
+  let best: { s: RailedSpan; height: number } | undefined;
+  for (const s of spans) {
     const at = onLevel(s, x, y, z);
-    return at !== undefined && Math.abs(at.u) <= (railingAt(s, sideOf(at.u), at.t)?.u ?? s.span.halfAt(at.t));
-  });
+    if (!at || Math.abs(at.u) > s.span.halfAt(at.t)) continue;
+    const height = s.span.heightAt(at.t, at.u);
+    if (!best || Math.abs(height - y) < Math.abs(best.height - y)) best = { s, height };
+  }
+  return best;
+}
 
-/** Whether (x, z), y is beside a railing of the bridge `line`, outside and at most `near` m from it. */
-const isOutside = (spans: readonly RailedSpan[], line: number, x: number, y: number, z: number, near: number): boolean =>
-  spans.some((s) => {
-    const at = s.span.line === line ? onLevel(s, x, y, z) : undefined;
+/** The height of the bridge of a path that (x, z), y is on. */
+export const pathDeckAt = (spans: readonly RailedSpan[], x: number, y: number, z: number): number | undefined => carrierAt(spans, x, y, z)?.height;
+
+/** The bridge that `s` is a part of: the spans that go on from it, end to end. */
+function bridgeOf(spans: readonly RailedSpan[], s: RailedSpan): RailedSpan[] {
+  const bridge = [s];
+  const ends = ({ span: p }: RailedSpan) => [[p.ax, p.ay, p.az], [p.bx, p.by, p.bz]] as const;
+  for (const one of bridge)
+    for (const o of spans)
+      if (!bridge.includes(o) && ends(one).some(([x, y, z]) => ends(o).some((e) => Math.hypot(e[0] - x, e[2] - z) < 0.03 && Math.abs(e[1] - y) < 0.3))) bridge.push(o);
+  return bridge;
+}
+
+/** Whether (x, z), y is beside a railing of the bridge, outside and at most `near` m from it. */
+const isOutside = (bridge: readonly RailedSpan[], x: number, y: number, z: number, near: number): boolean =>
+  bridge.some((s) => {
+    const at = onLevel(s, x, y, z);
     const out = at && Math.abs(at.u) - (railingAt(s, sideOf(at.u), at.t)?.u ?? Infinity);
     return out !== undefined && out > 0 && out <= near;
   });
-
-/** The height of the bridge of a path that (x, z), y is on. */
-export function pathDeckAt(spans: readonly RailedSpan[], x: number, y: number, z: number): number | undefined {
-  for (const s of spans) {
-    const at = onLevel(s, x, y, z);
-    if (at && Math.abs(at.u) <= s.span.halfAt(at.t)) return s.span.heightAt(at.t, at.u);
-  }
-  return undefined;
-}
 
 /** How a body at (x, z) that touches a railing is turned when it has no room to turn on the deck: to the nearer direction along it. */
 function turnAt(s: RailedSpan, at: At, body: PathBody): number {
@@ -206,28 +220,29 @@ export function holdOnPath(spans: readonly RailedSpan[], ox: number, oz: number,
   let held = false;
   for (let i = 0; i < parts; i++) {
     const [px, pz] = [qx, qz];
-    const wasOn = isOn(spans, px, y, pz);
+    const carrier = carrierAt(spans, px, y, pz);
+    const near = 2 * step + 0.1;
     qx += dx;
     qz += dz;
     let move: Push & { far: number } | undefined;
-    for (const s of spans) {
+    for (const s of carrier ? bridgeOf(spans, carrier.s) : spans) {
       const at = onLevel(s, qx, y, qz);
       const rail = at && railingAt(s, sideOf(at.u), at.t);
       if (!at || !rail) continue;
       const u = Math.abs(at.u);
-      const near = 2 * step + 0.1;
-      // (further out than it can have come just now: it is on another bridge)
-      if (wasOn && u > rail.u + near) continue;
+      // (further out than it can have come just now: it is on another turn of the bridge)
+      if (carrier && u > s.span.halfAt(at.t) + near) continue;
       // (who was on none comes over the open end, or from beside the railing)
-      const on = wasOn || (u <= rail.u && !isOutside(spans, s.span.line, px, y, pz, near));
+      const on = !!carrier || (u <= rail.u && !isOutside(bridgeOf(spans, s), px, y, pz, near));
       const { ax, az, bx, bz, length, ma, mb } = s.span;
       // (the sine of the angle between the vehicle and the line)
       const across = Math.abs(Math.cos(body.yaw) * (ax - bx) - Math.sin(body.yaw) * (az - bz)) / length;
       const wide = (body.radius + body.reach * across) * rail.hold;
       // (through the railing it never comes; further away from it only gently, so that nobody is thrown who lands beside it)
-      const beyond = on ? u - rail.u : rail.u - u;
+      // (nor who stands there when the next tile comes, and the railing with it is further in)
+      const beyond = Math.min(2 * step, (on ? u - rail.u : rail.u - u) + 0.001);
       const due = on ? u - Math.max(0, rail.u - wide) : rail.u + wide - u;
-      const by = due > 0 ? (on ? -1 : 1) * Math.min(due, Math.max(0, beyond + 0.001) + (GENTLE * dt) / parts) : 0;
+      const by = due > 0 ? (on ? -1 : 1) * Math.min(due, Math.max(0, beyond) + (GENTLE * dt) / parts) : 0;
       if (!by || (move && move.far >= Math.abs(by))) continue;
       const k = Math.sign(at.u || 1) * by;
       move = { x: (ma[0] + (mb[0] - ma[0]) * at.t) * k, z: (ma[1] + (mb[1] - ma[1]) * at.t) * k, far: Math.abs(by) };
@@ -238,35 +253,32 @@ export function holdOnPath(spans: readonly RailedSpan[], ox: number, oz: number,
     qz += move.z;
   }
   if (!held) return undefined;
-  let turn = 0;
-  if (isOn(spans, qx, y, qz))
-    for (const s of spans) {
-      const at = onLevel(s, qx, y, qz);
-      if (at && Math.abs(at.u) <= s.span.halfAt(at.t)) turn = turnAt(s, at, body);
-    }
   const most = TURN * dt;
-  turn = Math.max(-most, Math.min(most, turn));
+  const on = carrierAt(spans, qx, y, qz)?.s;
+  const turn = on ? Math.max(-most, Math.min(most, turnAt(on, on.span.at(qx, qz)!, body))) : 0;
   return { x: qx - x, z: qz - z, turn };
 }
 
-/** Where a wheel at (wx, wz) of a vehicle whose middle is on a bridge at (x, z), y stands: on the deck, when it is over the railing. */
-export function wheelOnPath(spans: readonly RailedSpan[], x: number, y: number, z: number, wx: number, wz: number): Push | undefined {
-  let best: (Push & { far: number }) | undefined;
-  if (!isOn(spans, x, y, z)) return undefined;
-  for (const s of spans) {
-    const at = onLevel(s, wx, y, wz);
+/**
+ * The height of the deck under a wheel at (wx, wz) that is over the railing of the bridge that carries its vehicle, whose
+ * middle is at (x, z), y; undefined where the wheel stands on the deck itself, or beyond the end of the bridge.
+ */
+export function wheelOnPath(spans: readonly RailedSpan[], x: number, y: number, z: number, wx: number, wz: number): number | undefined {
+  const carrier = carrierAt(spans, x, y, z);
+  if (!carrier) return undefined;
+  const most = 0.3 + STEEPEST * Math.hypot(wx - x, wz - z);
+  let best: { height: number; far: number } | undefined;
+  for (const s of bridgeOf(spans, carrier.s)) {
+    const at = s.span.at(wx, wz);
     if (!at) continue;
-    const rail = railingAt(s, sideOf(at.u), at.t);
-    const far = rail ? Math.abs(at.u) - (rail.u - WHEEL_IN) : 0;
-    if (far <= 0) {
-      // (it stands on the deck of this one)
-      if (Math.abs(at.u) <= s.span.halfAt(at.t)) return undefined;
-      continue;
-    }
-    if (best && best.far <= far) continue;
-    const { ma, mb } = s.span;
-    const k = -Math.sign(at.u) * far;
-    best = { x: wx + (ma[0] + (mb[0] - ma[0]) * at.t) * k, z: wz + (ma[1] + (mb[1] - ma[1]) * at.t) * k, far };
+    const side = sideOf(at.u);
+    const rail = railingAt(s, side, at.t);
+    const u = Math.min(Math.abs(at.u), rail ? rail.u - WHEEL_IN : Infinity);
+    const height = s.span.heightAt(at.t, side ? -u : u);
+    if (Math.abs(height - carrier.height) > most) continue;
+    const far = Math.abs(at.u) - u;
+    if (!far && u <= s.span.halfAt(at.t)) return undefined;
+    if (far && (!best || far < best.far)) best = { height, far };
   }
-  return best;
+  return best?.height;
 }
