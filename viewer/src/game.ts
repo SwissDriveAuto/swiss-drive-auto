@@ -8,7 +8,7 @@
 import { Scene, WebGLRenderer } from 'three';
 import { VRButton } from 'three/examples/jsm/webxr/VRButton.js';
 import type { Light } from 'three';
-import { disposeObject, type WorldStreamer, type TileSource } from './world-package.ts';
+import { disposeObject, projectionOf, type WorldStreamer, type TileSource } from './world-package.ts';
 import type { WorldManifest } from '../../tools/map/world/types.ts';
 import type { Scenery } from './scenery.ts';
 import { CompositeWorld } from './world.ts';
@@ -38,6 +38,7 @@ import { makeGameLoad } from './game-load.ts';
 import { makeGameMap } from './game-map.ts';
 import { makeGameObjects } from './game-objects.ts';
 import { makeGameOpenPicture } from './game-open-picture.ts';
+import { makeGamePaste } from './game-paste.ts';
 import { makeGamePause, PAUSED_CLASS } from './game-pause.ts';
 import { makeGameRecipe } from './game-recipe.ts';
 import { makeGamePlacer } from './game-placer.ts';
@@ -988,6 +989,20 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     startMeasuring: () => frameArea.startMeasuring(),
   });
   const { showHint } = controlArea;
+  makeGamePaste({
+    page: document,
+    container,
+    game,
+    projection: () => worldPkg && projectionOf(worldPkg.manifest),
+    mapAt: (x, z) => loadArea.mapAt(x, z),
+    allPlaces: mapArea.allPlaces,
+    free: () => loaded && !!jumps.teleporter && !renderer.xr.isPresenting && !viewCovered() && !pause.on && !bench.running && !game.designer?.on && !houseArea.placingHouse(),
+    busy: (s) => splitMaps.busy(s) || splitMaps.asked(s) || splitVehicles.busy(s),
+    teleport: (s, ...at) => (split.on ? splitMaps.teleport(s, at[0], at[1], at[2]) : jumps.to(...at)),
+    say: (s, text) => void (splitMaps.say(s, text) || hud.setNote(text)),
+    unsay: (text) => hud.replaceNote(text, ''),
+    signal,
+  });
 
   // ---------------------------------------------------------------- per frame
 

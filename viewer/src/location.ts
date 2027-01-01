@@ -9,11 +9,14 @@
  * candidates; the road one is on is kept while it is nearly as near as another.
  */
 import { iconButton, iconSvg, type IconName } from './ui-buttons.ts';
+import { LV95, tmercConverter } from '../../tools/lib/crs.ts';
 import { lv95ToWgs84 } from '../../tools/lib/lv95.ts';
 import { localToWgs84, type LocalFrame } from '../../tools/lib/tmerc.ts';
 import { ADDRESS_FIELDS, ADDRESS_TILE_FORMAT, EXIT_FIELDS, EXIT_KINDS, ROAD_FIELDS, type AddressManifest, type AddressTileFile } from '../../tools/map/world/address-format.ts';
 import { deltaDecode, foldName, NAV_CLASSES, type NavClass } from '../../tools/map/world/nav-format.ts';
 import { isFormat } from '../../tools/lib/format-id.ts';
+import type { MapAt } from './map-screen.ts';
+import type { Arrival } from './teleport.ts';
 import { readJson, type TileSource } from './world-package.ts';
 import { t as translate } from './locale.ts';
 
@@ -79,6 +82,12 @@ export interface PositionInput {
   heading?: number;
 }
 
+/** A height that somebody wrote is at most this, m above the ground: from higher up nobody finds the map again. */
+const MOST_ABOVE = 20_000;
+
+/** The position of a link, in any text. */
+const LINK_AT = /(?:^|[?&])at=([^&#\s]*)/i;
+
 /**
  * The position in a text somebody pasted: a link of the viewer or a text with
  * one (`?at=E,N[,height[,heading]]`, as `positionText` writes it), or only
@@ -86,13 +95,66 @@ export interface PositionInput {
  * without apostrophes. Undefined when the text is anything else (a name).
  */
 export function parsePosition(text: string): PositionInput | undefined {
-  const at = /(?:^|[?&])at=([^&#\s]*)/i.exec(text)?.[1];
+  const at = LINK_AT.exec(text)?.[1];
   // a link in a text: decoded as the browser does; the bracket or full stop after it does not count
   const numbers = at === undefined ? text : (new URLSearchParams(`at=${at}`).get('at') ?? '').replace(/[)\]>.,;:!?"'»]+$/, '');
   const parts = numbers.replace(/['’]/g, '').trim().split(/\s*[,;]\s*|\s+/);
   if (parts.length < 2 || parts.length > 4 || !parts.every((p) => /^[-+]?(\d+(\.\d*)?|\.\d+)(e[-+]?\d+)?$/i.test(p) && Number.isFinite(Number(p)))) return undefined;
   const [e, n, above, heading] = parts.map(Number);
   return { e: e!, n: n!, ...(above !== undefined ? { above } : {}), ...(heading !== undefined ? { heading: heading % 360 } : {}) };
+}
+
+/** What a world says about a position that somebody wrote. */
+export interface PositionFrame {
+  origin: { e0: number; n0: number };
+  /** The world's own frame; absent: LV95. */
+  projection?: LocalFrame | undefined;
+  /** The world's map at (x, z); absent: taken as there. */
+  mapAt?(x: number, z: number): MapAt;
+}
+
+/** A position that somebody wrote, as a point of the world. */
+export interface FoundPosition {
+  x: number;
+  z: number;
+  /** Its two numbers, as they were meant. */
+  name: string;
+  /** They are latitude and longitude. */
+  degrees: boolean;
+  map: MapAt;
+  arrival: Arrival;
+}
+
+/** Latitude and longitude (two numbers) in the world's grid; undefined when they cannot be that, or lie too far away for the grid. */
+function fromDegrees({ e: lat, n: lon, above }: PositionInput, projection: LocalFrame | undefined): PositionInput | undefined {
+  if (above !== undefined || Math.abs(lat) > 90 || Math.abs(lon) > 180) return undefined;
+  const grid = projection ? tmercConverter(projection) : LV95;
+  const p = grid.fromWgs84({ lat, lon });
+  // (far away the formulas give a wrong point, which could lie on the map)
+  const back = grid.toWgs84(p);
+  // (179.999° and -180.001° are the same)
+  const turn = Math.abs(((back.lon - lon + 540) % 360) - 180);
+  return Math.abs(back.lat - lat) < 1e-3 && turn < 1e-3 ? p : undefined;
+}
+
+/**
+ * Where the position in `text` is (`parsePosition`: a link, or only numbers), for the map's search and for a paste into
+ * the game. Two numbers are the world's east and north when the world has a map there, else latitude and longitude when
+ * they can be that: small numbers are right in both, and only the place tells which was meant.
+ */
+export function findPosition(text: string, { origin, projection, mapAt }: PositionFrame): FoundPosition | undefined {
+  const p = parsePosition(text);
+  if (!p) return undefined;
+  const found = (at: PositionInput, degrees: boolean): FoundPosition => {
+    const x = at.e - origin.e0;
+    const z = origin.n0 - at.n;
+    const arrival: Arrival = { ...(at.above !== undefined ? { above: Math.min(at.above, MOST_ABOVE) } : {}), ...(at.heading !== undefined ? { yaw: yawOf(at.heading) } : {}) };
+    return { x, z, name: `${p.e}, ${p.n}`, degrees, map: mapAt?.(x, z) ?? 'here', arrival };
+  };
+  const grid = found(p, false);
+  if (grid.map !== 'none' || LINK_AT.test(text)) return grid;
+  const degrees = fromDegrees(p, projection);
+  return degrees ? found(degrees, true) : grid;
 }
 
 /** Copies `text` to the clipboard and shows "Copied" on `button` for a moment. */

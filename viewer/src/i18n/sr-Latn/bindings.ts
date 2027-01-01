@@ -235,6 +235,7 @@ export const bindings: Messages<typeof en> = {
   'bindings.pad.axis': 'Osa {n}',
   'bindings.pad.axisDir': 'Osa {n} {dir}',
   'bindings.help.levels': 'Skoči na sprat kuće (spušta te u njega)',
+  'bindings.help.paste': 'Teleportuj se na kopirano mesto ili koordinate',
   'bindings.help.bikeLean': 'motor: naginjanje (dole: wheelie)',
   'bindings.help.getOut': 'izađi',
   'bindings.help.whileOpen': '{group}, dok je otvorena',

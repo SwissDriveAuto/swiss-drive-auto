@@ -235,6 +235,7 @@ export const bindings: Messages<typeof en> = {
   'bindings.pad.axis': 'Boshti {n}',
   'bindings.pad.axisDir': 'Boshti {n} {dir}',
   'bindings.help.levels': 'Kërce në një kat të shtëpisë (të çon brenda tij)',
+  'bindings.help.paste': 'Teleportohu te vendi ose koordinatat që ke kopjuar',
   'bindings.help.bikeLean': 'motor: anohu (poshtë: wheelie)',
   'bindings.help.getOut': 'dil',
   'bindings.help.whileOpen': '{group}, kur është e hapur',
