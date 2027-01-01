@@ -2396,8 +2396,12 @@ export class WorldStreamer implements Scenery {
 
   /** The highest point of the whole building or landmark at (x, z), not only of the roof there; undefined: none, or it is not loaded. */
   objectTopAt(x: number, z: number): number | undefined {
-    const plain = (px: number, pz: number): number | undefined => this.buildingAt(px, pz)?.max.y;
-    return highest(plain(x, z), this.landmarks?.topAt(x, z, plain));
+    return highest(this.buildingAt(x, z)?.max.y, this.landmarkTopAt(x, z));
+  }
+
+  /** The same of a landmark only: a plain building is none. */
+  landmarkTopAt(x: number, z: number): number | undefined {
+    return this.landmarks?.topAt(x, z, (px, pz) => this.buildingAt(px, pz)?.max.y);
   }
 
   /** No imagery lies under the tile (the national base): the imagery looks show the game ground there. */

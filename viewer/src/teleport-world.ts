@@ -21,7 +21,7 @@ export interface TeleportWorldDeps {
   /** The trunks of the trees planted near (x, z): foot y0, trunk top y1. */
   trunksNear?(x: number, z: number, reach: number): { x: number; z: number; r: number; y0: number; y1: number }[];
   /** A world package: what is loaded, and the safe bound before. */
-  streamer?: { readyAt(x: number, z: number, roads: boolean): boolean; heightBound(x: number, z: number): number | undefined; objectTopAt(x: number, z: number): number | undefined; waterAt(x: number, z: number): boolean; coverKnownAt(x: number, z: number): boolean };
+  streamer?: { readyAt(x: number, z: number, roads: boolean): boolean; heightBound(x: number, z: number): number | undefined; objectTopAt(x: number, z: number): number | undefined; landmarkTopAt?(x: number, z: number): number | undefined; waterAt(x: number, z: number): boolean; coverKnownAt(x: number, z: number): boolean };
 }
 
 /** A tree's top from its trunk: the tallest shape's height over its trunk's (a little high for broadleaves: safe). */
@@ -30,6 +30,8 @@ const TREE_OVER_TRUNK = Math.max(...SPECIES.map((s) => TREE_HEIGHT[s] / TRUNK_HE
 const CROWN = 2.5;
 /** A building's roof this far over the terrain counts as standing in it, m. */
 const INSIDE = 1;
+/** A road this far over the terrain is a bridge over the building there, not a road on the ground in its yard, m. */
+const BRIDGE = 2;
 /** The walker's (and a little more) radius against walls, m. */
 const CLEAR_RADIUS = 0.6;
 
@@ -55,7 +57,11 @@ export function teleportWorld(d: TeleportWorldDeps): Pick<TeleportHost, 'ready' 
       },
       deck(x, z, above, yaw) {
         const roads = d.roads();
-        const hit = roads?.highestAt(x, z, above, yaw);
+        const t = d.terrainAt(x, z);
+        // of a plain building the roof under the point counts, not its tower; a landmark can be a model without a roof here
+        const plain = t !== undefined && d.streamer?.landmarkTopAt?.(x, z) === undefined;
+        const roof = plain ? highest(buildings.groundAt(x, z, t + 2000, 4000), t + BRIDGE)! : above;
+        const hit = roads?.highestAt(x, z, Math.min(above, roof), yaw);
         if (!hit) return undefined;
         const y = roads!.heightOn(hit.segment, hit.t);
         // under a roof all the same: where two buildings overlap, `object` knows only one of them

@@ -145,7 +145,7 @@ export interface PlaceQueries {
   top(x: number, z: number): number | undefined;
   /** The highest point of the whole building or landmark that stands at (x, z), undefined where none does. Trees and bridges are none. */
   object?(x: number, z: number): number | undefined;
-  /** The highest drivable road that (x, z) itself lies on and that is higher than `above`: where the vehicle stands on it and the road's height `y` there, facing along it the way nearest `yaw`, or undefined. */
+  /** The highest drivable road that (x, z) itself lies on and that is higher than `above`, or than the roof of the building just there: where the vehicle stands on it and the road's height `y` there, facing along it the way nearest `yaw`, or undefined. */
   deck?(x: number, z: number, above: number, yaw: number): (Pose2 & { y: number }) | undefined;
 }
 
