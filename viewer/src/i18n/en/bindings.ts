@@ -233,6 +233,7 @@ export const bindings = {
   'bindings.pad.axis': 'Axis {n}',
   'bindings.pad.axisDir': 'Axis {n} {dir}',
   'bindings.help.levels': 'Jump to a level of the house (lands you in it)',
+  'bindings.help.paste': 'Teleport to the place or the coordinates you copied',
   'bindings.help.bikeLean': 'motorbike: lean (down: wheelie)',
   'bindings.help.getOut': 'get out',
   'bindings.help.whileOpen': '{group}, while it is open',

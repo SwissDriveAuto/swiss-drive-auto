@@ -235,6 +235,7 @@ export const bindings: Messages<typeof en> = {
   'bindings.pad.axis': 'Ašis {n}',
   'bindings.pad.axisDir': 'Ašis {n} {dir}',
   'bindings.help.levels': 'Peršokti į namo aukštą (nukelia tave į jį)',
+  'bindings.help.paste': 'Teleportuotis į nukopijuotą vietą arba koordinates',
   'bindings.help.bikeLean': 'motociklas: pasvirimas (žemyn: ant galinio rato)',
   'bindings.help.getOut': 'išlipti',
   'bindings.help.whileOpen': '{group}, kol atidarytas',

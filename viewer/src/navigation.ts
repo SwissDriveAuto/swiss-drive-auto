@@ -9,6 +9,7 @@
  * tile has loaded: the map panel, the banner and the arrival say the same.
  */
 import { BufferAttribute, BufferGeometry, DoubleSide, Group, Mesh, MeshBasicMaterial, type Object3D } from 'three';
+import type { LocalFrame } from '../../tools/lib/tmerc.ts';
 import type { MapManifest, PlacesFile } from '../../tools/map/world/nav-format.ts';
 import { MapData } from './map-tiles.ts';
 import { readJson, type TileSource } from './world-package.ts';
@@ -48,6 +49,8 @@ export interface NavigationHost {
   extent: { minX: number; maxX: number; minZ: number; maxZ: number };
   /** The package origin (the map shows LV95 coordinates with it). */
   origin?: { e0: number; n0: number };
+  /** The package's own frame; absent: LV95. */
+  projection?: LocalFrame;
   /** The player's height and height above the ground (copied with the position). */
   playerHeight?(): { y: number; aboveGround?: number } | undefined;
   scene: Object3D;
@@ -154,6 +157,8 @@ export class Navigation {
   lastRouteMs = 0;
   /** Counts the loads of the graph and places (a newer one wins). */
   private loads = 0;
+  /** Done when the place overview of the last load is in the index (or there is none). */
+  private overviewRead: Promise<void> | undefined;
 
   constructor(host: NavigationHost) {
     this.host = host;
@@ -226,6 +231,7 @@ export class Navigation {
         extent: this.host.extent,
         outline: () => this.outline,
         ...(this.host.origin ? { origin: this.host.origin } : {}),
+        ...(this.host.projection ? { projection: this.host.projection } : {}),
         ...(this.host.playerHeight ? { playerHeight: () => this.host.playerHeight!() } : {}),
         onClose: () => {
           this.host.onMapOpen(false);
@@ -301,7 +307,7 @@ export class Navigation {
       this.host.onGraph?.(this.graph, covers);
       this.placeParts = { loaded: checkPlaces(p), ...(this.placeParts.country ? { country: this.placeParts.country } : {}) };
       this.rebuildPlaces();
-      void overview.then((o) => {
+      this.overviewRead = overview.then((o) => {
         if (!o || generation !== this.loads) return;
         this.placeParts.overview = o;
         // (the same one while it has the same places: another one has the places of all own races computed again)
@@ -320,6 +326,24 @@ export class Navigation {
       if (this.loading === loading) this.loading = undefined;
     }));
     return loading;
+  }
+
+  /** The index with the places of the whole map, read now if it was not yet; undefined: there is none (`status` says why). */
+  async allPlaces(): Promise<PlaceIndex | undefined> {
+    for (;;) {
+      const loading = this.load();
+      const generation = this.loads;
+      await loading;
+      await this.overviewRead;
+      // (the world grew meanwhile: it is read again)
+      if (generation === this.loads) return this.placeIndex;
+    }
+  }
+
+  /** Opens the map with `text` in its search and what it finds. */
+  searchOnMap(text: string): void {
+    if (!this.mapOpen) this.toggleMap();
+    this.screen?.searchFor(text);
   }
 
   /** The source's place overview (places of the whole map, not loaded yet), if it has one; the search works without it. */

@@ -2,7 +2,7 @@ import type { Messages } from '../../i18n.ts';
 import type { map as en } from '../en/map.ts';
 
 export const map: Messages<typeof en> = {
-  'map.search.placeholder': 'Pretraži mesta, stanice, ulice, koordinate',
+  'map.search.placeholder': 'Mesto, ulica, E,N ili širina, dužina',
   'map.button.clear.title': 'Obriši odredište (Delete; gejmped X)',
   'map.button.teleport.title': 'Teleportuj se: {place}',
   'map.button.teleport.titleKeys': 'Teleportuj se: {place} ({keys})',
@@ -31,6 +31,7 @@ export const map: Messages<typeof en> = {
   'map.near': 'Blizu: {place}',
   'map.noMap': '{place}: još nema mape, tamo ništa nije objavljeno',
   'map.noMapThere': 'Tamo još nema mape: ništa nije objavljeno',
+  'map.paste.nothing': 'Nalepljeni tekst nije ni naziv mesta ni koordinate',
   'map.result.farTeleport': 'još nije učitano: teleportuje',
   'map.result.far': 'još nije učitano',
   'map.result.noMap': 'još nema mape',
@@ -43,6 +44,7 @@ export const map: Messages<typeof en> = {
   'map.kind.lift': 'žičara',
   'map.kind.street': 'ulica',
   'map.kind.position': 'koordinate mape',
+  'map.kind.degrees': 'širina, dužina',
 
   'map.compass.n': 'S',
   'map.compass.ne': 'SI',

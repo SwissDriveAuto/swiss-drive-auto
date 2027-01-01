@@ -2,7 +2,7 @@ import type { Messages } from '../../i18n.ts';
 import type { map as en } from '../en/map.ts';
 
 export const map: Messages<typeof en> = {
-  'map.search.placeholder': 'Cerca località, stazioni, vie, coordinate',
+  'map.search.placeholder': 'Luogo, via, E,N o latitudine, longitudine',
   'map.button.clear.title': 'Cancella la destinazione (Canc; gamepad X)',
   'map.button.teleport.title': 'Teletrasportati a {place}',
   'map.button.teleport.titleKeys': 'Teletrasportati a {place} ({keys})',
@@ -31,6 +31,7 @@ export const map: Messages<typeof en> = {
   'map.near': 'Vicino a {place}',
   'map.noMap': 'Ancora nessuna mappa a {place}: lì non è pubblicato nulla',
   'map.noMapThere': 'Ancora nessuna mappa lì: non è pubblicato nulla',
+  'map.paste.nothing': 'Il testo incollato non è né il nome di un luogo né una coordinata',
   'map.result.farTeleport': 'non ancora caricato: teletrasporto',
   'map.result.far': 'non ancora caricato',
   'map.result.noMap': 'ancora nessuna mappa',
@@ -43,6 +44,7 @@ export const map: Messages<typeof en> = {
   'map.kind.lift': 'funivia',
   'map.kind.street': 'via',
   'map.kind.position': 'coordinate della mappa',
+  'map.kind.degrees': 'latitudine, longitudine',
 
   'map.compass.n': 'N',
   'map.compass.ne': 'NE',

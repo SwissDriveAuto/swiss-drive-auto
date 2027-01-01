@@ -360,3 +360,16 @@ test('before a race the maps close, and who is on the way of a teleport is back 
   assert.deepEqual(g.open(), [false, false]);
   assert.deepEqual([g.x()[1], g.maps.busy(g.people[1]!.seat)], [500, false]);
 });
+
+test('a pasted point takes its person without their map, and nobody in a race', async () => {
+  const g = setup();
+  g.maps.teleport(g.people[0]!.seat, 3000, 0, 'There');
+  await g.run(3);
+  assert.deepEqual(g.x(), [3000, 500]);
+  assert.deepEqual(g.world.told, ['There']);
+  assert.equal(g.maps.state[1]!.asked, true);
+  g.game.races.racing = true;
+  g.maps.teleport(g.people[1]!.seat, -3000, 0, 'Elsewhere');
+  await g.run(3);
+  assert.deepEqual(g.x(), [3000, 500]);
+});

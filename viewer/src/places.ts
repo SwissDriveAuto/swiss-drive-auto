@@ -33,6 +33,9 @@ export interface CountryPlaces {
   reaches?(x: number, z: number): boolean;
 }
 
+/** A place with the area it is in, for a label. */
+export const placeName = (p: Pick<PlaceHit, 'name' | 'area'>): string => (p.area ? `${p.name}, ${p.area}` : p.name);
+
 /** Kinds first in the results when the match is equally good. */
 const KIND_ORDER: Readonly<Record<PlaceKind, number>> = { town: 0, station: 1, locality: 2, pier: 3, lift: 4, stop: 5, street: 6 };
 const KIND_KEYS: Readonly<Record<PlaceKind, EngineKey>> = { town: 'map.kind.town', locality: 'map.kind.locality', station: 'map.kind.station', stop: 'map.kind.stop', pier: 'map.kind.pier', lift: 'map.kind.lift', street: 'map.kind.street' };
@@ -84,6 +87,14 @@ export class PlaceIndex {
       }
     }
     this.folded = this.places.map((p) => foldName(p.name));
+  }
+
+  /** The place with exactly this name (case, accents and punctuation do not matter) nearest to `near`; one without a map only when all of them have none. */
+  named(name: string, near: { x: number; z: number }): PlaceHit | undefined {
+    const q = foldName(name);
+    if (!q) return undefined;
+    const order = (p: PlaceHit): number => (p.noMap ? 1e9 : 0) + Math.hypot(p.x - near.x, p.z - near.z);
+    return this.places.filter((_, i) => this.folded[i] === q).reduce<PlaceHit | undefined>((best, p) => (best && order(best) <= order(p) ? best : p), undefined);
   }
 
   /**
