@@ -72,6 +72,7 @@ Copy the new folder `viewer/public/textures/` next to the sounds and models, and
 - **The car stays in sight when it drives out of a garage by a level way:** the camera follows it through the door, under the ceiling. Before, it jumped over the roof or into the hill, which hid the car for a moment.
 - **Who flies close to a wall, a pillar or the ceiling of an underground garage sees it**, and no longer a strip of the street and the sky through it.
 - **The walls of a building's model do not hang from the ceiling of the garage below it any more, nor do they cover the walls of its ramp.** They reach a little below the ground, and that part is not drawn there.
+- **The round ramp of a garage stays whole where the ground at its mouth dips:** the ceiling below it no longer comes out of its floor, and the wall at its edge does not flicker.
 - **Underground garages:** buildings, walls and solid objects that stand over a hall stop nobody in it any more. At the door between a round ramp and a hall, a wheel no longer falls through a hairline gap, and at a ramp that is open all around it no longer jumps to the height of the street.
 - **The note after a teleport while flying does not name the safe height of an area that still loads.** It says how many metres higher you are only when you arrive at the right height at once; a tree that appears later can still lift you.
 

@@ -6,7 +6,7 @@ import { Vector3 } from 'three';
 import type { ObjectGarage } from '../../tools/object/garage-format.ts';
 import type { ObjectPlace } from '../../tools/object/standard.ts';
 import { CASTELLO, EXAMPLE, HILL_HALLS, LEVELS, MARKET, TWO_HALLS, TWO_SIDES } from '../../tools/object/test-garages.ts';
-import { frameOf, onCircle, openingsOf, type Garage, type RoundRamp } from './garage.ts';
+import { frameOf, insideRings, onCircle, openingsOf, type Garage, type RoundRamp } from './garage.ts';
 import { garageGeometry } from './garage-mesh.ts';
 import { garageOf } from './object-garage.ts';
 
@@ -88,6 +88,8 @@ const openRamp = (() => {
   const g = JSON.parse(readFileSync(new URL('../public/models/garages/lugano-piazza-castello.json', import.meta.url), 'utf8')) as Garage;
   return { ...g, parapet: 0, ramps: g.ramps.map((r) => ({ ...(r as RoundRamp), street: undefined, rim: 2.5, top: [102.5, 185] as [number, number] })) };
 })();
+/** The ground sinks where the map has the real ramp, and the flat part of the garage's lies a few metres beside it. */
+const dip = (deep: number) => (x: number, y: number): number => falls(x, y) - deep * Math.max(0, 1 - Math.hypot(x + 4, y - 2) / 12);
 const files = new URL('../public/models/garages/', import.meta.url);
 
 const CASES: readonly (readonly [string, Garage, (x: number, y: number) => number])[] = [
@@ -97,6 +99,7 @@ const CASES: readonly (readonly [string, Garage, (x: number, y: number) => numbe
   ...Object.entries({ MARKET, HILL_HALLS }).flatMap(([name, o]) => [20, 0.35, 0].map((slope) => [`${name} at a slope of ${slope}`, garageOf(name, withWalls(o).garage, o.place), hill(slope)] as const)),
   ['MARKET on a bent ground', garageOf('market', withWalls(MARKET).garage, MARKET.place), bent],
   ['a round ramp open from 102.5 degrees', openRamp, falls],
+  ...[0.6, 1, 1.4].map((deep) => [`CASTELLO with a dip of ${deep} m at its round ramp`, garageOf('dip', CASTELLO.garage, CASTELLO.place), dip(deep)] as const),
 ];
 
 for (const [name, garage, ground] of CASES) test(`no two faces of a garage lie on each other: ${name}`, () => {
@@ -139,4 +142,24 @@ test('the floor of an open round ramp reaches the edge of the ground where one d
     const p = onCircle(around, r, a) as Flat;
     if (inside(hole!, p)) assert.ok(floors.some((t) => inside(t, p)), `no ground and no floor at ${a.toFixed(2)} degrees, ${r.toFixed(3)} m`);
   }
+});
+
+test('no ceiling comes out of the flat part of a round ramp where the ground dips', () => {
+  const g = garageOf('low', CASTELLO.garage, CASTELLO.place);
+  const r = g.ramps.find((w): w is RoundRamp => w.kind === 'round')!;
+  const ground = dip(1.2);
+  const { all, frame } = triangles(g, ground);
+  // (faces that lie down, not the walls)
+  const lying = all.filter((t) => Math.abs(t.normal.y) > 0.5).map((t) => ({ t, ring: t.corners.map((c) => frame.toLocal(c.x, c.z)) }));
+  let low = 0;
+  // (beside the low wall at its first edge)
+  for (let a = r.top[0] + 5; a < r.top[1]; a += 3) for (const radius of [5, 7.9, 10.3, 12.9]) {
+    const [x, y] = onCircle(r.around, radius, a);
+    if (y > r.street!.from[1] - 0.3) continue;
+    const heights = lying.filter(({ ring }) => insideRings([ring], x, y)).map(({ t }) => t.corners[0]!.y - (t.normal.x * (frame.toWorld(x, y)[0] - t.corners[0]!.x) + t.normal.z * (frame.toWorld(x, y)[1] - t.corners[0]!.z)) / t.normal.y - g.height);
+    const top = Math.max(...heights);
+    assert.ok(Math.abs(top - ground(x, y)) < 0.06, `${(top - ground(x, y)).toFixed(2)} m over the ground at ${a} degrees, ${radius} m`);
+    low = Math.min(low, ground(x, y));
+  }
+  assert.ok(low < -0.7, `${low}`);
 });
