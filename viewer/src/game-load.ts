@@ -51,7 +51,7 @@ export interface GameLoadHost {
   worldSource: TileSource | undefined;
   /** The ground look for this visit (`visit.ground`). */
   visitGround: string | null;
-  game: Pick<GameState, 'disposed' | 'loaded' | 'worldPkg' | 'scenery' | 'seats' | 'walker' | 'nav'>;
+  game: Pick<GameState, 'disposed' | 'loaded' | 'worldPkg' | 'scenery' | 'seats' | 'walker' | 'driving' | 'nav'>;
   signal: AbortSignal;
   splash: LoadingScreen;
   /** The line in the help that says what is loaded. */
