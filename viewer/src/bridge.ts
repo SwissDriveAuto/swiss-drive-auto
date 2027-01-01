@@ -10,9 +10,21 @@ export interface Rail {
   a: EdgePoint;
   b: EdgePoint;
 }
-export interface Bridge {
+export interface Deck {
+  /** Left and right at the start, right and left at the end. */
   slabs: [EdgePoint, EdgePoint, EdgePoint, EdgePoint][];
   rails: Rail[];
+}
+/** The bridges of the roads of one road tile; their rails stop a vehicle. */
+export type Bridge = Deck;
+/** A piece of a path's bridge; its railings are only drawn. */
+export interface PathDeck extends Deck {
+  /** Of the path, without its shoulders, m. */
+  width: number;
+  /** The corners where another bridge goes on, also one of the next tile: no end there. */
+  on: EdgePoint[];
+  /** Those where it goes on straight, and the railing with it. */
+  railsOn: EdgePoint[];
 }
 
 export const RAIL_HEIGHT = 0.94;
@@ -39,6 +51,47 @@ export function exposed(a: EdgePoint, b: EdgePoint, blocked: (p: EdgePoint) => b
     start = i + 1;
   }
   return runs;
+}
+
+/** The parts of a slab whose middle nothing covers. */
+export function uncovered([a, b, c, d]: Deck['slabs'][number], covered: (x: number, y: number, z: number) => boolean): Deck['slabs'] {
+  const middle = { a: between(a, b, 0.5), b: between(d, c, 0.5) };
+  const n = Math.max(1, Math.ceil(Math.hypot(middle.b.x - middle.a.x, middle.b.z - middle.a.z) / 0.25));
+  const parts: Deck['slabs'] = [];
+  let start = 0;
+  for (let i = 0; i <= n; i++) {
+    if (i < n) {
+      const p = between(middle.a, middle.b, (i + 0.5) / n);
+      if (!covered(p.x, p.y, p.z)) continue;
+    }
+    if (i > start) parts.push([between(a, d, start / n), between(b, c, start / n), between(b, c, i / n), between(a, d, i / n)]);
+    start = i + 1;
+  }
+  return parts;
+}
+
+/**
+ * Takes the folds out of the decks of the segments of one line: `parts` has the slabs of each, `along` their directions.
+ * In a short, sharp bend the inside edge would run backwards. Its corners come together there, and the slabs are triangles.
+ * The corners at the two ends of the line stay: the next tile has them too.
+ */
+export function unfold(parts: Deck['slabs'][], along: readonly (readonly [number, number])[]): void {
+  for (const [from, to] of [[0, 3], [1, 2]] as const) {
+    parts.forEach((slabs, k) => {
+      const [dx, dz] = along[k]!;
+      const at = (p: EdgePoint) => p.x * dx + p.z * dz;
+      const last = slabs.at(-1)!;
+      let [a, b] = [slabs[0]![from], last[to]];
+      if (at(b) <= at(a)) {
+        a = b = k === 0 ? a : k === parts.length - 1 ? b : between(a, b, 0.5);
+        slabs[0]![from] = last[to] = a;
+        const [before, after] = [parts[k - 1]?.at(-1), parts[k + 1]?.[0]];
+        if (before) before[to] = a;
+        if (after) after[from] = a;
+      }
+      for (const slab of slabs) for (const i of [from, to]) slab[i] = at(slab[i]) <= at(a) ? a : at(slab[i]) >= at(b) ? b : slab[i];
+    });
+  }
 }
 
 /** What moves a body circle out of a rail or a wall, in plan. */
