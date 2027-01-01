@@ -147,18 +147,33 @@ describe('a hit in a race', () => {
     });
 
     it(`the ${kind} never leaves a closed yard with narrow corners, however it is driven`, () => {
-      let seed = 7;
-      const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-      // a triangle with a corner of 20°
-      const [a, b, c] = [[0, 0], [170, 0], [170, 62]] as [number, number][];
+      // a triangle with a corner of 20°, between rails and between houses
+      const yard: [number, number][] = [[0, 0], [170, 0], [170, 62], [0, 0]];
+      const houses = yard.slice(1).map(([bx, bz], i) => {
+        const [ax, az] = yard[i]!;
+        const length = Math.hypot(bx - ax, bz - az);
+        const house = new BoxGeometry(length + 20, 20, 10);
+        // (outside: to the left of the way from a to b)
+        house.translate(length / 2, 5, -5);
+        house.rotateY(-Math.atan2(bz - az, bx - ax));
+        house.translate(ax, 0, az);
+        return house;
+      });
       const inside = ({ x, z }: { x: number; z: number }) => z > 0 && x < 170 && z < (x * 62) / 170;
-      for (let round = 0; round < 12; round++) {
-        const v = racer(kind, { railPush: rails([a!, b!, c!, a!]) });
-        v.place(130, 20, random() * 6.28);
-        const speed = ((kind === 'kart' ? 130 : 300) / 3.6) * random();
-        v.vx = -Math.sin(v.yaw) * speed;
-        v.vz = -Math.cos(v.yaw) * speed;
-        for (let k = 0; k < 15; k++) drive(v, 1, { throttle: random() < 0.8 ? 1 : -1, steer: Math.round(random() * 2 - 1), handbrake: random() < 0.1 }, () => assert.ok(inside(v.position), `round ${round}: ${v.position.x}, ${v.position.z}`));
+      for (const walls of [{ railPush: rails(yard) }, { obstacles: new Collider(houses) }]) {
+        let seed = 7;
+        const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+        for (let round = 0; round < 12; round++) {
+          const v = racer(kind, walls);
+          v.place(130, 20, random() * 6.28);
+          const speed = ((kind === 'kart' ? 130 : 300) / 3.6) * random();
+          v.vx = -Math.sin(v.yaw) * speed;
+          v.vz = -Math.cos(v.yaw) * speed;
+          for (let k = 0; k < 15; k++) {
+            const input = { throttle: random() < 0.8 ? 1 : -1, steer: Math.round(random() * 2 - 1), handbrake: random() < 0.1 };
+            drive(v, 1, input, () => assert.ok(inside(v.position), `${Object.keys(walls)[0]}, round ${round}: ${v.position.x}, ${v.position.z}`));
+          }
+        }
       }
     });
   }
