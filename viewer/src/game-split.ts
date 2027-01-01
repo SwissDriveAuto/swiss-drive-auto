@@ -225,6 +225,7 @@ export function makeGameSplit(host: GameSplitHost) {
     const gamepad = new GamepadInput((a) => host.onAction(second, a, 'pad'), padOptions(prefs.options()), prefs.settings.bindings);
     const walker = new Walker(world, { ...first.walker!.options });
     walker.flyFloor = first.walker!.flyFloor;
+    walker.flyWalls = first.walker!.flyWalls;
     const d = await host.vehicleArea().makeDriving({ gamepad });
     if (typeof d === 'string') return d;
     // meanwhile the first one may have got out, or something else began

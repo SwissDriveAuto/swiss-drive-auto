@@ -36,6 +36,8 @@ export class Walker {
   fly = false;
   /** While flying, the lowest height allowed at (x, z) for someone at height y, if any: keeps the flight above the terrain (or a tunnel's deck). */
   flyFloor?: (x: number, z: number, y?: number) => number | undefined;
+  /** While flying, walls that stop it all the same (those of a garage under the ground): moves `to`, where this step would end, back from them. `from`: where it begins. */
+  flyWalls?: (from: Readonly<Vector3>, to: Vector3) => void;
   respawnTo = new Vector3();
   private readonly bottom = new Vector3();
   private readonly top = new Vector3();
@@ -95,9 +97,11 @@ export class Walker {
    */
   step(dt: number, dx: number, dz: number, dy = 0): void {
     if (this.fly) {
+      const from = this.bottom.copy(this.position);
       this.position.x += dx;
       this.position.y += dy;
       this.position.z += dz;
+      this.flyWalls?.(from, this.position);
       const floor = this.flyFloor?.(this.position.x, this.position.z, this.position.y);
       if (floor !== undefined && this.position.y < floor) this.position.y = floor;
       this.velocityY = 0;

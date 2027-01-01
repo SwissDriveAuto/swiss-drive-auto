@@ -261,6 +261,7 @@ const DEEPER_THAN_GARAGES = 60;
         if (below !== undefined && below < g! && (below !== y || y > g! - DEEPER_THAN_GARAGES)) return below + FLY_CLEARANCE;
         return g === undefined ? undefined : g + FLY_CLEARANCE;
       };
+      walker.flyWalls = (from, to) => game.worldPkg?.garages?.stopFlight(from, to);
     }
     if (game.scenery) {
       // fly in over the site centre (a world package: the house), looking north at it

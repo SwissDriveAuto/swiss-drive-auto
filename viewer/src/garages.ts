@@ -33,6 +33,8 @@ const MOVED = 0.015;
 const REACH = 1;
 /** The middle of a vehicle's body over its wheels, m: it meets the low walls, and passes under what a car passes under. */
 const BODY = 1.2;
+/** So far who flies stays from the walls, m. */
+const FLY_ROOM = 0.3;
 /** Something this far under the ground is below it, m. */
 const BELOW = 1.2;
 /** In an opening, something is in the garage from this depth, m. */
@@ -498,6 +500,32 @@ export class Garages implements Underground {
       p.z += away.z;
     }
     return false;
+  }
+
+  /**
+   * The walls and the floor stop also who flies in a garage, else they would come into the rock: `to`, the end of one step from `from`,
+   * moves back into the rooms. Not who leaves by an opening, and not who is in the rock already: they come up.
+   */
+  stopFlight(from: Readonly<Vector3>, to: Vector3): void {
+    if (!this.holds(from.x, from.y, from.z)) return;
+    const [dx, dy, dz] = [to.x - from.x, to.y - from.y, to.z - from.z];
+    const n = Math.max(1, Math.ceil(Math.hypot(dx, dz) / (FLY_ROOM / 2)));
+    const at = new Vector3(from.x, 0, from.z);
+    let y = from.y;
+    for (let i = 1; i <= n; i++) {
+      const [x, z] = [at.x, at.z];
+      // (who flies down is over the floor, not under the walls)
+      y = Math.max(y + dy / n, (this.groundAt(x, z, y, undefined) ?? -Infinity) + 0.05);
+      // (near the ceiling the probe would be over the walls)
+      at.set(x + dx / n, Math.min(y + FLY_ROOM, (this.ceilingAt(x, z, y) ?? Infinity) - FLY_ROOM), z + dz / n);
+      if (!this.keepOff(at, FLY_ROOM)) at.set(x, 0, z);
+      if (this.holds(at.x, y, at.z)) continue;
+      // out by an opening, or up through the ceiling: the rest of the step is free
+      to.x = at.x + dx * (1 - i / n);
+      to.z = at.z + dz * (1 - i / n);
+      return;
+    }
+    to.set(at.x, y, at.z);
   }
 
   sight(from: Vector3, to: Vector3): number {
