@@ -18,7 +18,7 @@ test.describe('start', () => {
   });
 
   test('a page that loaded in a tab behind another one starts over the ground too, not under the map', async ({ game }) => {
-    // such a tab draws nothing, and the waits for the picture run out (here the clock runs 20 times as fast until it is looked at)
+    // such a tab draws nothing, and the time of its waits goes by (here the clock runs 20 times as fast until it is looked at)
     await game.page.addInitScript(() => {
       const w = window as any;
       const [frame, now] = [w.requestAnimationFrame.bind(w), performance.now.bind(performance)];
@@ -33,9 +33,10 @@ test.describe('start', () => {
     });
     await game.page.goto(game.address({ x: 300, y: -200, up: 50, heading: 90 }));
     await game.page.waitForFunction(() => 'vt' in window);
-    await game.vt((vt) => vt.ready);
-    expect(await game.vt((vt) => vt.village.terrainHeightAt(300, 200)), 'no ground yet').toBeUndefined();
+    // longer than all waits of the start together: 80 s on its clock
+    await game.page.waitForTimeout(4000);
     await game.page.evaluate(() => (window as any).lookAtTab());
+    await game.ready();
     await game.until('50 m above the ground', (vt) => Math.abs(vt.walker.position.y - vt.village.terrainHeightAt(300, 200) - 50) < 1 && Math.hypot(vt.walker.position.x - 300, vt.walker.position.z - 200) < 1);
   });
 

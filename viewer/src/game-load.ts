@@ -51,7 +51,7 @@ export interface GameLoadHost {
   worldSource: TileSource | undefined;
   /** The ground look for this visit (`visit.ground`). */
   visitGround: string | null;
-  game: Pick<GameState, 'disposed' | 'loaded' | 'worldPkg' | 'scenery' | 'seats' | 'walker' | 'driving' | 'nav'>;
+  game: Pick<GameState, 'disposed' | 'loaded' | 'worldPkg' | 'scenery' | 'seats' | 'walker' | 'nav'>;
   signal: AbortSignal;
   splash: LoadingScreen;
   /** The line in the help that says what is loaded. */
@@ -255,16 +255,15 @@ export function makeGameLoad(host: GameLoadHost) {
         if (tube) return tube.deck + FLY_CLEARANCE;
         // in a garage its floor
         const below = y !== undefined && g !== undefined && y < g + FLY_CLEARANCE + 1 ? game.worldPkg?.garages?.groundAt(x, z, y, g) : undefined;
-        if (below !== undefined && below < g!) return below + FLY_CLEARANCE;
+        // (their own height with no floor near: the rock beside or below its halls, and nobody flies there)
+        if (below !== undefined && below < g! && (below !== y || game.worldPkg!.garages!.holds(x, y, z))) return below + FLY_CLEARANCE;
         return g === undefined ? undefined : g + FLY_CLEARANCE;
       };
     }
     if (game.scenery) {
       // fly in over the site centre (a world package: the house), looking north at it
       const c = atParam ? { x: atParam.e - game.scenery.origin.e0, z: game.scenery.origin.n0 - atParam.n } : game.worldPkg && houseArea.house ? { x: houseArea.placement.x, z: houseArea.placement.z } : { x: 0, z: 0 };
-      const known = game.scenery.terrainHeightAt(c.x, c.z);
-      // (the ground may not be there yet, for example when the page loaded in a tab behind another one, which draws nothing)
-      const ground = known ?? game.worldPkg?.groundBelow(c.x, c.z) ?? 0;
+      const ground = game.scenery.terrainHeightAt(c.x, c.z) ?? game.worldPkg?.groundBelow(c.x, c.z) ?? 0;
       const e = game.scenery.extent;
       const back = Math.min(400, (e.maxZ - e.minZ) / 8);
       walker.respawnTo.set(c.x, ground + 2, c.z);
@@ -274,11 +273,9 @@ export function makeGameLoad(host: GameLoadHost) {
         // yaw 0 looks north (−z); a heading turns clockwise seen from above
         jumps.put(c.x, ground + atParam.height, c.z, yawOf(atParam.heading));
         desktop.pitch = -0.15;
-        if (known === undefined) void riseOverGround(c.x, c.z, atParam.height);
       } else {
         jumps.put(c.x, ground + 180, c.z + back, 0);
         desktop.pitch = -Math.atan2(180, back);
-        if (known === undefined) void riseOverGround(c.x, c.z + back, 180);
       }
       const opening = walker.fly ? touch.inUse ? t('game.touch.hint.fly') : houseArea.ready ? t('game.hint.flying', { fly: keys('fly'), first: keys('level-0'), last: keys('level-8') }) : t('game.hint.flyingNoHouse', { fly: keys('fly') }) : '';
       if (!tellHelpKey(opening) && opening) showHint(opening);
@@ -301,19 +298,6 @@ export function makeGameLoad(host: GameLoadHost) {
     splash.done();
     statusEl.textContent = t('game.status.loaded', { info: info.join('; ') });
     console.info(`[viewer] loaded ${info.join('; ')}`);
-  }
-
-  /** The visit began before the ground at (x, z) was there: once it is, the player gets their height over it, unless they have left. */
-  async function riseOverGround(x: number, z: number, height: number): Promise<void> {
-    const waits = () => !game.disposed && !!game.walker?.fly && !game.driving?.active && game.walker.position.x === x && game.walker.position.z === z;
-    while (waits()) {
-      const ground = game.scenery?.terrainHeightAt(x, z);
-      if (ground !== undefined) {
-        game.walker!.respawnTo.y = ground + 2;
-        return jumps.put(x, ground + height, z);
-      }
-      await new Promise((r) => setTimeout(r, 50));
-    }
   }
 
   /**
