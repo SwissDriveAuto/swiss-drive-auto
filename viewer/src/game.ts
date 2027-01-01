@@ -324,8 +324,9 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     keyboard.setPaused(inputHold.held || somethingOpen());
   }
   const somethingOpen = (): boolean => boardDialog.isOpen || !!playersDialog?.isOpen || split.dialog.isOpen || splitRace.result.isOpen || !!game.nav?.mapOpen || settingsPage.isOpen || menu.isOpen;
-  // "F: land" is there before the world is: the key must not be lost
-  keyboard.waits = () => jumps.jumpWait.keepsPicture && !somethingOpen();
+  /** A press that waited for a jump may act: one person plays (else its key may be somebody else's by then), and nothing is open. */
+  const takesLateKeys = (): boolean => !split.on && !confirmDialog.isOpen && !somethingOpen();
+  keyboard.waitsFor = () => (takesLateKeys() ? jumps.keysWaitFor : undefined);
 
   // before the settings page: its keys come first while it is open
   const confirmDialog = new ConfirmDialog();
@@ -495,6 +496,8 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     game,
     splash,
     holdInput,
+    // (after the frame that ends it)
+    jumpEnded: (jump) => queueMicrotask(() => keyboard.catchUp(jump, takesLateKeys)),
     renderer,
     rig,
     desktop,

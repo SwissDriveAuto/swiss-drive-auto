@@ -22,10 +22,10 @@ export interface KeyTaker {
 export const LATE_MS = 5000;
 
 export class Keyboard {
-  /** Whether a press during the pause is meant for the game and counts when it goes on: the last picture of a jump is still there, and its note names the next key. */
-  waits: () => boolean = () => false;
+  /** The jump that a press during the pause waits for (`catchUp`); undefined: the press does nothing. */
+  waitsFor: () => object | undefined = () => undefined;
   /** The presses that wait, and whether the key is up again. */
-  private late: { e: KeyboardEvent; at: number; up: boolean }[] = [];
+  private late: { e: KeyboardEvent; jump: object; at: number; up: boolean }[] = [];
   private readonly takers: KeyTaker[] = [];
   private paused = false;
   /** Aborted by `dispose`: removes the window listeners. */
@@ -37,7 +37,10 @@ export class Keyboard {
       // typing in a field of a panel (the race designer's numbers)
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement || e.target instanceof HTMLTextAreaElement) return;
       if (!this.paused) this.down(e);
-      else if (!e.repeat && this.waits()) this.late.push({ e, at: performance.now(), up: false });
+      else {
+        const jump = e.repeat ? undefined : this.waitsFor();
+        if (jump) this.late.push({ e, jump, at: performance.now(), up: false });
+      }
     }, { signal });
     window.addEventListener('keyup', (e) => {
       for (const l of this.late) if (l.e.code === e.code) l.up = true;
@@ -55,12 +58,12 @@ export class Keyboard {
     else this.takers[0]?.gameKey(e);
   }
 
-  /** The presses that waited, in their order; one that opens something takes the keys from those after it. */
-  private catchUp(): void {
+  /** A jump is over: the presses that waited for it act, in their order, and all others are forgotten. None acts while something else pauses the keys or the game is not `free`, also when a press before it opened that. */
+  catchUp(ended: object, free: () => boolean): void {
     const { late } = this;
     this.late = [];
-    for (const { e, at, up } of late) {
-      if (this.paused || performance.now() - at > LATE_MS) continue;
+    for (const { e, jump, at, up } of late) {
+      if (jump !== ended || this.paused || !free() || performance.now() - at > LATE_MS) continue;
       this.down(e);
       if (up) this.takers.forEach((t) => t.keyUp(e.code));
     }
@@ -82,8 +85,6 @@ export class Keyboard {
     for (const t of this.takers) t.setPaused(paused);
     // (something else has opened meanwhile: the presses were not for it)
     if (paused) this.late = [];
-    // (after the frame that ends the pause)
-    else if (this.late.length) queueMicrotask(() => this.catchUp());
   }
 
   /** Stops listening. */
