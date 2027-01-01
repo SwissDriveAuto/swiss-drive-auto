@@ -26,7 +26,7 @@ Measured dry run for a whole canton (Ticino) with the defaults (`--profile canto
 
 | Profile | Area | Datasets |
 |---|---|---|
-| `canton` | Canton outline from the geo.admin.ch API (`--canton`, default `TI`) | swissALTI3D 2 m, SWISSIMAGE 2 m, swissBUILDINGS3D 3.0 Beta tiles as CityGML (2.0 DXF tiles as fallback), swissTLM3D (GeoPackage, national file), swissBOUNDARIES3D (GeoPackage, national file), the official directory of building addresses (`addresses`: CSV, national file), the national height model DHM25 (`heights-national`: 25 m grid, national file) |
+| `canton` | Canton outline from the geo.admin.ch API (`--canton`, default `TI`) | swissALTI3D 2 m, SWISSIMAGE 2 m, swissBUILDINGS3D 3.0 Beta tiles as CityGML (2.0 as DXF for each sheet that has no CityGML, and for the sheets beside one), swissTLM3D (GeoPackage, national file), swissBOUNDARIES3D (GeoPackage, national file), the official directory of building addresses (`addresses`: CSV, national file), the national height model DHM25 (`heights-national`: 25 m grid, national file) |
 | `site` | Square from `data/personal/site.json` (`aoi.center_lv95_e`, `aoi.center_lv95_n`, `aoi.size_m`); skipped with a message when not filled in | swissALTI3D 0.5 m, SWISSIMAGE 10 cm |
 
 Raster tiles are kept when their 1 km cell shares area with the area of interest; other tiled items are tested by their bounding box. swissTLM3D, swissBOUNDARIES3D and the building addresses are only published for the whole country.

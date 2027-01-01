@@ -22,6 +22,7 @@ test('reindex makes entries from swisstopo file names and skips known paths and 
     await put('ch.swisstopo.swissimage-dop10', 'swissimage-dop10_2021_2600-1200_0.1_2056.tif');
     await put('ch.swisstopo.swissimage-dop10', 'swissimage-dop10_2021_2600-1201_2_2056.tif.part');
     await put('ch.swisstopo.swissbuildings3d_3_0', 'swissbuildings3d_3_0_2024_1111-22_2056_5728.citygml.zip');
+    await put('ch.swisstopo.swissbuildings3d_2', 'swissbuildings3d_2_2024-05_1111-23_2056_5728.dxf.zip');
     await put('ch.swisstopo.swisstlm3d', 'swisstlm3d_2026-02_2056_5728.gpkg.zip');
     await put('ch.swisstopo.swisstlm3d', 'SWISSTLM3D_2026_LV95_LN02.gpkg');
     await put('ch.swisstopo.swissalti3d', 'notes.txt');
@@ -30,6 +31,7 @@ test('reindex makes entries from swisstopo file names and skips known paths and 
       ['terrain-2m', 'swissalti3d_2022_2600-1200', '2022-01-01T00:00:00Z'],
       ['imagery-0.1m', 'swissimage-dop10_2021_2600-1200', '2021-01-01T00:00:00Z'],
       ['buildings', 'swissbuildings3d_3_0_2024_1111-22', '2024-01-01T00:00:00Z'],
+      ['buildings', 'swissbuildings3d_2_2024-05_1111-23', '2024-05-01T00:00:00Z'],
       ['roads', 'swisstlm3d_2026-02', '2026-02-01T00:00:00Z'],
     ]);
     assert.equal(entries[0]!.size, 7);

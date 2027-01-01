@@ -109,6 +109,8 @@ Options:
                      survey, in blocks with a cut (survey-cut); give it at every build of such a
                      block, or it loses them.
   --osm              build: also the objects, parking, squares, lanes and road widths of OpenStreetMap (osm-cut first); without it they are left out.
+  --allow-missing-buildings  build: also where buildings are missing because their files were not downloaded or
+                     have a format that the build cannot read; without it such a build stops.
   --map-dir <path>   Block folders (default <data-dir>/ch).
   --data-dir <path>  Data folder (default data/ in the repository, or DATA_DIR).
   --jobs <n>         build: jobs at once (default: CPU cores - 2).
@@ -144,6 +146,7 @@ export async function run(argv: string[], log: (line: string) => void = console.
       layers: { type: 'string' },
       'no-activate': { type: 'boolean', default: false },
       public: { type: 'boolean', default: false },
+      'allow-missing-buildings': { type: 'boolean', default: false },
       'dry-run': { type: 'boolean', default: false },
       refresh: { type: 'boolean', default: false },
       yes: { type: 'boolean', default: false },
@@ -250,7 +253,7 @@ export async function run(argv: string[], log: (line: string) => void = console.
     }
   }
 
-  const failed = await buildBlocks(blocks, { swisstopoDir, mapDir, ...(layers ? { layers } : {}), ...(values.yes ? {} : { dryRun: true }), ...(values.aerial ? { aerial: true } : {}), ...(values.survey ? { survey: true } : {}), ...(values.osm ? { osm: true } : {}), ...(values.jobs ? { jobs: Number(values.jobs) } : {}), log });
+  const failed = await buildBlocks(blocks, { swisstopoDir, mapDir, ...(layers ? { layers } : {}), ...(values.yes ? {} : { dryRun: true }), ...(values.aerial ? { aerial: true } : {}), ...(values.survey ? { survey: true } : {}), ...(values.osm ? { osm: true } : {}), ...(values['allow-missing-buildings'] ? { allowMissingBuildings: true } : {}), ...(values.jobs ? { jobs: Number(values.jobs) } : {}), log });
   if (!values.yes) {
     log(`Nothing built: ${failed.length ? `${failed.join(', ')} cannot be built yet (see above); the others: ` : ''}run again with --yes.`);
     return failed.length ? 1 : 0;

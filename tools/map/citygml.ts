@@ -45,7 +45,7 @@ const SURFACE_TYPES: Record<string, SurfaceType> = {
 const MEMBER_END = '</core:cityObjectMember>';
 
 /** Text of the first file in a zip archive (or of a plain `.gml` file), chunk by chunk. */
-async function* gmlText(file: string): AsyncGenerator<string> {
+export async function* gmlText(file: string): AsyncGenerator<string> {
   let stream: Readable;
   if (file.endsWith('.zip')) {
     stream = await firstZipEntryStream(file);

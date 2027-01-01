@@ -5,7 +5,7 @@
  * content on a page of its own, without the game (`./credits`). It has no title: the panel or the page around it does.
  */
 import { termsOf } from '../../tools/lib/source-terms.ts';
-import { ADDRESSES_COLLECTION, BOUNDARIES_COLLECTION, BUILDINGS_COLLECTION, DHM25_COLLECTION, IMAGERY_COLLECTION, ROADS_COLLECTION, TERRAIN_COLLECTION } from '../../tools/swisstopo-download/profiles.ts';
+import { ADDRESSES_COLLECTION, BOUNDARIES_COLLECTION, BUILDINGS_2_COLLECTION, BUILDINGS_COLLECTION, DHM25_COLLECTION, IMAGERY_COLLECTION, ROADS_COLLECTION, TERRAIN_COLLECTION } from '../../tools/swisstopo-download/profiles.ts';
 import { creditedSources, joinCredits, webAddress, webLink, type CreditDataset, type CreditedSource, type MapCredits } from './credits.ts';
 import { activeLocale, t, type EngineKey } from './locale.ts';
 import { creditsList, type GoToWork, type WorkCredit, type WorkKind } from './works-credits.ts';
@@ -54,6 +54,7 @@ const SOURCE_TEXTS: Readonly<Record<CreditedSource['id'], SourceText>> = {
       [DHM25_COLLECTION]: 'credits.swisstopo.dhm25',
       [IMAGERY_COLLECTION]: 'credits.swisstopo.imagery',
       [BUILDINGS_COLLECTION]: 'credits.swisstopo.buildings',
+      [BUILDINGS_2_COLLECTION]: 'credits.swisstopo.buildings',
       [ROADS_COLLECTION]: 'credits.swisstopo.roads',
       [ADDRESSES_COLLECTION]: 'credits.swisstopo.addresses',
       [BOUNDARIES_COLLECTION]: 'credits.swisstopo.boundaries',

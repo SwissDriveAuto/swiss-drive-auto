@@ -31,6 +31,8 @@ export interface RawAddress {
   place: string;
   e: number;
   n: number;
+  /** The federal number of its building, where the directory has one. */
+  egid?: number;
 }
 
 /** One road line: its graph class, street name, route number, municipality and points (E, N, H). */
@@ -133,6 +135,7 @@ export function addressParser(header: string, rect: Rect): (line: string) => Raw
   const at = Object.fromEntries(Object.entries(ADDRESS_COLUMNS).map(([k, name]) => [k, cols.indexOf(name)])) as Record<keyof typeof ADDRESS_COLUMNS, number>;
   const missing = Object.entries(at).filter(([, i]) => i < 0);
   if (missing.length) throw new Error(`address CSV: columns ${missing.map(([k]) => ADDRESS_COLUMNS[k as keyof typeof ADDRESS_COLUMNS]).join(', ')} missing`);
+  const building = cols.indexOf('BDG_EGID');
   return (line) => {
     const f = splitCsvLine(line);
     const e = Number(f[at.e]);
@@ -140,7 +143,8 @@ export function addressParser(header: string, rect: Rect): (line: string) => Raw
     if (!(e >= rect.minE && e <= rect.maxE && n >= rect.minN && n <= rect.maxN)) return undefined;
     const number = f[at.number]?.trim();
     if (f[at.status] !== 'real' || !number) return undefined;
-    return { street: f[at.street]?.trim() ?? '', number, place: f[at.place]?.trim() ?? '', e, n };
+    const egid = Number(f[building]);
+    return { street: f[at.street]?.trim() ?? '', number, place: f[at.place]?.trim() ?? '', e, n, ...(egid > 0 ? { egid } : {}) };
   };
 }
 

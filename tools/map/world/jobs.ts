@@ -43,7 +43,8 @@ import { ROOF_PATTERN_AVERAGE, type Rgb } from '../facade-style.ts';
 import { churchOf, churchRect, outlineName, outlinesOf, readChurchOutlines } from '../churches.ts';
 import { addFacades, plainWalls } from '../facades.ts';
 import { EAVES, groundOf, noOpenRoofs, openRoofSupport, readOpenRoofSources, readWater, waysOf, type OpenRoofSources } from '../open-roofs.ts';
-import { buildingRect, readBuildings, type CityBuilding } from '../citygml.ts';
+import { BuildingPlans, buildingsBeside, sheetBuildings } from '../building-sheets.ts';
+import { buildingRect, type CityBuilding } from '../citygml.ts';
 import { srgbToLinear } from '../../house/gltf.ts';
 import { encodeJpeg } from '../imagery.ts';
 import { RasterReader, sample, type Grid } from '../raster.ts';
@@ -139,7 +140,7 @@ export type JobDef =
   | { kind: 'address-national'; grid: { originE: number; originN: number; size: number }; cells: string[] }
   | { kind: 'roads'; cells: { id: string; rect: Rect }[] }
   | { kind: 'heights'; cells: { e: number; n: number }[] }
-  | { kind: 'sheet'; file: string; name: string; layerGrid: LayerGrid }
+  | { kind: 'sheet'; file: string; name: string; layerGrid: LayerGrid; /** Of a DXF sheet: the parts of the CityGML sheets that can have the same buildings. */ over?: string[]; /** And the CityGML files that can have them beyond the edge of the area. */ beside?: string[] }
   | { kind: 'terrain'; id: string; rect: Rect; level: WorldLevel; posts: number; data: boolean; full: boolean; fill: boolean; shards: string[]; national?: boolean; nationalShards?: string[] }
   | { kind: 'imagery'; id: string; rect: Rect; set: ImagerySet; size: number; read: number; emptySize: number }
   | { kind: 'buildings'; id: string; rect: Rect; parts: string[]; /** The same of the cells around it, with their rectangles. */ around: { rect: Rect; parts: string[] }[]; group: number; shards?: string[]; /** What the additions have of the buildings of airports here. */ airport?: MappedAirport[] }
@@ -190,7 +191,7 @@ export const boxesFile = (ctx: Pick<JobContext, 'cache'>, cell: string) => path.
 
 // ------------------------------------------------------------------ per worker state
 
-let state: { ctx: JobContext; heights: Mosaic; imagery: Mosaic; fill?: Promise<FillField | undefined>; correction?: Promise<FillField | undefined>; widths?: Map<string, RoadWidth>; lanes?: Map<string, RoadAttributes>; built?: BuiltShare; decks?: Map<string, P2[][]>; cover?: SurveyCover; vineyards?: Vineyards } | undefined;
+let state: { ctx: JobContext; heights: Mosaic; imagery: Mosaic; fill?: Promise<FillField | undefined>; correction?: Promise<FillField | undefined>; widths?: Map<string, RoadWidth>; lanes?: Map<string, RoadAttributes>; built?: BuiltShare; decks?: Map<string, P2[][]>; cover?: SurveyCover; vineyards?: Vineyards; egids?: Promise<(readonly [egid: number, e: number, n: number])[]> } | undefined;
 
 function worker(ctx: JobContext) {
   if (!state || state.ctx !== ctx) {
@@ -823,11 +824,25 @@ export async function loadShards(files: readonly string[]): Promise<RoadNetwork>
 
 // ------------------------------------------------------------------ buildings: sheets into tiles
 
+/** The DXF sheets name no EGID: a building gets those of the addresses that lie in its plan. */
+async function addEgids(buildings: readonly CityBuilding[], ctx: JobContext): Promise<void> {
+  if (!buildings.length) return;
+  const plans = new BuildingPlans(buildings);
+  // (the whole directory is read for it, so once for all sheets of a worker; a building of the area can reach out of it)
+  for (const [egid, e, n] of await (worker(ctx).egids ??= readAddresses(ctx.addressFile!.file, pad(ctx.area, 500)).then((list) => list.flatMap((a) => (a.egid === undefined ? [] : [[a.egid, a.e, a.n] as const]))))) {
+    const b = plans.at(e, n);
+    if (b && !b.egids.includes(egid)) b.egids.push(egid);
+  }
+}
+
 async function sheetJob(def: Extract<JobDef, { kind: 'sheet' }>, ctx: JobContext): Promise<JobResult> {
   const g = def.layerGrid;
   const byCell = new Map<string, CityBuilding[]>();
   let count = 0;
-  for await (const b of readBuildings(def.file, ctx.area)) {
+  const twins = def.over ? [...(await Promise.all(def.over.map(async (f) => deserialize(await readFile(f)) as CityBuilding[]))).flat(), ...(await buildingsBeside(def.beside ?? [], ctx.area))] : [];
+  const over = twins.length ? new BuildingPlans(twins) : undefined;
+  for await (const b of sheetBuildings(def.file, ctx.area)) {
+    if (over?.has(b)) continue;
     const r = buildingRect(b);
     const e = (r.minE + r.maxE) / 2;
     const n = (r.minN + r.maxN) / 2;
@@ -840,8 +855,9 @@ async function sheetJob(def: Extract<JobDef, { kind: 'sheet' }>, ctx: JobContext
     else byCell.set(k, [b]);
     count++;
   }
+  if (def.over && ctx.addressFile) await addEgids([...byCell.values()].flat(), ctx);
   for (const [cell, list] of byCell) await put(sheetPartFile(ctx, def.name, cell), serialize(list));
-  return { files: [], bytes: 0, buildings: count, cells: [...byCell.keys()] };
+  return { files: [], bytes: 0, buildings: count, cells: [...byCell.keys()], ...(def.over ? { dxf: true } : {}) };
 }
 
 /** A far box: plan corners (LV95), bottom and top heights, wall and roof colours (sRGB), and the average tone of its facades (sRGB; boxes cached before the facades have none). */

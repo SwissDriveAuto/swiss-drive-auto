@@ -97,6 +97,40 @@ ${members.join('\n')}
 `;
 }
 
+/** A building for `dxfText`: its kind (the layer), its corners, and its faces as corner numbers from 0, counter-clockwise seen from outside. */
+export interface DxfBuilding {
+  kind?: string;
+  points: readonly (readonly [number, number, number])[];
+  faces: readonly (readonly number[])[];
+}
+
+/** A box for a DXF file, as `boxBuilding`. */
+export const dxfBox = (e0: number, n0: number, e1: number, n1: number, h0: number, h1: number, kind?: string): DxfBuilding => ({
+  ...(kind ? { kind } : {}),
+  points: [h0, h1].flatMap((h) => [[e0, n0, h], [e1, n0, h], [e1, n1, h], [e0, n1, h]] as [number, number, number][]),
+  faces: [[0, 3, 2, 1], [4, 5, 6, 7], [0, 1, 5, 4], [1, 2, 6, 5], [2, 3, 7, 6], [3, 0, 4, 7]],
+});
+
+/** A DXF file as swissBUILDINGS3D 2.0 has them: a header with the extent, and a polyface mesh of triangles for each building. */
+export function dxfText(buildings: readonly DxfBuilding[]): string {
+  const all = buildings.flatMap((b) => b.points);
+  const corner = (pick: (...v: number[]) => number): string[] => [0, 1, 2].flatMap((k) => [` ${k + 1}0`, String(pick(...all.map((p) => p[k]!)))]);
+  const mesh = ({ kind = 'Gebaeude Einzelhaus', points, faces }: DxfBuilding): string[] => {
+    const triangles = faces.flatMap((f) => f.slice(2).map((c, i) => [f[0]!, f[i + 1]!, c]));
+    const record = (type: string, rest: string[]): string[] => ['  0', type, '  5', '1F', '100', 'AcDbEntity', '  8', kind, ...rest];
+    return [
+      ...record('POLYLINE', ['100', 'AcDbPolyFaceMesh', ' 66', '     1', ' 10', '0.0', ' 20', '0.0', ' 30', '0.0', ' 70', '    64', ' 71', String(points.length), ' 72', String(triangles.length)]),
+      ...points.flatMap(([e, n, h]) => record('VERTEX', ['100', 'AcDbPolyFaceMeshVertex', ' 10', String(e), ' 20', String(n), ' 30', String(h), ' 70', '   192'])),
+      ...triangles.flatMap(([a, b, c]) => record('VERTEX', ['100', 'AcDbFaceRecord', ' 10', '0.0', ' 20', '0.0', ' 30', '0.0', ' 70', '   128', ' 71', String(a! + 1), ' 72', String(b! + 1), ' 73', String(c! + 1)])),
+      ...record('SEQEND', []),
+    ];
+  };
+  return [
+    '  0', 'SECTION', '  2', 'HEADER', '  9', '$EXTMIN', ...corner(Math.min), '  9', '$EXTMAX', ...corner(Math.max), '  0', 'ENDSEC',
+    '  0', 'SECTION', '  2', 'ENTITIES', ...buildings.flatMap(mesh), '  0', 'ENDSEC', '  0', 'EOF', '',
+  ].join('\r\n');
+}
+
 export const zipText = (name: string, text: string): Uint8Array => zipSync({ [name]: new TextEncoder().encode(text) });
 
 /** A GeoPackage geometry blob (little-endian, XY envelope) of a LineString Z. */

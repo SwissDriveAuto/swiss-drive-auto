@@ -280,6 +280,7 @@ Use the quality "High", if the test says nothing else.
 | L39 | Quality "High", in the old part of a town: walk along the houses and the shops, by day and at night, and look in and up at the windows. Then switch "Real surfaces" off and on. | Behind the windows there are rooms, shops and cafés that turn as you walk past. A shop is the same one through each of its windows. The lit ones have a lamp at night. Nothing stands out of a window or moves along with you. |
 | L40 | At "High" quality, drive into a sign or bin and pause while it is falling. Wait a second, then resume. | It freezes where it was and finishes falling when play resumes. |
 | L41 | In a Swiss map, find an open roof: a shelter, a carport, or a roof on the side of a house. Look at it from the street and from below, then drive between the posts. | It stands on posts and looks solid from below. No post stands on a road, and houses with normal eaves have none. The posts stop the car where you see them. |
+| L42 | With a block whose houses come from DXF files (its download names swissBUILDINGS3D 2.0): walk through a village, look at a church, then fly over the roofs. | Walls, windows and roofs look like those of other blocks. No house is there twice, none floats, and no roof has a hole. |
 
 ## N: Snow and night
 

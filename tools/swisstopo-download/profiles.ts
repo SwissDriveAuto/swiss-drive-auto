@@ -36,7 +36,10 @@ export interface DatasetSpec {
    * the older one instead of replacing it.
    */
   dated?: boolean;
-  /** Tried in order; the first source with matching items in the area is used. */
+  /**
+   * In order: a source only gives the tiles that no source before it has. With more than one the tiles are map sheets, and
+   * the next source also gives those at the edge of the earlier one, which can have only a part of them.
+   */
   sources: Source[];
 }
 
@@ -52,6 +55,8 @@ export interface Profile {
 /** The heights (swissALTI3D), the buildings, the roads and names (swissTLM3D), and the borders. */
 export const TERRAIN_COLLECTION = 'ch.swisstopo.swissalti3d';
 export const BUILDINGS_COLLECTION = 'ch.swisstopo.swissbuildings3d_3_0';
+/** The older buildings, as DXF: for the sheets that swissBUILDINGS3D 3.0 does not have as CityGML. */
+export const BUILDINGS_2_COLLECTION = 'ch.swisstopo.swissbuildings3d_2';
 export const ROADS_COLLECTION = 'ch.swisstopo.swisstlm3d';
 export const BOUNDARIES_COLLECTION = 'ch.swisstopo.swissboundaries3d';
 
@@ -112,8 +117,8 @@ export const PROFILES: Record<string, Profile> = {
       {
         name: 'buildings',
         sources: [
-          { collection: 'ch.swisstopo.swissbuildings3d_3_0', asset: { suffix: '.citygml.zip', variant: 'tiled' } },
-          { collection: 'ch.swisstopo.swissbuildings3d_2', asset: { suffix: '.dxf.zip' } },
+          { collection: BUILDINGS_COLLECTION, asset: { suffix: '.citygml.zip', variant: 'tiled' } },
+          { collection: BUILDINGS_2_COLLECTION, asset: { suffix: '.dxf.zip' } },
         ],
       },
       { name: 'roads', sources: [{ collection: 'ch.swisstopo.swisstlm3d', asset: { suffix: '.gpkg.zip' } }] },

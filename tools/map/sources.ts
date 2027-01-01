@@ -5,12 +5,13 @@
 import { realpath } from 'node:fs/promises';
 import path from 'node:path';
 import { rectsOverlap, type Rect } from '../lib/geometry.ts';
+import { sheetNumber } from '../lib/map-sheets.ts';
 import { readManifest, type ManifestEntry, type OpenDataInfo } from '../swisstopo-download/manifest.ts';
-import { ADDRESSES_COLLECTION, BOUNDARIES_COLLECTION, BUILDINGS_COLLECTION, DHM25_COLLECTION, IMAGERY_COLLECTION, ROADS_COLLECTION, TERRAIN_COLLECTION } from '../swisstopo-download/profiles.ts';
+import { ADDRESSES_COLLECTION, BOUNDARIES_COLLECTION, BUILDINGS_2_COLLECTION, BUILDINGS_COLLECTION, DHM25_COLLECTION, IMAGERY_COLLECTION, ROADS_COLLECTION, TERRAIN_COLLECTION } from '../swisstopo-download/profiles.ts';
 
 /** The OpenStreetMap additions (tools/osm-additions). */
 export const ADDITIONS_COLLECTION = 'org.openstreetmap.additions';
-export { ADDRESSES_COLLECTION, BOUNDARIES_COLLECTION, BUILDINGS_COLLECTION, DHM25_COLLECTION, IMAGERY_COLLECTION, ROADS_COLLECTION, TERRAIN_COLLECTION };
+export { ADDRESSES_COLLECTION, BOUNDARIES_COLLECTION, BUILDINGS_2_COLLECTION, BUILDINGS_COLLECTION, DHM25_COLLECTION, IMAGERY_COLLECTION, ROADS_COLLECTION, TERRAIN_COLLECTION };
 
 /** A 1 km raster tile (swissALTI3D or SWISSIMAGE) on disk. */
 export interface RasterTile {
@@ -22,7 +23,7 @@ export interface RasterTile {
   gsd: number;
 }
 
-/** A national (not tiled) file on disk: a zipped CityGML sheet of swissBUILDINGS3D, or the zipped swissTLM3D GeoPackage. */
+/** A national (not tiled) file on disk: a zipped sheet of swissBUILDINGS3D (CityGML or DXF), or the zipped swissTLM3D GeoPackage. */
 export interface SourceFile {
   entry: ManifestEntry;
   file: string;
@@ -50,6 +51,8 @@ export interface SwisstopoFiles {
   terrain: RasterTile[];
   imagery: RasterTile[];
   buildings: SourceFile[];
+  /** Building files in a format that the build does not read. */
+  buildingsUnread: SourceFile[];
   /** The swissTLM3D GeoPackage (zipped), newest release first; empty when not downloaded. */
   roads: SourceFile[];
   /** The official directory of building addresses (zipped CSV), newest release first; empty when not downloaded. */
@@ -70,6 +73,21 @@ export const fingerprint = (f: { entry: { sha256?: string; size: number; itemDat
 /** The swissTLM3D releases, newest first: a build reads the first one. */
 export const roadEntries = (entries: readonly ManifestEntry[]): ManifestEntry[] => entries.filter((e) => e.collection === ROADS_COLLECTION && e.path.endsWith('.gpkg.zip')).sort((a, b) => b.itemDate.localeCompare(a.itemDate));
 
+/** Whether the build can read the buildings of a file. */
+const isBuildingFile = (e: ManifestEntry): boolean => (e.collection === BUILDINGS_COLLECTION && e.path.endsWith('.citygml.zip')) || (e.collection === BUILDINGS_2_COLLECTION && e.path.endsWith('.dxf.zip'));
+
+/**
+ * The building files without the DXF files that no build needs: older editions of a sheet (the numbers of its buildings
+ * come from their shape, so one that changed would stand there twice), and a sheet that CityGML has as a whole now. The
+ * newest CityGML file of the sheet says so; what an older version downloaded does not say it, and then both are read.
+ */
+function neededBuildings(entries: readonly ManifestEntry[]): ManifestEntry[] {
+  const newest = new Map<string, ManifestEntry>();
+  const keyOf = (e: ManifestEntry, collection = e.collection): string => `${collection} ${sheetNumber(e.item) ?? e.item}`;
+  for (const e of entries) if (!newest.has(keyOf(e)) || e.itemDate > newest.get(keyOf(e))!.itemDate) newest.set(keyOf(e), e);
+  return entries.filter((e) => e.collection !== BUILDINGS_2_COLLECTION || (newest.get(keyOf(e)) === e && newest.get(keyOf(e, BUILDINGS_COLLECTION))?.partOfSheet !== false));
+}
+
 /** Lists the raster tiles that overlap `area`, every building file (their extent is read from the files) and the swissTLM3D releases. */
 export function selectFiles(entries: readonly ManifestEntry[], swisstopoDir: string, area: Rect): SwisstopoFiles {
   const fileOf = (entry: ManifestEntry): string => (path.isAbsolute(entry.path) ? entry.path : path.join(swisstopoDir, entry.path));
@@ -83,9 +101,8 @@ export function selectFiles(entries: readonly ManifestEntry[], swisstopoDir: str
   return {
     terrain: raster(TERRAIN_COLLECTION),
     imagery: raster(IMAGERY_COLLECTION),
-    buildings: entries
-      .filter((e) => e.collection === BUILDINGS_COLLECTION && e.path.endsWith('.citygml.zip'))
-      .map((entry) => ({ entry, file: fileOf(entry) })),
+    buildings: neededBuildings(entries.filter(isBuildingFile)).map((entry) => ({ entry, file: fileOf(entry) })),
+    buildingsUnread: entries.filter((e) => e.dataset === 'buildings' && !isBuildingFile(e)).map((entry) => ({ entry, file: fileOf(entry) })),
     roads: roadEntries(entries).map((entry) => ({ entry, file: fileOf(entry) })),
     addresses: entries
       .filter((e) => e.collection === ADDRESSES_COLLECTION && e.path.endsWith('.csv.zip'))

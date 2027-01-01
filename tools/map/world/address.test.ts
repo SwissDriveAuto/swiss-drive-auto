@@ -45,7 +45,7 @@ describe('the address CSV', () => {
 
   it('keeps built addresses with a number inside the rectangle', () => {
     const parse = addressParser(`﻿${HEADER}`, { minE: E, minN: N, maxE: E + 1000, maxN: N + 1000 });
-    assert.deepEqual(parse(row('Invented Lane', '7a', 'real', E + 10.5, N + 20.25)), { street: 'Invented Lane', number: '7a', place: '9999 Testville', e: E + 10.5, n: N + 20.25 });
+    assert.deepEqual(parse(row('Invented Lane', '7a', 'real', E + 10.5, N + 20.25)), { street: 'Invented Lane', number: '7a', place: '9999 Testville', e: E + 10.5, n: N + 20.25, egid: 3 });
     assert.equal(parse(row('Invented Lane', '8', 'planned', E + 10, N + 20)), undefined);
     assert.equal(parse(row('Invented Lane', '', 'real', E + 10, N + 20)), undefined);
     assert.equal(parse(row('Invented Lane', '9', 'real', E + 2000, N + 20)), undefined);
