@@ -419,6 +419,8 @@ export function makeGameFrame(host: GameFrameHost) {
     }
     // (the trains stand, and are drawn for the free camera)
     if (still) updateTrains(0);
+    // (the free camera flies out of a garage; a picture that is opened has its own)
+    if (still && game.scenery && !seat.view) setNear(seat);
     if (!paused && !held && !dialogOpen) (objectArea.placer ?? houseArea.placer)?.update(performance.now());
     if (game.scenery?.update) {
       if (game.worldPkg && !benchPose && !still) for (const s of seats) if (s.walker && !s.driving?.active) keepInside(s, game.worldPkg, time);

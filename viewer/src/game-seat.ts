@@ -87,7 +87,7 @@ export const othersVehicles = (seats: readonly Seat[], seat: Seat): Vector3[] =>
 export const seatPosition = (s: Seat): Vector3 => s.view?.position ?? (s.driving?.active ? s.driving.vehicle.position : (s.walker?.position ?? s.rig.position));
 
 /** The near plane of who flies, m: a far-reaching view needs it that large, to keep depth precision. In a garage it comes down to `least` at a wall. */
-const FLY_NEAR = { most: 0.5, least: 0.02 };
+const FLY_NEAR = { most: 0.5, least: 0.002 };
 const eye = new Vector3();
 
 /**

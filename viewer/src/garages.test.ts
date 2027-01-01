@@ -465,8 +465,8 @@ test('who flies close to a wall, a pillar, the ceiling or the floor of a garage 
     for (const [aspect, angle] of PICTURES) {
       const where = `${name} ${floor}, picture ${aspect.toFixed(2)}`;
       for (const at of ends) assert.ok(!cutOpen(s, flyingCamera(s, at, low + 0.3, aspect, angle)), `${where}: wall or pillar at ${at}`);
-      // (up to 5 cm below the ceiling: the eye goes on through it, to the street)
-      for (const gap of [0.6, 0.3, 0.1, 0.05]) assert.ok(!cutOpen(s, flyingCamera(s, from, low + clear - gap - EYE_HEIGHT, aspect, angle)), `${where}: ${gap} m below the ceiling`);
+      // (up to 1 cm below the ceiling: the eye goes on through it, to the street)
+      for (const gap of [0.6, 0.3, 0.1, 0.05, 0.01]) assert.ok(!cutOpen(s, flyingCamera(s, from, low + clear - gap - EYE_HEIGHT, aspect, angle)), `${where}: ${gap} m below the ceiling`);
       assert.ok(!cutOpen(s, flyingCamera(s, from, low + 0.05, aspect, angle)), `${where}: floor`);
     }
   }
@@ -478,6 +478,11 @@ test('the near plane of who flies is 0.5 m outside of garages, and comes down to
   // over the street, the hall and the ramp, also with the feet still below the street
   for (const [lx, ly] of [[-20, 0], [10, 0], [60, 0], [400, 0]] as const) for (const over of [0.3, 1, 5, 200]) assert.equal(near([lx, ly], s.terrain(...s.toWorld(lx, ly)) + over), 0.5, `${lx}, ${ly}, ${over} m up`);
   assert.equal(near([-20, 0], s.terrain(...s.toWorld(-20, 0)) - EYE_HEIGHT + 0.05), 0.5);
+  // over the open ramp beside its wall, the feet still below the street: the eye is over the street, and then below it
+  for (const at of [[10, 2.7], [10, -2.7]] as const) {
+    assert.equal(near(at, s.g.height - 0.35), 0.5, `${at}`);
+    assert.ok(near(at, s.g.height - EYE_HEIGHT - 0.1) < 0.3, `${at}: the eye below the street`);
+  }
   // in the hall: from its middle to the wall
   const low = s.g.height - s.g.floors[0]!.depth;
   const end = fly(s, 0, [-20, 0], [-20, 1], 4, { seconds: 12 }).at;
@@ -498,6 +503,25 @@ test('the near plane of who flies is 0.5 m outside of garages, and comes down to
   assert.equal(nearOf(seat, s.garages), 0.1);
   assert.equal(nearOf({ ...seat, driving: { active: true } as Driving }, s.garages), 0.2);
   assert.equal(nearOf({ ...seat, ride: {} as TrainRide }, s.garages), 0.5);
+});
+
+test('of two garages close together, the one with the flyer in it counts for what they see', () => {
+  const g = load('straight');
+  // (the end walls of the two halls are 0.5 m apart; each garage is once the first in the list)
+  const turned = { ...g, id: 'turned', heading: g.heading + 180 };
+  const { toWorld } = frameOf(g, { e0: g.at[0], n0: g.at[1] });
+  const [x, z] = toWorld(-100.5, 0);
+  turned.at = [g.at[0] + x, g.at[1] - z];
+  for (const list of [[g, turned], [turned, g]]) {
+    const garages = new Garages(list, { e0: g.at[0], n0: g.at[1] }, () => g.height);
+    garages.update([{ x: 0, y: g.height, z: 0 } as never]);
+    for (const along of [-49.7, -50.8]) {
+      const [wx, wz] = toWorld(along, 0);
+      const y = g.height - g.floors[0]!.depth + 0.3;
+      const room = garages.roomInFlight(new Vector3(wx, y, wz), new Vector3(wx, y + EYE_HEIGHT, wz), 1);
+      assert.ok(room !== undefined && Math.abs(room - 0.3) < 0.01, `${list[0]!.id} first, at ${along}: ${room}`);
+    }
+  }
 });
 
 test('a flight at one garage does not build another one far away', () => {

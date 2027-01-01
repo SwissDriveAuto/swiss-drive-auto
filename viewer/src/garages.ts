@@ -466,7 +466,11 @@ export class Garages implements Underground {
 
   ceilingAt(x: number, z: number, y: number): number | undefined {
     const s = this.at(x, z);
-    if (!s || y > s.garage.height) return undefined;
+    return s && this.ceilingIn(s, x, z, y);
+  }
+
+  private ceilingIn(s: Slot, x: number, z: number, y: number): number | undefined {
+    if (y > s.garage.height) return undefined;
     this.ray.origin.set(x, y, z);
     this.ray.direction.set(0, 1, 0);
     return s.built!.floors.bvh.raycastFirst(this.ray, DoubleSide)?.point.y;
@@ -474,7 +478,11 @@ export class Garages implements Underground {
 
   holds(x: number, y: number, z: number): boolean {
     const s = this.at(x, z);
-    if (!s || y < s.box.minY) return false;
+    return !!s && this.holdsIn(s, x, y, z);
+  }
+
+  private holdsIn(s: Slot, x: number, y: number, z: number): boolean {
+    if (y < s.box.minY) return false;
     return this.under(s, x, y, z) && s.built!.floors.groundAt(x, z, y + REACH, REACH + 4) !== undefined;
   }
 
@@ -509,7 +517,12 @@ export class Garages implements Underground {
 
   /** Whether who flies at height y is in a garage: also close under a ceiling that is hardly below the street, where a vehicle (`holds`) never is. */
   private flies(x: number, y: number, z: number): boolean {
-    return this.holds(x, y, z) || (this.ceilingAt(x, z, y) !== undefined && this.at(x, z)!.built!.floors.groundAt(x, z, y + 0.1, REACH + 4) !== undefined);
+    const s = this.at(x, z);
+    return !!s && this.fliesIn(s, x, y, z);
+  }
+
+  private fliesIn(s: Slot, x: number, y: number, z: number): boolean {
+    return this.holdsIn(s, x, y, z) || (this.ceilingIn(s, x, z, y) !== undefined && s.built!.floors.groundAt(x, z, y + 0.1, REACH + 4) !== undefined);
   }
 
   /** The floor under who flies in a garage at height y: also a ramp that is a little higher than they are, but not the floor above the ceiling. */
@@ -585,14 +598,23 @@ export class Garages implements Underground {
     to.set(at.x, y, at.z);
   }
 
-  /** For who flies in a garage at `p`: how far their `eye` is from the nearest wall, floor or ceiling, when that is less than `most`. Not once the eye is out over the street. */
+  /** For who flies in a garage at `p`: how far their `eye` is from the nearest wall, floor or ceiling of it, when that is less than `most`. Not once the eye is out over the street. */
   roomInFlight(p: Readonly<Vector3>, eye: Vector3, most: number): number | undefined {
-    if (!this.at(p.x, p.z) || !this.flies(p.x, p.y, p.z)) return undefined;
-    const cover = this.cover(eye.x, eye.z);
-    if (cover !== undefined && eye.y >= cover) return undefined;
-    const { walls, floors } = this.at(p.x, p.z)!.built!;
+    // (two garages can be close together: the one that they are in)
+    const s = this.slots.find((o) => within(o.box, p.x, p.z, 1) && this.built(o) && this.fliesIn(o, p.x, p.y, p.z));
+    if (!s || eye.y >= (this.streetOver(s, eye.x, eye.z) ?? Infinity)) return undefined;
+    const { walls, floors } = s.built!;
     const room = Math.min(...[walls, floors].map((c) => c.bvh.closestPointToPoint(eye, undefined, 0, most)?.distance ?? most));
     return room < most ? room : undefined;
+  }
+
+  /** From this height on, the view is that of the street, also in an opening of this garage. */
+  private streetOver(s: Slot, x: number, z: number): number | undefined {
+    const opening = within(s.hole, x, z) ? s.openings.findIndex((ring) => insideRings([ring], x, z)) : -1;
+    if (opening < 0) return this.cover(x, z);
+    const ground = this.terrainAt(x, z) ?? -Infinity;
+    // (the ground of the map sinks into a ramp that is really there; a level way in begins as low as the ground. The openings of the ramps come first)
+    return s.garage.ramps[opening]?.kind === 'level' ? ground : Math.max(ground, s.garage.height);
   }
 
   sight(from: Vector3, to: Vector3): number {
