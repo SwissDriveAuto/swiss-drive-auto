@@ -18,8 +18,8 @@ const line = (y: number, [ax, az, bx, bz]: [number, number, number, number], ove
 const EAST: [number, number, number, number] = [-100, 0, 100, 0];
 const NORTH: [number, number, number, number] = [0, 100, 0, -100];
 
-/** The roads `lines` on flat ground, with one building whose top is at `top` everywhere, and `roof`: the flat roof of another one over x > 0. */
-function setup(lines: RoadCentreline[], top: number | undefined, { junctions = [], roof }: { junctions?: RoadJunction[]; roof?: number } = {}) {
+/** The roads `lines` on flat ground, with one building whose top is at `top` everywhere, and `roof`: a flat roof over x > 0, of this one or another. `landmark`: the one with the top is a landmark. */
+function setup(lines: RoadCentreline[], top: number | undefined, { junctions = [], roof, landmark }: { junctions?: RoadJunction[]; roof?: number; landmark?: boolean } = {}) {
   const roads = new RoadNetwork(lines, 32, junctions);
   const world = new CompositeWorld();
   if (roof !== undefined)
@@ -28,7 +28,7 @@ function setup(lines: RoadCentreline[], top: number | undefined, { junctions = [
       box: new Box3(new Vector3(0, GROUND, -50), new Vector3(50, roof, 50)),
       make: () => ({ groundAt: (_x, _z, fromY, depth) => (roof <= fromY && roof >= fromY - depth ? roof : undefined), pushOut: () => undefined }),
     });
-  const { queries } = teleportWorld({ world, terrainAt: () => GROUND, roads: () => roads, streamer: { readyAt: () => true, heightBound: () => undefined, objectTopAt: () => top, waterAt: () => false, coverKnownAt: () => true } });
+  const { queries } = teleportWorld({ world, terrainAt: () => GROUND, roads: () => roads, streamer: { readyAt: () => true, heightBound: () => undefined, objectTopAt: () => top, landmarkTopAt: () => (landmark ? top : undefined), waterAt: () => false, coverKnownAt: () => true } });
   const car = new Driving({ roads, terrainHeightAt: () => GROUND, obstacles: world, cameraObstacles: world });
   /** Where a teleport with the car to (x, z) ends: the height of its wheels, or 'fly'. */
   const arrive = (x: number, z: number) => {
@@ -52,10 +52,18 @@ describe('a teleport with the car to a road at a building', () => {
   });
 
   it('arrives above a building that is higher than the road, or beside it', () => {
-    assert.equal(setup([line(110, EAST)], 112).arrive(20, 0), 'fly', 'the bridge goes through it');
+    assert.equal(setup([line(110, EAST)], 112, { roof: 112 }).arrive(20, 0), 'fly', 'the bridge goes through it');
     assert.equal(setup([line(GROUND, EAST)], 108).arrive(20, 0), 'fly', 'a passage under it');
     assert.equal(setup([line(110, EAST)], 108).arrive(20, 4.5), 'fly', 'half a metre beside the bridge');
     assert.equal(setup([line(110, EAST, { surface: 'path', width: 2 })], 108).arrive(20, 0), 'fly', 'a bridge for people on foot');
+  });
+
+  it('arrives on the bridge over the low part of a building with a tower, or over its yard', () => {
+    assert.equal(setup([line(110, EAST)], 160, { roof: 108 }).arrive(20, 0), 110, 'over the low roof');
+    assert.equal(setup([line(110, EAST)], 160).arrive(20, 0), 110, 'over the yard, which has no roof');
+    assert.equal(setup([line(GROUND, EAST)], 160).arrive(20, 0), 'fly', 'a road on the ground in the yard is no bridge');
+    assert.equal(setup([line(GROUND, EAST)], 160, { roof: 98 }).arrive(20, 0), 'fly', 'nor over its cellar');
+    assert.equal(setup([line(110, EAST)], 160, { landmark: true }).arrive(20, 0), 'fly', 'a landmark counts as a whole');
   });
 
   it('arrives on the road over a building that is all under the ground', () => {
@@ -94,7 +102,7 @@ describe('a teleport with the car to a road at a building', () => {
       assert.equal(queries.deck!(x, z, 108, 0)?.x, end, `at ${x}, ${z}`);
       assert.equal(arrive(x, z), 110);
     }
-    assert.equal(setup(lines, 112, { junctions }).arrive(1, 0), 'fly', 'a building higher than the junction');
+    assert.equal(setup(lines, 112, { junctions, roof: 112 }).arrive(1, 0), 'fly', 'a building higher than the junction');
     assert.equal(setup(lines.slice(3), 108, { junctions }).arrive(1, 0), 'fly', 'only paths meet there');
   });
 

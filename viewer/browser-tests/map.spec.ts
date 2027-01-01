@@ -173,20 +173,21 @@ test.describe('map', () => {
     await game.until('the car stands on the road nearby', (vt) => Math.abs(vt.driving.x + 600) < 6 && Math.abs(vt.driving.z + 200) < 30);
   });
 
-  test('a teleport with the car onto a bridge over a building arrives on the bridge', async ({ game }) => {
-    await game.open({ x: 0, y: -60 });
-    await game.drive();
-    // (no building of the test map is under a bridge: one is said to be there)
-    const deck = await game.vt((vt) => {
-      const y = vt.worldRoads.deckAt(50, 600, 1e5);
-      vt.worldStreamer.objectTopAt = () => y - 1;
-      return y;
+  for (const [name, over] of [['a building', -1], ['the low part of a building with a tower', 40]] as const)
+    test(`a teleport with the car onto a bridge over ${name} arrives on the bridge`, async ({ game }) => {
+      await game.open({ x: 0, y: -60 });
+      await game.drive();
+      // (no building of the test map is under a bridge: one is said to be there)
+      const deck = await game.vt((vt, over) => {
+        const y = vt.worldRoads.deckAt(50, 600, 1e5);
+        vt.worldStreamer.objectTopAt = () => y + over;
+        return y;
+      }, over);
+      await game.openMap(50, -600, 0.5);
+      await game.clickMap(50, -600);
+      await game.press('KeyT');
+      await game.until('the car stands on the bridge', (vt, y) => !vt.nav.mapOpen && !!vt.driving?.active && Math.abs(vt.driving.x - 50) < 3 && Math.abs(vt.driving.z - 600) < 6 && Math.abs(vt.driving.y - y) < 0.5, deck);
     });
-    await game.openMap(50, -600, 0.5);
-    await game.clickMap(50, -600);
-    await game.press('KeyT');
-    await game.until('the car stands on the bridge', (vt, y) => !vt.nav.mapOpen && !!vt.driving?.active && Math.abs(vt.driving.x - 50) < 3 && Math.abs(vt.driving.z - 600) < 6 && Math.abs(vt.driving.y - y) < 0.5, deck);
-  });
 
   test('a route on foot: a new one after leaving it and in the car', async ({ game }) => {
     await game.open({ x: 420, y: 20 });
