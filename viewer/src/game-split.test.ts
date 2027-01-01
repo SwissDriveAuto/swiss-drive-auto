@@ -29,7 +29,7 @@ function setup({ foot = false }: { foot?: boolean } = {}) {
   const vehicle = (name: string) =>
     ({
       active: true,
-      vehicle: { position: new Vector3(5, 0, 5), yaw: 0, level: undefined },
+      vehicle: { position: new Vector3(5, 0, 5), yaw: 0, level: undefined, roof: { carried: false } },
       world: { roads: { nearest: () => undefined }, obstacles: { pushOut: () => false } },
       groundAt: () => 0,
       model: model(),

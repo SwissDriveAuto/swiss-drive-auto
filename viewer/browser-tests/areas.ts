@@ -71,7 +71,7 @@ export const TESTS: Readonly<Record<string, readonly Area[]>> = {
  */
 export const SOURCES: readonly (readonly [files: string, ...needs: (Area | TestFile)[]])[] = [
   // driving
-  ['bike*.ts kart-model.ts car.ts car-specs.ts roofs.ts rider.ts headlights.ts step-motion.ts take-off.ts vehicle*.ts drive.ts', 'drive', 'races'],
+  ['bike*.ts kart-model.ts car.ts car-specs.ts roofs.ts roof-spot.ts rider.ts headlights.ts step-motion.ts take-off.ts vehicle*.ts drive.ts', 'drive', 'races'],
   // (the top speeds stand in the settings, too)
   ['car-specs.ts', 'settings.spec.ts'],
   // (also getting out for a jump, the map or an editor, and the notes about a missing map; the trains)
@@ -88,6 +88,7 @@ export const SOURCES: readonly (readonly [files: string, ...needs: (Area | TestF
   // (a vehicle at a place of its own, and one that is half see-through)
   ['place-world.ts start-grid.ts see-through.ts', 'split-screen.spec.ts', 'split-race.spec.ts'],
   ['ramp-ride.ts', 'races'],
+  ['wall-slide.ts', 'drive', 'races'],
   // (no browser test has a garage under the ground: these say that all is as before without one; the rest is in their unit tests)
   ['garage.ts garages.ts garage-mesh.ts gone-walls.ts', 'drive', 'walk'],
   // on foot

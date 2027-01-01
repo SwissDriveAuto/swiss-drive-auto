@@ -391,6 +391,26 @@ describe('teleporter', () => {
     assert.ok(t.watching);
   });
 
+  it('flying: the note says how much higher only when that height is final', () => {
+    const noteOf = (loaded: boolean, label?: string, change?: (h: TeleportHost) => void) => {
+      const { h, log } = host('fly', { loaded: () => loaded, y: 110 });
+      change?.(h);
+      void new Teleporter(h).go(40, 0, label ? { label } : {});
+      assert.equal(log.notes.length, 1);
+      return log.notes[0]!;
+    };
+    // over the safe bound, 75 m higher, until the tiles are there
+    assert.equal(noteOf(false), 'Teleported, flying');
+    assert.equal(noteOf(false, 'Hall'), 'Teleported to Hall, flying');
+    // the roof at 130 is known
+    assert.match(noteOf(true), /^Teleported, flying.*\b25 m higher/);
+    assert.match(noteOf(true, 'Hall'), /^Teleported to Hall, flying.*\b25 m higher/);
+    // a world package has its bound also when all is loaded: down to the roof later
+    assert.equal(noteOf(true, undefined, (h) => (h.bound = () => 180)), 'Teleported, flying');
+    // over a whole object with a tower: up to it at the next frame
+    assert.equal(noteOf(true, undefined, (h) => (h.queries = withTower)), 'Teleported, flying');
+  });
+
   it('flying: several teleports before the tiles are there keep the altitude from before the first one', () => {
     let loaded = false;
     const { h, me } = host('fly', { loaded: () => loaded, y: 110 });
@@ -614,6 +634,17 @@ describe('teleporter', () => {
     assert.equal(await done, false);
     assert.deepEqual([me.x, me.z], [1000, 1000]);
     assert.match(log.notes.at(-1)!, /could not be loaded/);
+  });
+
+  it('a far point that never loads: a vehicle comes back at its height, so on the bridge where it was', async () => {
+    const { h, log, me } = farHost('drive');
+    me.y = 140;
+    const t = new Teleporter(h);
+    const done = t.go(20000, 0);
+    t.update(0);
+    t.update(TELEPORT.farHoldMs + 1);
+    assert.equal(await done, false);
+    assert.deepEqual([log.placed.at(-1)!.how, log.placed.at(-1)!.y], ['back', 140]);
   });
 
   it('a far point that never loads, chosen before the place of the flight was loaded: back there, and down to the right height', async () => {

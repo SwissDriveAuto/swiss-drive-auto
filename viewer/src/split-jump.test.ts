@@ -15,7 +15,7 @@ function setup(t: { mock: { method(o: object, name: string, fn: () => number): u
   const seat = {
     walker: { position: new Vector3() },
     desktop: { yaw: 1, pitch: 1 },
-    driving: { active: true, vehicle, placeClear: (x: number, z: number) => (placed.push([x, z]), vehicle.position.set(x, 0, z)) },
+    driving: { active: true, vehicle, placeClear: (x: number, z: number) => (placed.push([x, z]), vehicle.position.set(x, 0, z)), placeBack: (x: number, y: number, z: number) => (placed.push([x, z]), vehicle.position.set(x, y, z)) },
   } as unknown as Seat;
   const world = { ground: false, picture: { ready: false, done: 0, total: 10 }, watched: [] as boolean[], said: [] as string[], map: true, reached: true, height: 0 as number | undefined };
   const part = new FakeNode('div');

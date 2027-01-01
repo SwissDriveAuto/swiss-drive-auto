@@ -12,7 +12,10 @@ Copy the new folder `viewer/public/textures/` next to the sounds and models, and
 
 - **Vehicles land on roofs.** A car, a motorbike or a go-kart that comes from above lands on a roof, drives on it, and falls over the edge, in free driving and in races. A roof grips like a road. It throws a vehicle only as a hill does: after a few metres up on a slope, at the top. From the street, buildings stop vehicles as before.
 - Who gets out on a roof stands on the roof. After a crash on a roof the motorbike stands up there again. The reset key (U) goes to the nearest road, as everywhere.
+- **The little hill to jump from (G) also stands on roofs**, flat or sloping up to 40 degrees, for who drives up there. It lies nearer to the vehicle than on the ground (from 6 m), and only where the roof has room for all of it.
+- **A vehicle starts on the roof where the player is.** Who stands on a roof and presses V gets into the vehicle that stands up there, or has it right there. Who flies less than 30 m over a roof, or looks down at the roof below, starts on that roof. Without room on it, and from everywhere else, it is the street as before.
 - A vehicle between two walls that stand closer together than it is wide is no longer pushed through one of them.
+- **In a race nobody stays stuck at a wall, a bridge or a tree.** The vehicle slides along what it hits and goes on slowly; before a wall it turns to the side where you steer. Each hit costs about as much time as braking, or more. Free driving is as before.
 - **Old public buildings look like it, outside Switzerland.** The OpenStreetMap import recognises palaces, town halls, theatres and clock towers, and the viewer draws them with tall windows, pilasters and a cornice. Blocks of flats without mapped storeys take those of the most similar block nearby, not always four. A file of facts (`--looks`) gives single buildings their real colours, storeys and roofs ([tools/osm-import/README.md](tools/osm-import/README.md#looks-of-single-buildings)). Only new imports have it. In every map, church and clock towers with walls higher than 30 m now have ledges and narrow windows; nothing else changes in other maps. Use a viewer of this version for such a map: an older one draws their walls wrongly, like those of church towers.
 - **Real roofs on houses with wings and courtyards**, in maps made from OpenStreetMap: the slopes meet in ridges, hips and valleys. Before, such a roof was flat on top, and parts of it stuck out where a wing was narrow. A map that you built before shows that after you import and build it again. Clay tiles without a mapped colour are then faded, brown or nearly grey, not all new and red.
 - **Paved forecourts and courtyards in towns**, in maps made from OpenStreetMap: there every building had a strip of gravel around it, and for a large one with wings that was its whole forecourt. In a town it is paved now. A map that you built before shows that after you build its ground again.
@@ -61,7 +64,11 @@ Copy the new folder `viewer/public/textures/` next to the sounds and models, and
 ### Better and corrected
 
 - **Nobody starts under the map any more** when the page loads in a tab behind another one. Such a tab draws nothing, so the start waits until somebody looks at it. Above an underground garage they then rose only slowly out of the rock.
+- **Small bridges of paths look like bridges:** a closed deck of planks on two beams, a railing on both sides and clean ends. Before, they were a thin strip with faded edges. They are driven as before: no height changes, and the railing stops no vehicle.
+- **Underground garages look like real ones:** ramps, ways in and halls have a floor of dark asphalt, and the walls are concrete with the seams of its formwork, stains and a darker foot. At the two low qualities, and without "Real surfaces", they have plain colours, dark ones too.
+- **The edges of a level way into an underground garage do not flicker any more**, nor do the low walls around the ramps.
 - **Underground garages:** buildings, walls and solid objects that stand over a hall stop nobody in it any more. At the door between a round ramp and a hall, a wheel no longer falls through a hairline gap, and at a ramp that is open all around it no longer jumps to the height of the street.
+- **The note after a teleport while flying does not name the safe height of an area that still loads.** It says how many metres higher you are only when you arrive at the right height at once; a tree that appears later can still lift you.
 
 ## 0.5.0 — 2026-12-31
 

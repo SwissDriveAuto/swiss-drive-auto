@@ -5,7 +5,7 @@ import { MeshBasicMaterial, Vector3 } from 'three';
 import type { ObjectGarage } from '../../tools/object/garage-format.ts';
 import { checkGarage } from '../../tools/object/garage.ts';
 import type { ObjectPlace } from '../../tools/object/standard.ts';
-import { LEVELS, MARKET, TWO_HALLS, TWO_SIDES } from '../../tools/object/test-garages.ts';
+import { HILL_HALLS, LEVELS, MARKET, TWO_HALLS, TWO_SIDES } from '../../tools/object/test-garages.ts';
 import type { Vec2 } from '../../tools/house/types.ts';
 import { Driving } from './drive.ts';
 import { frameOf, insideRings, onCircle, openingsOf, ringOf, spiralOf, type Garage, type RoundRamp } from './garage.ts';
@@ -215,15 +215,6 @@ test('the garages of these tests pass the check', () => {
   }
 });
 
-/** The car park of the market behind the wall of a hill, with a second hall below it: x goes out to the open ground at 30, and the floor of the first hall is 10 m deep. */
-const HILL_HALLS = {
-  ...MARKET,
-  garage: {
-    ...MARKET.garage,
-    floors: [MARKET.garage.floors[0]!, { ...MARKET.garage.floors[0]!, depth: 3, clear: 2.4, rows: [] }],
-    ramps: [{ from: [16, -8], to: [-8, -8], width: 4, floor: 1 }],
-  },
-} as const;
 /** The open ground is a little lower than the hall. Behind the edge of the hall the hill goes up, all at once or slowly: then the first metres of the hall lie higher than the ground. */
 const hill = (slope: number): Ground => (x) => Math.min(0, -10.15 + Math.max(0, 30.5 - x) * slope);
 /** A building on flat ground, with its cars below it. */
@@ -334,6 +325,15 @@ test('finer ground in the middle of a level way in builds its floor again', () =
   bump = 0;
   for (let i = 0; i < 70; i++) s.garages.update([{ x, z }]);
   assert.ok(Math.abs(floor()) < 0.02, `${floor()}`);
+});
+
+test('nobody flies down through the roof of a hall that stands out of the hill', () => {
+  // (the ground over the hall is 8 m deep, its roof 7.57 m)
+  const s = scene(MARKET, () => -8);
+  const [x, z] = s.toWorld(0, 0);
+  const to = new Vector3(x, s.g.height - 9, z);
+  s.garages.stopFlight(new Vector3(x, s.g.height - 5, z), to);
+  assert.ok(Math.abs(to.y - (s.g.height - 7.57)) < 0.02, `${to.y - s.g.height}`);
 });
 
 test('a hall at a round ramp has its wall also where the ground beside it is as low as its floor', () => {

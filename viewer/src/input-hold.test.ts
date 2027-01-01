@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import { BUTTON, PadMapper, type PadState } from './gamepad.ts';
 import { InputHold } from './input-hold.ts';
+import { JUMP_WAIT, JumpWait } from './jump-wait.ts';
 import { DesktopInput, XrInput, type Action } from './input.ts';
 import { Keyboard } from './keyboard.ts';
 
@@ -75,6 +76,76 @@ describe('keyboard and mouse while held', () => {
     down('KeyW', true);
     assert.equal(input.value('forward'), 1);
   });
+
+  describe('with a jump', () => {
+    let hold: InputHold;
+    let wait: JumpWait;
+    let free: boolean;
+    beforeEach(() => {
+      free = true;
+      hold = new InputHold((held) => keyboard.setPaused(held));
+      wait = new JumpWait({ open: () => ({ progress() {}, done() {} }), holdInput: () => hold.hold(), ended: (jump) => keyboard.catchUp(jump, () => free) });
+      keyboard.waitsFor = () => (wait.keepsPicture ? wait.current : undefined);
+    });
+    const begin = () => {
+      wait.begin('', 0);
+      wait.update(1, false, 0);
+    };
+
+    it('keeps a press while the last picture is there, but no key from before it and none under the screen', () => {
+      down('KeyW');
+      begin();
+      down('KeyW', true);
+      down('KeyV');
+      send(win, 'keyup', { code: 'KeyV' });
+      down('KeyS');
+      wait.update(JUMP_WAIT.delayMs, false, 0);
+      down('KeyF');
+      assert.deepEqual(actions, []);
+      wait.end();
+      assert.deepEqual(actions, ['drive']);
+      assert.equal(input.keys.has('KeyV'), false, 'it is up again');
+      assert.equal(input.value('forward'), -1, 'S is still down, W waits for a new press');
+    });
+
+    it('drops a press when another jump replaces its own', () => {
+      begin();
+      down('KeyV');
+      begin();
+      wait.end();
+      assert.deepEqual(actions, []);
+    });
+
+    it('drops a press when something else holds the input at the end of the jump', () => {
+      begin();
+      down('KeyV');
+      const release = hold.hold();
+      wait.end();
+      release();
+      assert.deepEqual(actions, []);
+    });
+
+    it('drops a press when a panel or a question has opened, also by the press before it', () => {
+      begin();
+      down('KeyV');
+      keyboard.setPaused(true);
+      wait.end();
+      assert.deepEqual(actions, [], 'a panel');
+      begin();
+      down('KeyV');
+      down('KeyF');
+      free = false;
+      wait.end();
+      assert.deepEqual(actions, [], 'a question');
+      free = true;
+      begin();
+      down('KeyV');
+      down('KeyF');
+      input = new DesktopInput(keyboard, () => (free = false));
+      wait.end();
+      assert.deepEqual(actions, ['drive'], 'the second one is not for the game');
+    });
+  });
 });
 
 describe('gamepad while held', () => {
@@ -123,4 +194,16 @@ describe('VR controllers while held', () => {
     assert.deepEqual(actions, []); // still down
     assert.equal(xr.move.x, 1);
   });
+});
+
+it('a second hold beside the first is known, until one of them is released', () => {
+  const hold = new InputHold(() => undefined);
+  const jump = hold.hold();
+  assert.equal(hold.several, false);
+  const screen = hold.hold();
+  assert.equal(hold.several, true);
+  screen();
+  assert.equal(hold.several, false);
+  jump();
+  assert.equal(hold.held, false);
 });

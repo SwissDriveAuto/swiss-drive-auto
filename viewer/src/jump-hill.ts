@@ -70,12 +70,20 @@ export const HILL_STRENGTHS: readonly HillStrength[] = [
 /** The steepest place of the hill, degrees. */
 export const steepest = (): number => (Math.atan((Math.PI * JUMP_HILL.height) / (2 * JUMP_HILL.radius)) * 180) / Math.PI;
 
+/** How the roof under a hill rises along x and z, rise over run. */
+export interface RoofSlope {
+  readonly alongX: number;
+  readonly alongZ: number;
+}
+
 /** Where a hill stands: its middle, and the height of the ground there. */
 export interface HillPlace {
   readonly x: number;
   readonly z: number;
   /** (It follows the ground, which gets finer as the map loads.) */
   y: number;
+  /** On a roof (roofs.ts): it is ground only for who drives up there; one without it only for who drives on the ground. */
+  readonly roof?: RoofSlope;
 }
 
 /** A hill in the world. */
@@ -85,6 +93,8 @@ export interface JumpHill extends HillPlace {
 
 /** Another ground so far over or under that of the hill has no hill (the road on a bridge, the one below it), m. */
 const LEVEL = 2.5;
+/** The same for a hill on a roof, over or under the slope of that: another roof can be close below. */
+const ROOF_LEVEL = 0.6;
 /** The boost begins when the middle of the vehicle is this far from the edge: its front wheels come onto the hill, m. */
 const NOSE = 1.3;
 /** Who leaves faster than this leaves much less steeply than the hill is: tilted as the hill, the rear wheels would go through its top, m/s. */
@@ -98,8 +108,23 @@ export function domeRise(r: number): number {
   return r >= radius ? 0 : (height / 2) * (1 + Math.cos((Math.PI * r) / radius));
 }
 
+/** How steeply the hill rises at (`x`, `z`) from its middle, along x and along z, rise over run. */
+export function domeSlope(x: number, z: number): [number, number] {
+  const { radius, height } = JUMP_HILL;
+  const r = Math.hypot(x, z);
+  if (r >= radius || r < 1e-6) return [0, 0];
+  const k = (-(height / 2) * (Math.PI / radius) * Math.sin((Math.PI * r) / radius)) / r;
+  return [k * x, k * z];
+}
+
+/** The height of the roof of `hill` at (x, z), as if its slope went on; without a roof that of its middle. */
+export const heightAround = ({ x: hx, y, z: hz, roof }: HillPlace, x: number, z: number): number => (roof ? y + roof.alongX * (x - hx) + roof.alongZ * (z - hz) : y);
+
+/** Whether something at height `y` over (x, z) is on the ground or the roof of `hill`. */
+const onLevel = (hill: HillPlace, x: number, z: number, y: number): boolean => Math.abs(y - heightAround(hill, x, z)) <= (hill.roof ? ROOF_LEVEL : LEVEL);
+
 /** How much `hill` lifts the ground `ground` at (x, z), m. */
-export const hillRise = (hill: HillPlace, x: number, z: number, ground: number): number => (Math.abs(ground - hill.y) > LEVEL ? 0 : domeRise(Math.hypot(x - hill.x, z - hill.z)));
+export const hillRise = (hill: HillPlace, x: number, z: number, ground: number): number => (onLevel(hill, x, z, ground) ? domeRise(Math.hypot(x - hill.x, z - hill.z)) : 0);
 
 /** What the hill makes of an arriving speed, m/s; `share`: 0…1, less beside its middle. */
 export function boostedSpeed(speed: number, { boost, boostAtSpeed }: HillStrength, share = 1): number {
@@ -136,6 +161,11 @@ export class HillRide {
     return !!this.on && !this.jumped;
   }
 
+  /** It is on a hill that stands on a roof. */
+  get onRoof(): boolean {
+    return !!this.on?.roof;
+  }
+
   /** Whether `hill` is ground for this vehicle. */
   carries(hill: JumpHill): boolean {
     return !(this.jumped && this.on === hill);
@@ -164,7 +194,7 @@ export class HillRide {
     }
     if (this.on && far(this.on) > radius + LEFT) this.reset();
     if (this.on && this.jumped) return;
-    const hill = this.on ?? hills.find((h) => far(h) < radius + NOSE && Math.abs(p.y - h.y) < LEVEL);
+    const hill = this.on ?? hills.find((h) => !!h.roof === v.roof.carried && far(h) < radius + NOSE && onLevel(h, p.x, p.z, p.y - (h.roof ? domeRise(far(h)) : 0)));
     if (!hill) return;
     // (above it in a jump: nothing before it stands)
     if (!this.on && !v.grounded) return;
