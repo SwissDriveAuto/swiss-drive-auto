@@ -6,7 +6,8 @@
 import { availableParallelism } from 'node:os';
 import { isMainThread, parentPort, Worker, workerData } from 'node:worker_threads';
 import { boundingRect, rectsOverlap, rectToPolygon, type Polygon, type Rect, type Ring } from '../lib/geometry.ts';
-import { buildingRect, readBuildings, readEnvelope } from '../map/citygml.ts';
+import { sheetBuildings, sheetEnvelope } from '../map/building-sheets.ts';
+import { buildingRect } from '../map/citygml.ts';
 import { inRing } from './features.ts';
 
 /** Side of the squares the outlines are found by, m. */
@@ -21,7 +22,7 @@ export async function sheetOutlines(file: string, spots: readonly Rect[]): Promi
   const near = ([e, n]: [number, number]): boolean => spots.some((s) => e >= s.minE - REACH && e <= s.maxE + REACH && n >= s.minN - REACH && n <= s.maxN + REACH);
   const out: Ring[] = [];
   const area = boundingRect(spots.flatMap(rectToPolygon));
-  for await (const b of readBuildings(file, { minE: area.minE - REACH, minN: area.minN - REACH, maxE: area.maxE + REACH, maxN: area.maxN + REACH }, REACH, near)) {
+  for await (const b of sheetBuildings(file, { minE: area.minE - REACH, minN: area.minN - REACH, maxE: area.maxE + REACH, maxN: area.maxN + REACH }, REACH, near)) {
     const r = buildingRect(b);
     if (!spots.some((s) => rectsOverlap(r, s))) continue;
     const ground = b.surfaces.filter((x) => x.type === 'ground');
@@ -66,7 +67,7 @@ async function inThreads(tasks: readonly Task[]): Promise<Ring[]> {
 export async function swissBuildings(sheets: readonly string[], spots: readonly Rect[]): Promise<(p: Polygon) => boolean> {
   const tasks: Task[] = [];
   for (const file of spots.length ? sheets : []) {
-    const env = await readEnvelope(file);
+    const env = await sheetEnvelope(file);
     const here = env ? spots.filter((r) => rectsOverlap(r, env)) : [...spots];
     if (here.length) tasks.push({ file, spots: here });
   }

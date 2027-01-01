@@ -14,13 +14,13 @@ import { boundingRect, pad, polygonIntersectsRect, rectsOverlap, type Rect } fro
 import { sheetNumber } from '../../lib/map-sheets.ts';
 import { pavedGround, TLM_PAVED } from '../../osm-additions/airports.ts';
 import { featuresInRect, parseGpkg } from '../geopackage.ts';
-import { readEnvelope } from '../citygml.ts';
+import { isDxf, sheetEnvelope, sheetName, sheetsOver } from '../building-sheets.ts';
 import { cellsOf } from '../raster.ts';
-import { ADDRESSES_COLLECTION, BOUNDARIES_COLLECTION, datasetYear, DHM25_COLLECTION, fingerprint, ROADS_COLLECTION, type AdditionsFile, type RasterTile, type SourceFile, type SwisstopoFiles } from '../sources.ts';
+import { ADDRESSES_COLLECTION, BOUNDARIES_COLLECTION, BUILDINGS_2_COLLECTION, BUILDINGS_COLLECTION, datasetYear, DHM25_COLLECTION, fingerprint, ROADS_COLLECTION, type AdditionsFile, type RasterTile, type SourceFile, type SwisstopoFiles } from '../sources.ts';
 import { ATTRIBUTION, type SourceDataset } from '../types.ts';
 import { boxesFile, correctionFile, dhm25File, fillFile, GENERATOR, heightsFile, nationalShardFile, networkCells, networkHeightsRect, sheetPartFile, shardFile, type ChurchCounts, type JobContext, type JobDef, type JobResult, type LayerGrid } from './jobs.ts';
 import { DEFAULT_SHAPE, planWorld, type NationalPlan, type PlannedTile, type WorldPlan, type WorldShape } from './plan.ts';
-import { isLarge, missingLine, missingSheets } from './missing-buildings.ts';
+import { isLarge, missingLine, missingSheets, partSheets } from './missing-buildings.ts';
 import { MAP_LEVELS, NATIONAL_MAP_FILES, NATIONAL_MAP_LEVEL } from './navmap.ts';
 import { childIndex, gridFor, gridRect as rootsRect, levelCols, levelRows, tileSize } from './quadtree.ts';
 import { NATIONAL_FIT_SPACING, NATIONAL_LEVELS, nationCells } from './national.ts';
@@ -85,6 +85,8 @@ const LAWN_VERSION = 2;
 const VINES_VERSION = 1;
 /** Version of the looks of the buildings of airports (airport-buildings.ts): only in the keys of the tiles that have some. */
 const AIRPORT_BUILDINGS_VERSION = 1;
+/** Version of how the DXF sheets are read: only in their keys. */
+const DXF_VERSION = 1;
 /** What the objects of parks and playgrounds are made of (tools/osm-additions/cut.ts). */
 const PARK_TABLES = ['park_path', 'flower_bed', 'playground', PLAYGROUND_POINTS, 'play_item'] as const;
 /** The widest ground tile with pavements by the rule, m: beyond, they are less than a tenth of a pixel. */
@@ -292,7 +294,7 @@ async function osmInputs(files: SwisstopoFiles, area: Rect, layers: ReadonlySet<
   const isOpen = (f: SourceFile): boolean => !!files.open && (!files.open.mixed || !!f.entry.open);
   const sheets: SourceFile[] = [];
   for (const f of files.buildings.filter(isOpen)) {
-    const env = await readEnvelope(f.file);
+    const env = await sheetEnvelope(f.file);
     if (!env || rectsOverlap(env, area)) sheets.push(f);
   }
   const roads = files.roads.slice(0, 1).filter(isOpen);
@@ -539,23 +541,24 @@ async function buildPackage(opts: WorldBuildOptions): Promise<WorldBuildResult> 
         if (buildsSheets) throw new Error(`${f.file} is in the manifest of the downloads, but not on the disk: ${DOWNLOAD_AGAIN}`);
         continue;
       }
-      const env = await readEnvelope(f.file);
+      const env = await sheetEnvelope(f.file);
       if (env && !rectsOverlap(env, area)) continue;
-      const name = path.basename(f.file).replace(/\.citygml\.zip$|\.zip$|\.gml$/, '');
-      sheets.push({ ...f, name, ...(env ? { env } : {}) });
+      sheets.push({ ...f, name: sheetName(f.file), ...(env ? { env } : {}) });
     }
-    for (const s of sheets)
+    for (const s of sheets) {
+      const over = sheetsOver(s, sheets).map((o) => o.name);
       jobs.push({
         id: `sheet:${s.name}`,
         kind: 'sheet',
-        key: `sheet:${JOB_VERSIONS.sheet}:${fingerprint(s)}:${JSON.stringify(layerGrid)}:${JSON.stringify(area)}`,
-        deps: [],
+        key: `sheet:${JOB_VERSIONS.sheet}:${fingerprint(s)}:${JSON.stringify(layerGrid)}:${JSON.stringify(area)}${isDxf(s.file) ? `:dxf=${DXF_VERSION}:${addressCsv ? fingerprint(addressCsv) : 'none'}` : ''}`,
+        deps: over.map((o) => `sheet:${o}`),
         // after the coarse terrain levels (usable early), before the fine ones
         priority: (plan.layerLevel - 0.5) * 1e7,
         cache: (r) => ({ files: (r.cells as string[]).map((c) => sheetPartFile(ctx, s.name, c)) }),
         ...spareOf('buildings', buildsSheets),
-        def: () => ({ kind: 'sheet', file: s.file, name: s.name, layerGrid }),
+        def: (result) => ({ kind: 'sheet', file: s.file, name: s.name, layerGrid, ...(isDxf(s.file) ? { over: over.flatMap((o) => ((result(`sheet:${o}`)?.cells as string[] | undefined) ?? []).map((c) => sheetPartFile(ctx, o, c))) } : {}) }),
       });
+    }
   }
   const shardsOver = (r: Rect): string[] => plan.cells.filter((c) => rectsOverlap(c.rect, r)).map((c) => shardFile(ctx, c.id));
   const nationalShardsOver = (r: Rect): string[] => nationalCells.filter((c) => rectsOverlap(c.rect, r)).map((c) => nationalShardFile(ctx, c.id));
@@ -869,10 +872,13 @@ async function buildPackage(opts: WorldBuildOptions): Promise<WorldBuildResult> 
   const lost = await lostSheets(state, files.buildings, build, plan, out);
   if (lost.length) throw new Error(`the package has buildings of ${lost.length} files that are not on this computer, and this build would lose them: ${lost.join(', ')}. ${DOWNLOAD_AGAIN}, then build. Nothing was written.`);
   // (other open data has no sheets to compare with)
-  const missing = files.open ? [] : missingSheets(plan.cells.filter((c) => build.has(`buildings:${c.id}`)).map((c) => c.rect), files.buildings, files.buildingsUnread, roadsGpkg);
+  const building = files.open ? [] : plan.cells.filter((c) => build.has(`buildings:${c.id}`)).map((c) => c.rect);
+  const missing = missingSheets(building, files.buildings, files.buildingsUnread, roadsGpkg);
   if (missing.some(isLarge) && !opts.allowMissingBuildings)
     throw new Error(`${missingLine(missing.filter(isLarge))}. ${DOWNLOAD_AGAIN}, or build without them on purpose with --allow-missing-buildings. Nothing was written.`);
   if (missing.length) log(`warning: ${missingLine(missing)}`);
+  const part = partSheets(building, files.buildings, missing);
+  if (part.length) log(`warning: the map sheets ${part.join(', ')} can have only a part of their buildings. Download the area again: it takes a second file of them`);
   if (changed.length)
     throw new Error(`this build needs files of ${cache} that are missing, and they cannot be made again as they were, because the downloaded data, the options or the program changed since (${changed.slice(0, 3).map((j) => j.id).join(', ')}${changed.length > 3 ? ` and ${changed.length - 3} more` : ''}). Build ${[...new Set(changed.map((j) => j.spare))].join(', ')} too (or all, without --layers), or copy the package again with its .cache folder. Nothing was written.`);
   const preview = previewJobs(jobs, state, out);
@@ -1143,6 +1149,7 @@ export async function writeWorldManifest(plan: WorldPlan, state: BuildState, out
   // everything made from the roads file: also the map with its places, the address line, terrain fitted to roads and the churches among the buildings
   const fromRoads = !!(roads || roadLines || groundTiles || map || tunnels || address || rails || walls) || [...plan.terrain.values()].some((t) => ((built(`terrain:${t.id}`)?.fitted as number | undefined) ?? 0) > 0) || plan.cells.some((c) => built(`buildings:${c.id}`)?.churches);
   const inArea = <T extends { rect: Rect }>(list: readonly T[]) => list.filter((t) => rectsOverlap(t.rect, plan.area));
+  const sheetsRead = files.buildings.filter((f) => state.jobs[`sheet:${sheetName(f.file)}`]);
   const manifest: WorldManifest = {
     format: WORLD_FORMAT,
     version: legacy ? 1 : WORLD_VERSION,
@@ -1167,7 +1174,8 @@ export async function writeWorldManifest(plan: WorldPlan, state: BuildState, out
     sources: [
       ...sourcesOf(files.open, 'swissALTI3D', 'ch.swisstopo.swissalti3d', inArea(files.terrain)),
       ...sourcesOf(files.open, 'SWISSIMAGE', 'ch.swisstopo.swissimage-dop10', inArea(files.imagery)),
-      ...(buildings ? sourcesOf(files.open, 'swissBUILDINGS3D 3.0 Beta', 'ch.swisstopo.swissbuildings3d_3_0', files.buildings.filter((f) => Object.keys(state.jobs).includes(`sheet:${path.basename(f.file).replace(/\.citygml\.zip$|\.zip$|\.gml$/, '')}`))) : []),
+      ...(buildings ? sourcesOf(files.open, 'swissBUILDINGS3D 3.0 Beta', BUILDINGS_COLLECTION, sheetsRead.filter((f) => !isDxf(f.file))) : []),
+      ...(buildings && sheetsRead.some((f) => isDxf(f.file)) ? [sourceOf('swissBUILDINGS3D 2.0', BUILDINGS_2_COLLECTION, sheetsRead.filter((f) => isDxf(f.file)))] : []),
       ...(files.roads[0] && fromRoads ? sourcesOf(files.open, 'swissTLM3D', ROADS_COLLECTION, [files.roads[0]]) : []),
       ...(files.addresses[0] && state.jobs.address?.result.withNumbers ? sourcesOf(files.open, 'Building addresses', ADDRESSES_COLLECTION, [files.addresses[0]]) : []),
       ...(files.boundaries[0] && state.jobs.border?.result.files.length ? [sourceOf('swissBOUNDARIES3D', BOUNDARIES_COLLECTION, [files.boundaries[0]])] : []),

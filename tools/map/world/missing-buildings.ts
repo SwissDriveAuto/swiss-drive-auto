@@ -3,8 +3,9 @@
  * downloaded. The building outlines of swissTLM3D say where buildings stand.
  */
 import { boundingRect, type Rect } from '../../lib/geometry.ts';
-import { sheetNumber, sheetRect, sheetsIn } from '../../lib/map-sheets.ts';
+import { sheetNumber, sheetRect, sheetsAround, sheetsIn } from '../../lib/map-sheets.ts';
 import { featuresInRect, parseGpkg } from '../geopackage.ts';
+import { isDxf } from '../building-sheets.ts';
 import type { SourceFile } from '../sources.ts';
 
 /**
@@ -51,6 +52,17 @@ export function missingSheets(cells: readonly Rect[], read: readonly SourceFile[
     const outlines = whole.length ? outlinesIn(gpkg, r).filter(([e, n]) => whole.some((c) => e >= c.minE && e < c.maxE && n >= c.minN && n < c.maxN)).length : 0;
     return outlines ? [{ ...found, outlines }] : [];
   });
+}
+
+/**
+ * The CityGML sheets under `cells` that may have only a part of their buildings: swisstopo publishes them by area, not
+ * by sheet, so a sheet beside one without CityGML can end in its middle. The download takes the DXF of these too.
+ */
+export function partSheets(cells: readonly Rect[], read: readonly SourceFile[], missing: readonly MissingSheet[]): string[] {
+  const numbers = (dxf: boolean) => new Set(read.filter((f) => isDxf(f.entry.asset) === dxf).flatMap((f) => sheetNumber(f.entry.item) ?? []));
+  const [gml, dxf] = [numbers(false), numbers(true)];
+  const without = new Set([...dxf, ...missing.map((m) => m.sheet)].filter((s) => !gml.has(s)));
+  return [...new Set(cells.flatMap(sheetsIn))].filter((s) => gml.has(s) && !dxf.has(s) && sheetsAround(s).some((o) => without.has(o))).sort();
 }
 
 /** Whether a missing sheet is a reason to stop. */

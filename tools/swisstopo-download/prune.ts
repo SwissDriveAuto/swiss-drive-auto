@@ -10,7 +10,7 @@ import path from 'node:path';
 import { blockRect, CELL_SIZE, GRID_EXTENT, parseBlockId } from '../lib/blocks.ts';
 import { formatBytes, table } from '../lib/format.ts';
 import { rectsOverlap, type Rect } from '../lib/geometry.ts';
-import { readEnvelope } from '../map/citygml.ts';
+import { sheetEnvelope } from '../map/building-sheets.ts';
 import { parseTileName } from '../map/sources.ts';
 import { BACKUP_NAME, changeManifest, MANIFEST_NAME, readManifest, type Manifest, type ManifestEntry } from './manifest.ts';
 
@@ -149,7 +149,7 @@ async function needed(e: ManifestEntry, rects: Rect[], dir: string): Promise<boo
   if (!rects.length) return false;
   if (e.dataset === 'buildings') {
     // a map sheet: kept when its extent touches a kept cell; a sheet whose extent cannot be read is kept
-    const env = await readEnvelope(path.join(dir, e.path)).catch(() => undefined);
+    const env = await sheetEnvelope(path.join(dir, e.path)).catch(() => undefined);
     return !env || rects.some((r) => rectsOverlap(env, r));
   }
   const t = parseTileName(e.asset);

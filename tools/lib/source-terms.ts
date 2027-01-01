@@ -1,4 +1,4 @@
-import { ADDRESSES_COLLECTION, BOUNDARIES_COLLECTION, BUILDINGS_COLLECTION, DHM25_COLLECTION, IMAGERY_COLLECTION, ROADS_COLLECTION, TERRAIN_COLLECTION } from '../swisstopo-download/profiles.ts';
+import { ADDRESSES_COLLECTION, BOUNDARIES_COLLECTION, BUILDINGS_2_COLLECTION, BUILDINGS_COLLECTION, DHM25_COLLECTION, IMAGERY_COLLECTION, ROADS_COLLECTION, TERRAIN_COLLECTION } from '../swisstopo-download/profiles.ts';
 import type { OsmRecord, SurveyRecord } from '../map/world/types.ts';
 
 /**
@@ -94,7 +94,7 @@ const WORLDCOVER: SourceTerms = {
 };
 
 /** The swisstopo collections our builds use, all under its terms for free geodata. Not every `ch.swisstopo.` collection is (swissALTIRegio and swissEO are not). */
-const SWISSTOPO_COLLECTIONS: readonly string[] = [TERRAIN_COLLECTION, IMAGERY_COLLECTION, BUILDINGS_COLLECTION, ROADS_COLLECTION, BOUNDARIES_COLLECTION, ADDRESSES_COLLECTION, DHM25_COLLECTION];
+const SWISSTOPO_COLLECTIONS: readonly string[] = [TERRAIN_COLLECTION, IMAGERY_COLLECTION, BUILDINGS_COLLECTION, BUILDINGS_2_COLLECTION, ROADS_COLLECTION, BOUNDARIES_COLLECTION, ADDRESSES_COLLECTION, DHM25_COLLECTION];
 
 /** The collection of all open data that is not swisstopo's, in a package's `sources`. */
 export const OPEN_DATA_COLLECTION = 'open-data';
