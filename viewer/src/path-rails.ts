@@ -33,6 +33,8 @@ const TURNS_IN = 1.5;
 const PLAY = 0.03;
 /** A movement is looked at in parts this long, m: shorter than the narrowest deck is wide. */
 const PART = 0.25;
+/** A wheel can be on the next part of the bridge when the join is at most so much further from the middle of the vehicle than the wheel, m. */
+const JOINED = 0.5;
 /** A wheel stands at least so far inside a railing, m. */
 const WHEEL_IN = 0.02;
 /** From here under the deck, m, up to the height of the railing a vehicle is on the bridge (as for the rails of roads). */
@@ -173,13 +175,13 @@ function carrierAt(spans: readonly RailedSpan[], x: number, y: number, z: number
 /** The height of the bridge of a path that (x, z), y is on. */
 export const pathDeckAt = (spans: readonly RailedSpan[], x: number, y: number, z: number): number | undefined => carrierAt(spans, x, y, z)?.height;
 
-/** The bridge that `s` is a part of: the spans that go on from it, end to end. */
-function bridgeOf(spans: readonly RailedSpan[], s: RailedSpan): RailedSpan[] {
+/** The bridge that `s` is a part of: the spans that go on from it, end to end. `within`: only over joins that are so near to (x, z), m. */
+function bridgeOf(spans: readonly RailedSpan[], s: RailedSpan, x = 0, z = 0, within = Infinity): RailedSpan[] {
   const bridge = [s];
   const ends = ({ span: p }: RailedSpan) => [[p.ax, p.ay, p.az], [p.bx, p.by, p.bz]] as const;
   for (const one of bridge)
     for (const o of spans)
-      if (!bridge.includes(o) && ends(one).some(([x, y, z]) => ends(o).some((e) => Math.hypot(e[0] - x, e[2] - z) < 0.03 && Math.abs(e[1] - y) < 0.3))) bridge.push(o);
+      if (!bridge.includes(o) && ends(one).some(([ex, ey, ez]) => Math.hypot(ex - x, ez - z) <= within && ends(o).some((e) => Math.hypot(e[0] - ex, e[2] - ez) < 0.03 && Math.abs(e[1] - ey) < 0.3))) bridge.push(o);
   return bridge;
 }
 
@@ -266,9 +268,11 @@ export function holdOnPath(spans: readonly RailedSpan[], ox: number, oz: number,
 export function wheelOnPath(spans: readonly RailedSpan[], x: number, y: number, z: number, wx: number, wz: number): number | undefined {
   const carrier = carrierAt(spans, x, y, z);
   if (!carrier) return undefined;
-  const most = 0.3 + STEEPEST * Math.hypot(wx - x, wz - z);
+  const away = Math.hypot(wx - x, wz - z);
+  const most = 0.3 + STEEPEST * away;
   let best: { height: number; far: number } | undefined;
-  for (const s of bridgeOf(spans, carrier.s)) {
+  // (not another arm of a bridge that turns back beside itself: the wheel is not on that one)
+  for (const s of bridgeOf(spans, carrier.s, x, z, away + JOINED)) {
     const at = s.span.at(wx, wz);
     if (!at) continue;
     const side = sideOf(at.u);
