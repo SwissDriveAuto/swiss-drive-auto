@@ -3,7 +3,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { BoxGeometry, Vector3 } from 'three';
-import { build, preview } from 'vite';
+import { build, preview, type Plugin } from 'vite';
 import { FIXTURE_CENTRE } from '../../tools/map/test-helpers.ts';
 import { MakeNode, writeGlb } from '../../tools/object/write-glb.ts';
 import { viewerPackages } from '../package-server.ts';
@@ -13,12 +13,12 @@ import { newRace } from '../src/race-model.ts';
 
 const root = path.resolve(import.meta.dirname, '../../examples/custom-host');
 
-/** Builds the example host and serves it with the test map; `open` waits for the game and both fountains. */
-async function exampleHost(page: Page) {
+/** Builds the example host (with `plugins`, which can change it) and serves it with the test map; `open` waits for the game and both fountains. */
+async function exampleHost(page: Page, plugins: Plugin[] = []) {
   const port = await freePorts(1);
   // (the tests run at the same time)
   const outDir = path.join(TEST_DIR, `example-${port}`);
-  await build({ root, configFile: path.join(root, 'vite.config.ts'), logLevel: 'error', build: { outDir, emptyOutDir: true } });
+  await build({ root, configFile: path.join(root, 'vite.config.ts'), logLevel: 'error', plugins, build: { outDir, emptyOutDir: true } });
   const server = await preview({ configFile: false, root, logLevel: 'warn', plugins: [viewerPackages({ map: path.join(TEST_DIR, 'map') })], build: { outDir }, preview: { host: '127.0.0.1', port, strictPort: true } });
   // no real gamepad of this computer (game.ts)
   await page.addInitScript(() => void (navigator.getGamepads = () => [null, null, null, null]));
@@ -324,6 +324,62 @@ test('a plugin shows a new version in the place of the old one, hears how each r
     await expect.poll(now, { timeout }).toEqual([true, false]);
     await (await section()).getByRole('button', { name: 'Show the old fountain' }).click();
     await expect.poll(now, { timeout }).toEqual([false, true]);
+  } finally {
+    await server.close();
+  }
+});
+
+test('a preview of a building takes the place of the building object under it, and not in a race', async ({ page }) => {
+  // the first fountain of the example host as a building
+  const asBuilding: Plugin = {
+    name: 'fountain-as-building',
+    enforce: 'pre',
+    transform(code, id) {
+      if (!id.endsWith('custom-host/main.ts')) return undefined;
+      const changed = code.replace("id: 'fountain', place", "id: 'fountain', kind: 'structure', place");
+      if (changed === code) throw new Error('the fountain of the example host is written in another way');
+      return changed;
+    },
+  };
+  const { server, url, vt, open, timeout } = await exampleHost(page, [asBuilding]);
+  /** What is drawn of the two, and whether the old one is solid. */
+  const now = () =>
+    vt((v) => {
+      const drawn = v.worldStreamer.landmarks.extrasShown(0, 0, true).map((o: { id: string }) => o.id);
+      return [...['fountain', 'own-new'].filter((id) => drawn.includes(id)), v.teleportQueries.blocked(-3, -12) ? 'solid' : 'open'];
+    });
+  const until = (what: string, state: string[]) => expect.poll(now, { message: what, timeout }).toEqual(state);
+  /** The preview, so many metres east of the old one; undefined: none. */
+  const show = (east?: number) =>
+    page.evaluate((east) => {
+      const { context, handle } = (window as unknown as { example: Vt }).example;
+      const old = (window as unknown as { old: Vt }).old ??= handle.shownExtraObjects().find((o: { id: string }) => o.id === 'fountain');
+      const [e, n] = old.place.at;
+      context.objects.show(east === undefined ? [] : [{ ...old, id: 'own-new', collision: 'none', hidesBuildings: true, place: { ...old.place, at: [e + east, n] } }]);
+    }, east);
+  try {
+    await page.goto(url);
+    await open();
+    await until('only the old one', ['fountain', 'solid']);
+    await show(0);
+    await until('the preview in its place', ['own-new', 'open']);
+    await show(20);
+    await until('the preview beside it', ['fountain', 'own-new', 'solid']);
+    await show(0);
+    await until('the preview in its place again', ['own-new', 'open']);
+
+    const race = { ...newRace('Street race', STAMP, new Date('2020-01-02T00:00:00Z')), id: 'street', start: gate(420), checkpoints: [gate(500)], finish: gate(640) };
+    await page.evaluate(async (doc) => {
+      const { races, startRace } = (window as unknown as { example: Vt }).example.handle.debug;
+      await races.addShared(doc);
+      await startRace(doc.id);
+    }, race);
+    await expect.poll(() => vt((v) => v.races.racing), { timeout }).toBe(true);
+    expect(await now(), 'from the start of the race').toEqual(['fountain', 'solid']);
+    await vt((v) => v.races.abort());
+    await until('after the race', ['own-new', 'open']);
+    await show();
+    await until('the preview is closed', ['fountain', 'solid']);
   } finally {
     await server.close();
   }
