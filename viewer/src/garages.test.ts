@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { Vector3 } from 'three';
+import { Vector3, type Mesh } from 'three';
 import { GARAGE_LIMITS } from '../../tools/object/garage-format.ts';
 import { Driving } from './drive.ts';
 import { flightsOf, frameOf, insideRings, onCircle, openingsOf, ringOf, spiralOf, stairFrame, type Garage, type RoundRamp } from './garage.ts';
@@ -480,4 +480,25 @@ test('one flies out of a garage by its ramp, into it again, and out of the rock'
   const beside: [number, number] = [Math.min(...outline.map((p) => p[0])) - 0.7, 0];
   const rock = fly(s, 0, beside, [beside[0] - 1, 0], 0.001, { rock: true });
   assert.ok(rock.y > s.g.height, `${rock.y - s.g.height}`);
+});
+
+test('finer ground between the corners of a straight ramp builds it again', () => {
+  const g = load('straight');
+  const origin = { e0: g.at[0], n0: g.at[1] };
+  const { toWorld, toLocal } = frameOf(g, origin);
+  let bump = 0;
+  const garages = new Garages([g], origin, (x, z) => g.height - (Math.abs(toLocal(x, z)[1]) < 2 ? bump : 0));
+  const [x, z] = toWorld(24, 0);
+  const lowest = (): number => {
+    for (let i = 0; i < 70; i++) garages.update([{ x, z }]);
+    const at = (garages.root.children[0] as Mesh).geometry.getAttribute('position');
+    // at the top of the ramp, where the square begins
+    return Math.min(...Array.from({ length: at.count }, (_, i) => {
+      const [px, py] = toLocal(at.getX(i), at.getZ(i));
+      return Math.abs(px - 24) < 0.01 && Math.abs(py) < 2.9 ? at.getY(i) - g.height : 0;
+    }));
+  };
+  assert.ok(lowest() > -0.001);
+  bump = 0.1;
+  assert.ok(Math.abs(lowest() + 0.1) < 0.001, `${lowest()}`);
 });

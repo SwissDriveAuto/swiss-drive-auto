@@ -56,7 +56,7 @@ interface Built {
   mesh: Mesh;
   floors: Collider;
   walls: Collider;
-  /** The ground at the corners of the openings when it was built. */
+  /** The ground at the edges of the openings when it was built. */
   ground: number[];
 }
 
@@ -159,8 +159,12 @@ export class Garages implements Underground {
       const box = boundsOf([...openings.flat(), ...garage.floors.flatMap((f) => world(ringOf(f.outline)))]);
       const level = hasLevelWay(garage);
       const outlines = outlinesOf(garage);
-      // (a level way in follows the ground also between its corners)
-      const middles = level ? openings.flatMap((ring) => ring.map(([x, z], i): Vec2 => [(x + ring[(i + 1) % ring.length]![0]) / 2, (z + ring[(i + 1) % ring.length]![1]) / 2])) : [];
+      // (the rooms follow the ground also between the corners: at least each metre, and in the middle)
+      const edge = openings.flatMap((ring) => ring.flatMap(([x, z], i) => {
+        const [bx, bz] = ring[(i + 1) % ring.length]!;
+        const n = 2 * Math.ceil(Math.hypot(bx - x, bz - z) / 2);
+        return Array.from({ length: n }, (_, k): Vec2 => [x + ((bx - x) * k) / n, z + ((bz - z) * k) / n]);
+      }));
       const lamps = garage.floors.flatMap((f) => (f.lamps ?? []).map((y) => [y, garage.height - f.depth + f.clear] as const));
       return {
         halls: level ? garage.floors.map((f, i) => {
@@ -168,7 +172,7 @@ export class Garages implements Underground {
           const ring = world(outlines.rings[outline]!);
           return { ring, outline, box: boundsOf(ring), low: garage.height - f.depth, roof: garage.height - f.depth + f.clear + ROOF };
         }) : [],
-        garage, openings, edge: [...openings.flat(), ...middles], material: garageMaterial(lamps, this.shared), age: 0, hole: boundsOf(openings.flat()),
+        garage, openings, edge, material: garageMaterial(lamps, this.shared), age: 0, hole: boundsOf(openings.flat()),
         x: (box.minX + box.maxX) / 2, z: (box.minZ + box.maxZ) / 2,
         box: { ...box, minY: garage.height - Math.max(...garage.floors.map((f) => f.depth)) - 1 },
       };
