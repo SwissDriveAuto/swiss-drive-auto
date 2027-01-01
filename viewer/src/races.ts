@@ -1191,8 +1191,8 @@ export class Races {
     const { realistic } = this.classNow(d.kind);
     this.arming = realistic ? 'realistic' : 'arcade';
     this.placing = [d];
-    this.syncRules();
     try {
+      this.syncRules();
       return this.arm(race, opts, d, d.kind, realistic);
     } finally {
       this.arming = undefined;
@@ -1217,8 +1217,8 @@ export class Races {
     const { trees, realistic } = this.classNow(this.host.vehicle());
     this.arming = realistic ? 'realistic' : 'arcade';
     this.placing = racers.map((r) => r.driving);
-    this.syncRules();
     try {
+      this.syncRules();
       racers.forEach(({ driving }) => this.attach(driving));
       this.host.placeObstacles?.(race.start!.x, race.start!.z);
       const poses = places();

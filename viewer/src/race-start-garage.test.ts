@@ -115,3 +115,22 @@ test('one person alone starts at the same place, too; a garage never closes arou
   assert.ok(await test.races.start(test.race, { test: true }));
   assert.deepEqual(test.open(), ['house-new']);
 });
+
+test('a host that fails when the rules of a race begin: nobody starts, and the garages know of everybody again', async () => {
+  for (const together of [true, false]) {
+    const s = await scene({ preview: true });
+    if (!together) s.alone();
+    const host = s.races['host'];
+    const { rulesChanged } = host;
+    host.rulesChanged = () => {
+      host.rulesChanged = rulesChanged;
+      throw new Error('it fails');
+    };
+    if (together) assert.throws(() => s.splitRace.start(s.race), /it fails/);
+    else await assert.rejects(s.races.start(s.race), /it fails/);
+    assert.deepEqual([s.races.obstacleMode, s.races.isPlacing(host.driving()!), s.races.isPlacing(s.second.driving)], ['free', false, false]);
+    // (the second person is still on its ramp)
+    s.garages.want([OLD]);
+    assert.deepEqual(s.open(), ['house-new']);
+  }
+});
