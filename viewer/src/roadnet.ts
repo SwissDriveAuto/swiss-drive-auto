@@ -930,9 +930,13 @@ export class RoadNetwork {
     return inside || !push ? undefined : { x: push.x, z: push.z, deck: push.deck, ...(push.slab === undefined ? {} : { slab: push.slab }) };
   }
 
+  /** The patch that `junctionAt` looked at last: the one it found, when it gives a height. */
+  private patch = -1;
+
   /** Height of the junction patch over (x, z) (the fan triangle under it), or undefined; patches at a height that `skip` refuses are left out. */
   junctionAt(x: number, z: number, skip?: (y: number) => boolean): number | undefined {
     for (const i of this.junctionGrid.get(this.key(Math.floor(x / this.cell), Math.floor(z / this.cell))) ?? []) {
+      this.patch = i;
       const p = this.junctions[i];
       if (!p || (x - p[0]!) ** 2 + (z - p[2]!) ** 2 > this.junctionReach[i]!) continue;
       const n = p.length / 3 - 1;
@@ -1168,7 +1172,7 @@ export class RoadNetwork {
   highestAt(x: number, z: number, above: number, preferYaw?: number): RoadHit | undefined {
     const hits: { hit: RoadHit; y: number }[] = [];
     // the roads end at the edge of a junction: from its middle the one is looked for whose end touches it
-    const junction = this.junctionAt(x, z, (y) => y <= above);
+    const junction = this.junctionAt(x, z, (y) => y <= above) === undefined ? undefined : this.patch;
     this.forEachNear(x, z, junction === undefined ? 0 : this.cell, (s) => {
       if (!isDrivable(s)) return;
       const hit = RoadNetwork.project(s, x, z);
@@ -1180,9 +1184,9 @@ export class RoadNetwork {
     return best && RoadNetwork.turned(best.hit, preferYaw);
   }
 
-  /** Whether the road of `h`, at height `y` there, ends at the junction that is over (x, z) at the height `junction`. */
+  /** Whether the road of `h`, at height `y` there, ends at the patch `junction`, which is over (x, z): at the height that the patch has there, also on a slope. */
   private touches(h: RoadHit, y: number, x: number, z: number, junction: number | undefined): boolean {
-    return junction !== undefined && Math.abs(y - junction) < CROSS_GAP && this.junctionAt(h.x + (x - h.x) * 0.05, h.z + (z - h.z) * 0.05, (j) => Math.abs(j - junction) >= CROSS_GAP) !== undefined;
+    return junction !== undefined && this.junctionAt(h.x + (x - h.x) * 0.05, h.z + (z - h.z) * 0.05, (j) => this.patch !== junction || Math.abs(j - y) >= CROSS_GAP) !== undefined;
   }
 
   /**
@@ -1191,12 +1195,12 @@ export class RoadNetwork {
    */
   levelRoadAt(x: number, z: number, y: number, preferYaw?: number): RoadHit | undefined {
     let best: RoadHit | undefined;
-    const junction = this.junctionAt(x, z, (j) => Math.abs(j - y) > SAME_LEVEL);
+    const junction = this.junctionAt(x, z, (j) => Math.abs(j - y) > SAME_LEVEL) === undefined ? undefined : this.patch;
     this.forEachNear(x, z, junction === undefined ? 0 : this.cell, (s) => {
       if (s.tunnel || !isDrivable(s)) return;
       const hit = RoadNetwork.project(s, x, z);
       const h = this.heightOn(s, hit.t);
-      if (Math.abs(h - y) <= SAME_LEVEL && (hit.distance <= this.drawnHalf(s, hit.t) || this.touches(hit, h, x, z, junction)) && (!best || hit.distance < best.distance)) best = hit;
+      if ((hit.distance <= this.drawnHalf(s, hit.t) ? Math.abs(h - y) <= SAME_LEVEL : this.touches(hit, h, x, z, junction)) && (!best || hit.distance < best.distance)) best = hit;
     });
     return best && RoadNetwork.turned(best, preferYaw);
   }
