@@ -23,6 +23,8 @@ export interface PlannedFile {
   md5?: string;
   /** No published checksum: verify the zip archive's own CRC-32s instead. */
   verify?: 'zip';
+  /** As in the manifest (ManifestEntry). */
+  partOfSheet?: boolean;
 }
 
 export interface DatasetPlan {
@@ -117,22 +119,25 @@ export async function planDataset(spec: DatasetSpec, area: Area, deps: PlanDeps)
   /** The sheets that the sources so far have, and those of them beside a sheet that they do not have: there a file can hold only a part of the sheet. */
   const whole = new Set<string>();
   const edge = new Set<string>();
+  const sheetOf = (it: StacItem): string => sheetNumber(it.id) ?? it.id;
+  const listed = new Map<string, StacItem[]>();
+  for (const { collection } of spec.sources) {
+    if (await collectionMissing(deps.fetch, root, collection)) notes.push(`collection ${collection} not found`);
+    else listed.set(collection, await listItems(deps.fetch, collection, bbox, { root, retry: deps.retry }));
+  }
+  // every sheet that any source knows: one can leave out a sheet that another has
+  const known = new Set(sheets ? [...listed.values()].flat().map(sheetOf) : []);
   for (const source of spec.sources) {
-    if (await collectionMissing(deps.fetch, root, source.collection)) {
-      notes.push(`collection ${source.collection} not found`);
-      continue;
-    }
-    const all = await listItems(deps.fetch, source.collection, bbox, { root, retry: deps.retry });
-    const sheetOf = (it: StacItem): string => sheetNumber(it.id) ?? it.id;
+    const all = listed.get(source.collection);
+    if (!all) continue;
     const offered = all.filter((it) => pickAsset(it, source.asset));
     const matching = offered.filter((it) => polygonIntersectsRect(area.polygon, itemRect(it)) && (!whole.has(sheetOf(it)) || edge.has(sheetOf(it))));
     const newest = newestPerTile(matching);
     if (sheets) {
       const has = new Set(offered.map(sheetOf));
-      const lacks = new Set(all.map(sheetOf).filter((s) => !has.has(s)));
       for (const s of has) {
         whole.add(s);
-        if (sheetsAround(s).some((o) => lacks.has(o))) edge.add(s);
+        if (sheetsAround(s).some((o) => known.has(o) && !has.has(o))) edge.add(s);
       }
     }
     if (newest.length === 0) {
@@ -152,6 +157,7 @@ export async function planDataset(spec: DatasetSpec, area: Area, deps: PlanDeps)
         size: info.size,
         sha256: sha256FromMultihash(asset['file:checksum']) ?? info.sha256,
         relPath: spec.dated ? `${source.collection}/${itemDate(item).slice(0, 10)}/${fileName(asset.href)}` : `${source.collection}/${fileName(asset.href)}`,
+        ...(sheets && source !== spec.sources.at(-1) ? { partOfSheet: edge.has(sheetOf(item)) } : {}),
       };
       return file;
     });

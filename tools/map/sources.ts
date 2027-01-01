@@ -76,9 +76,17 @@ export const roadEntries = (entries: readonly ManifestEntry[]): ManifestEntry[] 
 /** Whether the build can read the buildings of a file. */
 const isBuildingFile = (e: ManifestEntry): boolean => (e.collection === BUILDINGS_COLLECTION && e.path.endsWith('.citygml.zip')) || (e.collection === BUILDINGS_2_COLLECTION && e.path.endsWith('.dxf.zip'));
 
-/** The building files without the older editions of a DXF sheet: the numbers of its buildings come from their shape, so one that changed would stand there twice. */
-const newestDxf = (entries: readonly ManifestEntry[]): ManifestEntry[] =>
-  entries.filter((e) => e.collection !== BUILDINGS_2_COLLECTION || !entries.some((o) => o.collection === e.collection && sheetNumber(o.item) === sheetNumber(e.item) && o.itemDate > e.itemDate));
+/**
+ * The building files without the DXF files that no build needs: older editions of a sheet (the numbers of its buildings
+ * come from their shape, so one that changed would stand there twice), and a sheet that CityGML has as a whole now. The
+ * newest CityGML file of the sheet says so; what an older version downloaded does not say it, and then both are read.
+ */
+function neededBuildings(entries: readonly ManifestEntry[]): ManifestEntry[] {
+  const newest = new Map<string, ManifestEntry>();
+  const keyOf = (e: ManifestEntry, collection = e.collection): string => `${collection} ${sheetNumber(e.item) ?? e.item}`;
+  for (const e of entries) if (!newest.has(keyOf(e)) || e.itemDate > newest.get(keyOf(e))!.itemDate) newest.set(keyOf(e), e);
+  return entries.filter((e) => e.collection !== BUILDINGS_2_COLLECTION || (newest.get(keyOf(e)) === e && newest.get(keyOf(e, BUILDINGS_COLLECTION))?.partOfSheet !== false));
+}
 
 /** Lists the raster tiles that overlap `area`, every building file (their extent is read from the files) and the swissTLM3D releases. */
 export function selectFiles(entries: readonly ManifestEntry[], swisstopoDir: string, area: Rect): SwisstopoFiles {
@@ -93,7 +101,7 @@ export function selectFiles(entries: readonly ManifestEntry[], swisstopoDir: str
   return {
     terrain: raster(TERRAIN_COLLECTION),
     imagery: raster(IMAGERY_COLLECTION),
-    buildings: newestDxf(entries.filter(isBuildingFile)).map((entry) => ({ entry, file: fileOf(entry) })),
+    buildings: neededBuildings(entries.filter(isBuildingFile)).map((entry) => ({ entry, file: fileOf(entry) })),
     buildingsUnread: entries.filter((e) => e.dataset === 'buildings' && !isBuildingFile(e)).map((entry) => ({ entry, file: fileOf(entry) })),
     roads: roadEntries(entries).map((entry) => ({ entry, file: fileOf(entry) })),
     addresses: entries

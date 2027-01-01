@@ -4,6 +4,7 @@ import { lv95ToWgs84 } from '../lib/lv95.ts';
 import { sheetRect } from '../lib/map-sheets.ts';
 import { cantonArea, rectArea } from './area.ts';
 import { CANTON_API, FILES, mockApi, ROOT } from './mock-api.ts';
+import { toEntry } from './manifest.ts';
 import { newestPerTile, pickAsset, planDataset, tileKey } from './plan.ts';
 import { BUILDINGS_2_COLLECTION, BUILDINGS_COLLECTION, PROFILES } from './profiles.ts';
 import { sha256FromMultihash, type StacItem } from './stac.ts';
@@ -73,27 +74,30 @@ test('planDataset falls back to the next source when a collection is missing', a
 test('planDataset takes the older buildings for the sheets without CityGML, and for those beside one', async () => {
   // a row of sheets from the west: only the first two have no CityGML
   const row = ['1264-11', '1264-12', '1264-21', '1264-22', '1265-11'];
-  const sheets = (collection: string, prefix: string, suffixes: (sheet: string) => string[]): StacItem[] =>
-    row.map((sheet) => {
+  const sheets = (collection: string, prefix: string, suffixes: (sheet: string) => string[], of = row): StacItem[] =>
+    of.map((sheet) => {
       const r = sheetRect(sheet)!;
       const [a, b] = [lv95ToWgs84({ e: r.minE + 50, n: r.minN + 50 }), lv95ToWgs84({ e: r.maxE - 50, n: r.maxN - 50 })];
       const id = `${prefix}_${sheet}`;
       return { id, bbox: [a.lon, a.lat, b.lon, b.lat], properties: { datetime: '2023-01-01T00:00:00Z' }, assets: Object.fromEntries(suffixes(sheet).map((s) => [`${id}_2056_5728${s}`, { href: `${FILES}/${collection}/${id}${s}`, 'geoadmin:variant': 'tiled', 'file:size': 9 }])) };
     });
-  const api = mockApi(3, {
-    [BUILDINGS_COLLECTION]: sheets(BUILDINGS_COLLECTION, 'swissbuildings3d_3_0_2023', (s) => (row.indexOf(s) < 2 ? ['.gdb.zip'] : ['.gdb.zip', '.citygml.zip'])),
-    [BUILDINGS_2_COLLECTION]: sheets(BUILDINGS_2_COLLECTION, 'swissbuildings3d_2_2021-09', () => ['.dxf.zip']),
-  });
+  const gml = (s: string): string[] => (row.indexOf(s) < 2 ? ['.gdb.zip'] : ['.gdb.zip', '.citygml.zip']);
+  const older = { [BUILDINGS_2_COLLECTION]: sheets(BUILDINGS_2_COLLECTION, 'swissbuildings3d_2_2021-09', () => ['.dxf.zip']) };
+  let api = mockApi(3, { ...older, [BUILDINGS_COLLECTION]: sheets(BUILDINGS_COLLECTION, 'swissbuildings3d_3_0_2023', gml) });
   const buildings = PROFILES.canton!.datasets.find((d) => d.name === 'buildings')!;
   const files = async (from: string, to: string) => {
     const rect = { ...sheetRect(from)!, maxE: sheetRect(to)!.maxE };
     const plan = await planDataset(buildings, rectArea('x', rect), { fetch: api.fetch, stacRoot: ROOT, retry: noRetry, concurrency: 2 });
-    return plan.files.map((f) => `${f.item.slice(-7)}${f.asset.includes('dxf') ? ' dxf' : ''}`);
+    return plan.files.map((f) => `${f.item.slice(-7)}${f.asset.includes('dxf') ? ' dxf' : toEntry(f).partOfSheet ? ' part' : ''}`);
   };
-  assert.deepEqual(await files('1264-12', '1265-11'), ['1264-21', '1264-22', '1265-11', '1264-12 dxf', '1264-21 dxf']);
+  assert.deepEqual(await files('1264-12', '1265-11'), ['1264-21 part', '1264-22', '1265-11', '1264-12 dxf', '1264-21 dxf']);
   // what lies beside the area counts too
-  assert.deepEqual(await files('1264-21', '1264-22'), ['1264-21', '1264-22', '1264-21 dxf']);
+  assert.deepEqual(await files('1264-21', '1264-22'), ['1264-21 part', '1264-22', '1264-21 dxf']);
   assert.deepEqual(await files('1264-22', '1265-11'), ['1264-22', '1265-11']);
+  // the same when the newer catalogue does not even name the sheets without CityGML
+  api = mockApi(3, { ...older, [BUILDINGS_COLLECTION]: sheets(BUILDINGS_COLLECTION, 'swissbuildings3d_3_0_2023', gml, row.slice(2)) });
+  assert.deepEqual(await files('1264-21', '1264-22'), ['1264-21 part', '1264-22', '1264-21 dxf']);
+  assert.deepEqual(await files('1264-12', '1264-12'), ['1264-12 dxf']);
 });
 
 test('planDataset picks the newest national file', async () => {

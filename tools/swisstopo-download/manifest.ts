@@ -16,6 +16,8 @@ export interface ManifestEntry {
   /** Relative to the manifest's folder. */
   path: string;
   href: string;
+  /** A CityGML sheet of buildings: whether it can have only a part of its buildings, so that the DXF file of the same sheet is needed too. Unknown in entries of older versions and of `--reindex`. */
+  partOfSheet?: boolean;
   /** In a folder with files of both (OpenDataInfo.mixed): made from open data (`all`), or joined from swisstopo's and open data (`part`). */
   open?: 'all' | 'part';
   /** A canton's file of the cadastral survey (tools/survey). */
@@ -120,6 +122,7 @@ export function toEntry(f: PlannedFile): ManifestEntry {
     sha256: f.sha256,
     path: f.relPath,
     href: f.href,
+    ...(f.partOfSheet !== undefined ? { partOfSheet: f.partOfSheet } : {}),
   };
 }
 
