@@ -73,6 +73,7 @@ export function uncovered([a, b, c, d]: Deck['slabs'][number], covered: (x: numb
 /**
  * Takes the folds out of the decks of the segments of one line: `parts` has the slabs of each, `along` their directions.
  * In a short, sharp bend the inside edge would run backwards. Its corners come together there, and the slabs are triangles.
+ * The corners at the two ends of the line stay: the next tile has them too.
  */
 export function unfold(parts: Deck['slabs'][], along: readonly (readonly [number, number])[]): void {
   for (const [from, to] of [[0, 3], [1, 2]] as const) {
@@ -82,7 +83,7 @@ export function unfold(parts: Deck['slabs'][], along: readonly (readonly [number
       const last = slabs.at(-1)!;
       let [a, b] = [slabs[0]![from], last[to]];
       if (at(b) <= at(a)) {
-        a = b = between(a, b, 0.5);
+        a = b = k === 0 ? a : k === parts.length - 1 ? b : between(a, b, 0.5);
         slabs[0]![from] = last[to] = a;
         const [before, after] = [parts[k - 1]?.at(-1), parts[k + 1]?.[0]];
         if (before) before[to] = a;

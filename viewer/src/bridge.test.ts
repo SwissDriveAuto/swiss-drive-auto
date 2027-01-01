@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { Box3, BufferGeometry, Float32BufferAttribute, Group, Raycaster, Vector3 } from 'three';
 import { ROAD_STYLE_CODES, type RoadCentreline } from '../../tools/map/types.ts';
+import type { EdgePoint } from './bridge.ts';
 import { bridgeMesh, pathBridgeMeshes } from './bridge-mesh.ts';
 import { Driving } from './drive.ts';
 import { GhostPlayer, GhostRecorder } from './ghost.ts';
@@ -235,6 +236,35 @@ describe('bridge edges', () => {
       };
       assert.ok(whole(1.2));
       assert.ok(!whole(0.1), 'one at the same height comes onto it');
+    });
+
+    it('have their railing open where the high side of a banked road cuts the planks', () => {
+      for (const bank of [0.05, -0.05]) {
+        const road: RoadCentreline = { ...deck([-20, 9.45, 0, 20, 9.45, 0], 10), carried: false, profile: [0, 9.45, bank, 40, 9.45, bank] };
+        const [piece] = new RoadNetwork([narrow({ points: [0, 10, -12, 0, 10, 12], profile: undefined }), road]).pathDecks('');
+        const span = (edges: [EdgePoint, EdgePoint][], z: number) => edges.some(([a, b]) => Math.min(a.z, b.z) < z && Math.max(a.z, b.z) > z);
+        const planks = piece!.slabs.map(([a, , , d]): [EdgePoint, EdgePoint] => [a, d]);
+        const railing = piece!.rails.filter((r) => r.a.x > 0).map((r): [EdgePoint, EdgePoint] => [r.a, r.b]);
+        assert.notEqual(span(planks, -3.5), span(planks, 3.5), 'only the high side cuts them');
+        for (const z of [-3.5, 3.5]) assert.equal(span(railing, z), span(planks, z), `bank ${bank}, ${z} m`);
+      }
+    });
+
+    it('keep the corners at the border of a tile where they turn just behind it', () => {
+      const before = narrow({ points: [0, 10, -6, 0, 10, 0], profile: undefined });
+      const behind = [0, 10, 0, 0, 10, 0.3, 6, 10, 0.3];
+      const reversed = [6, 10, 0.3, 0, 10, 0.3, 0, 10, 0];
+      for (const turn of [1, -1]) for (const points of [behind, reversed]) {
+        const roads = new RoadNetwork([before]);
+        roads.addTile('next', { lines: [narrow({ points: points.map((v, i) => (i % 3 ? v : v * turn)), profile: undefined })] });
+        const corners = (id: string) => {
+          const all = roads.pathDecks(id).flatMap((p) => p.slabs);
+          const [first, last] = [all[0]!, all.at(-1)!];
+          const end = id === '' || points === reversed ? last.slice(2) : first.slice(0, 2);
+          return end.map((p) => `${p.x.toFixed(6)} ${p.z.toFixed(6)}`.replaceAll('-0.000000', '0.000000')).sort();
+        };
+        assert.deepEqual(corners('next'), corners(''));
+      }
     });
   });
 

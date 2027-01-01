@@ -1042,7 +1042,7 @@ export class RoadNetwork {
       unfold(parts, line.map((s) => [(s.bx - s.ax) / s.length, (s.bz - s.az) / s.length]));
       const pieces = line.map((s, k): PathDeck => ({
         slabs: parts[k]!.flatMap((slab) => uncovered(slab, (x, y, z) => this.roadOver(s, x, y, z))),
-        rails: parts[k]!.flatMap(this.pathRails(s)).filter(([p, q]) => p !== q).flatMap(([p, q]) => exposed(p, q, (at) => this.roadAcross(s, at, JOINS_BELOW))),
+        rails: parts[k]!.flatMap(this.pathRails(s)).filter(([p, q]) => p !== q).flatMap(([p, q]) => exposed(p, q, (at) => this.roadAcross(s, at, true))),
         width: s.half * 2, on: [], railsOn: [],
       }));
       const ends = [[line[0]!, true, pieces[0]!, parts[0]![0]!.slice(0, 2)], [line.at(-1)!, false, pieces.at(-1)!, parts.at(-1)!.at(-1)!.slice(2)]] as const;
@@ -1178,9 +1178,9 @@ export class RoadNetwork {
     return covered;
   }
 
-  /** `below`: how much lower than `p` a road may be that counts, m. */
-  private roadAcross(self: Segment, p: EdgePoint, below = 1.5): boolean {
-    const meets = (h: number) => h > p.y - below && h < p.y + 1.5;
+  /** `path`: for the railing of a path, by the heights that cut its deck (`roadOver`). The rails of roads are solid: theirs stay as they are. */
+  private roadAcross(self: Segment, p: EdgePoint, path = false): boolean {
+    const meets = (h: number) => h > p.y - (path ? JOINS_BELOW : 1.5) && h < p.y + 1.5;
     const patch = this.junctionAt(p.x, p.z);
     if (patch !== undefined && meets(patch)) return true;
     let blocked = false;
@@ -1188,7 +1188,7 @@ export class RoadNetwork {
       if (blocked || s.line === self.line) return;
       const at = RoadNetwork.station(s, p.x, p.z);
       if (!at || at.past || at.d > this.drawnHalf(s, at.t) + 0.3) return;
-      if (meets(this.heightOn(s, at.t))) blocked = true;
+      if (meets(path ? this.surfaceOn(s, at.t, at.u) : this.heightOn(s, at.t))) blocked = true;
     });
     return blocked;
   }
