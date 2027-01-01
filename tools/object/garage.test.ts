@@ -7,7 +7,7 @@ import { zipSync } from 'fflate';
 import type { Garage } from '../../viewer/src/garage.ts';
 import { garageOf } from '../../viewer/src/object-garage.ts';
 import { checkFiles, checkZip, GARAGE_LIMITS, garageKey, type Finding, type ObjectReport } from './check.ts';
-import { CASTELLO, EXAMPLE, LEVEL_WAY, MARKET } from './test-garages.ts';
+import { CASTELLO, EXAMPLE, LEVELS, LEVEL_WAY, MARKET, TWO_HALLS, TWO_SIDES } from './test-garages.ts';
 
 type Json = Record<string, any>;
 const FOLDER = path.resolve(import.meta.dirname, '../../examples/objects/wooden-fountain');
@@ -36,6 +36,7 @@ function fails(o: Json, where: string, problem: RegExp, fix?: RegExp): Finding {
 
 test('the example of the guide and a real garage pass, also in a zip', () => {
   passes(object(EXAMPLE));
+  passes(object(LEVELS));
   passes(object(CASTELLO));
   passes(object({ ...CASTELLO, kind: 'structure' }));
   const zipped = checkZip(zipSync({ 'a-building/object.json': text(object(CASTELLO)), 'a-building/model.glb': GLB }));
@@ -213,18 +214,134 @@ test('nothing of the object is solid in its garage, on the ramps and in front of
   assert.deepEqual(round(20, -20), []);
 });
 
-// ---- the next shapes ----
+// ---- a ramp between two halls ----
 
-test('a level way in has room in the format, and is refused with one clear sentence until a version knows it', () => {
-  const market = object({ ...MARKET, garage: { ...MARKET.garage, ways: [LEVEL_WAY] } });
-  fails(market, 'garage.ways[0].shape', /"level" is not a shape of a way in that this version knows/, /straight, round.*newer version/);
-  // beside a way in that it knows, too
-  fails(changed((_, g) => g.ways.push(LEVEL_WAY)), 'garage.ways[1].shape', /"level"/);
-  // the other numbers are checked already: here the ground over the hall is missing
-  const { problems } = check(changed((_, g) => delete g.ground, market));
-  assert.deepEqual(problems.map((p) => p.where), ['object.json: garage.ways[0].shape', 'object.json: garage.floors[0].depth']);
+const twoHalls = (change: (garage: Json) => void): Json => changed((_, g) => change(g), TWO_HALLS);
+
+test('a ramp between two halls passes, and each mistake in it has its sentence', () => {
+  passes(object(TWO_HALLS));
+  // up as well as down, and the way in may lead to the lower hall
+  passes(twoHalls((g) => {
+    g.ways = [{ ...g.ways[0], from: [75, 0], floor: 1 }];
+    g.floors[0].outline = [[-30, -12], [20, -12], [20, 12], [-30, 12]];
+    g.floors[0].rows = [];
+  }));
+  const ramp = (more: Json) => twoHalls((g) => Object.assign(g.ramps[0], more));
+  for (const floor of [0, 2, 1.5, undefined]) fails(ramp({ floor }), 'garage.ramps[0].floor', /no such floor below another one/, /from 1.*"ways"/);
+  fails(changed((_, g) => (g.ramps = [{ from: [10, 19], to: [-10, 19], width: 4, floor: 1 }])), 'garage.ramps[0].floor', /no such floor/, /needs a second floor/);
+  fails(ramp({ shape: 'straight' }), 'garage.ramps[0].shape', /no such field/);
+  fails(ramp({ width: 2 }), 'garage.ramps[0].width', /not a number from 2\.5/);
+  fails(ramp({ to: [-3, 0] }), 'garage.ramps[0]', /too steep: 3 m down on 15 m/, /at least 18 m long/);
+  fails(ramp({ to: [-7, 0] }), 'garage.ramps[0]', /hits the edge of the ceiling/, /floors\[1\] at least 2\.45/);
+  fails(ramp({ from: [12, 10.5], to: [-11, 10.5] }), 'garage.ramps[0]', /not lie inside the hall of floors\[0\]/, /0\.2 m for a low wall/);
+  fails(ramp({ from: [12, 5.6], to: [-11, 5.6] }), 'garage.ramps[0]', /parking places of floors\[0\] in the ramp/);
+  fails(ramp({ from: [-26, -3], to: [-3, -3] }), 'garage.ramps[0]', /no room at "from", on floors\[0\]/, /5 m free/);
+  fails(ramp({ from: [-3, -3], to: [-26, -3] }), 'garage.ramps[0]', /no room at "to", on floors\[1\]/);
+  const both = check(twoHalls((g) => g.ramps.push({ ...g.ramps[0], from: [10, 1], to: [-13, 1] }))).problems;
+  assert.deepEqual(both.map((p) => p.where), ['object.json: garage.ramps[0]', 'object.json: garage.ramps[1]']);
+  for (const { problem } of both) assert.match(problem, /same place as another ramp/);
+  fails(twoHalls((g) => (g.ramps = [])), 'garage.floors[1]', /no vehicle can reach/, /or a ramp/);
+  // it stands behind the foot of the way in, or in front of a door of the stairs
+  fails(twoHalls((g) => {
+    g.floors.forEach((f: Json) => (f.rows = []));
+    Object.assign(g.ramps[0], { from: [12, 5.6], to: [-11, 5.6] });
+    Object.assign(g.ways[0], { from: [0, 36], to: [0, 12] });
+  }), 'garage.ways[0]', /no room at the foot/);
+  fails(twoHalls((g) => {
+    g.floors.forEach((f: Json) => (f.rows = []));
+    g.stairs[0].at = [0, 5.9];
+  }), 'garage.stairs[0]', /door to floors\[0\] has no room/);
+});
+
+test('a floor counts as reached only when a car gets to the beginning of its ramp', () => {
+  // two narrow halls: the edge of the hole stands across the way
+  const narrow = (from: number, to: number, side = 2.05): Json => twoHalls((g) => {
+    for (const f of g.floors) Object.assign(f, { clear: 2.5, outline: [[0, -2.05], [33, -2.05], [33, side], [0, side]], rows: [], lamps: [0] });
+    Object.assign(g.ways[0], { from: [57, 0], to: [33, 0], width: 4 });
+    Object.assign(g.ramps[0], { from: [from, 0], to: [to, 0] });
+    delete g.stairs;
+  });
+  fails(narrow(7, 25), 'garage.floors[1]', /no vehicle can reach this floor: the ramp to it stands in the way/, /a lane of 2\.5 m/);
+  // turned around it begins in front of the way in; or there is a lane beside it
+  passes(narrow(25, 7));
+  passes(narrow(7, 25, 4.55));
+  // from below: the way in leads to the second floor, and the ramp begins there
+  passes(twoHalls((g) => {
+    Object.assign(g.ways[0], { from: [75, 0], floor: 1 });
+    Object.assign(g.floors[0], { outline: [[-30, -12], [20, -12], [20, 12], [-30, 12]], rows: [] });
+  }));
+});
+
+test('without ramps a garage keeps its key, and each number of a ramp changes it', () => {
+  const key = keyOf(object(CASTELLO));
+  assert.equal(keyOf(changed((_, g) => (g.ramps = []), CASTELLO)), key);
+  const keys = [TWO_HALLS, twoHalls((g) => (g.ramps = [])), twoHalls((g) => (g.ramps[0].width = 3.5)), twoHalls((g) => (g.ramps[0].from[0] = 12.1)), twoHalls((g) => (g.ramps[0].to[1] = 0.1))].map((o) => keyOf(o as Json));
+  assert.equal(new Set(keys).size, keys.length);
+});
+
+// ---- a level way in ----
+
+test('a level way in passes, and each mistake in it has its sentence', () => {
+  passes(object(MARKET));
   const { height, floors } = garageOf('market', MARKET.garage, MARKET.place);
   assert.equal(height - floors[0]!.depth, 290.5);
+  const market = (change: (garage: Json) => void): Json => changed((_, g) => change(g), MARKET);
+  const way = (more: Json) => market((g) => Object.assign(g.ways[0], more));
+  fails(way({ from: [32, -12] }), 'garage.ways[0]', /only 2 m long/, /at least 3 m long/);
+  fails(way({ to: [28, -12] }), 'garage.ways[0]', /"to" is not at the edge of floors\[0\]/, /A way in ends/);
+  fails(way({ from: [38, -18], to: [30, -18] }), 'garage.ways[0]', /"to" is not at the edge/);
+  fails(way({ width: 2 }), 'garage.ways[0].width', /width of the way in/);
+  fails(way({ floor: 1 }), 'garage.ways[0].floor', /no such floor/);
+  fails(market((g) => g.floors[0].rows.push({ from: [29, -9], to: [29, -12], count: 1, length: 3 })), 'garage.ways[0]', /no room at the end of the way in/);
+  // the ground over the hall is missing
+  fails(market((g) => delete g.ground), 'garage.floors[0].depth', /less than 0\.5 m below the ground/);
+  // the shaders of the game have room for 48 corners; the same outline counts once
+  const curved = (radius: number) => ({ depth: 3, clear: 2.4, outline: [[-30, -20], [20, -20], { around: [20, 0], radius, from: 90, to: -90 }, [20, 20], [-30, 20]] });
+  const arcs = (...radii: number[]) => market((g) => {
+    g.floors = radii.map((r, i) => ({ ...curved(r), depth: 3 * i }));
+    Object.assign(g.ways[0], { from: [-38, 0], to: [-30, 0] });
+    g.ramps = radii.slice(1).map((_, i) => ({ from: [-16, -8], to: [8, -8], width: 4, floor: i + 1 }));
+  });
+  passes(arcs(19));
+  passes(arcs(19, 19));
+  fails(arcs(19, 18), 'garage.floors', /at most 48 corners together, and these have 82/, /same outline/);
+  // it is open to the sky: no hall lies over it
+  fails(market((g) => {
+    g.floors.unshift({ depth: -4, clear: 3, outline: [[-30, -20], [40, -20], [40, 20], [-30, 20]] });
+    g.ways[0].floor = 1;
+    g.ways.push({ shape: 'straight', from: [80, 0], to: [40, 0], width: 6, floor: 0 });
+  }), 'garage.ways[0]', /the way in goes through the hall of floors\[0\]/, /open to the sky/);
+  // what is solid of a building stands beside it
+  const solid = (at: number[]): string[] => check(changed((o) => (o.collision = [{ shape: 'box', at, width: 1, length: 1, height: 3 }]), MARKET)).problems.filter((p) => p.rule === 'garage').map((p) => p.problem);
+  assert.match(solid([34, -12]).join(), /stands in ways\[0\]$/);
+  assert.match(solid([41, -12]).join(), /stands in the 5 m in front of ways\[0\]$/);
+  assert.deepEqual(solid([34, -16]), []);
+});
+
+// ---- halls on different sides of a round ramp ----
+
+test('a round ramp opens to each hall on its own side, and each mistake in that has its sentence', () => {
+  passes(object(TWO_SIDES));
+  const way = (more: Json): Json => changed((_, g) => Object.assign(g.ways[0], more), TWO_SIDES);
+  fails(way({ landing: [140, 215] }), 'garage.ways[0].landings', /there is a "landing" too/);
+  for (const landings of [[[140, 215]], [[140, 215], [60, -10]], [[140, 215], 5], 'both']) fails(way({ landings }), 'garage.ways[0].landings', /not a list of 2 times/, /one for each floor/);
+  fails(way({ landings: [[140, 215], [-60, 20]] }), 'garage.ways[0]', /way down to floors\[1\] is too steep/, /landing of floors\[1\] begin later/);
+  fails(way({ landings: [[140, 215], [45, 60]] }), 'garage.ways[0].landings[1]', /too short/);
+  fails(way({ landings: [[140, 215], [120, 200]] }), 'garage.ways[0]', /floors\[1\] does not touch the ramp/);
+  // one landing for both: the sentence says what to write
+  fails(way({ landings: undefined, landing: [140, 215] }), 'garage.ways[0]', /floors\[1\] does not touch the ramp/, /write "landings"/);
+  // the same garage with one landing has the same shape, but it is another text: only the old one keeps its key
+  assert.notEqual(keyOf(TWO_SIDES), keyOf(way({ landings: [[140, 215], [-10, 61]] })));
+});
+
+test('a shape that this version does not know is refused with one clear sentence', () => {
+  const lift = { ...LEVEL_WAY, shape: 'lift' };
+  fails(object({ ...MARKET, garage: { ...MARKET.garage, ways: [lift] } }), 'garage.ways[0].shape', /"lift" is not a shape of a way in that this version knows/, /straight, level, round.*newer version/);
+  // beside a way in that it knows, too
+  fails(changed((_, g) => g.ways.push(lift)), 'garage.ways[1].shape', /"lift"/);
+  // the other numbers are checked already
+  const { problems } = check(changed((_, g) => Object.assign(g, { ground: 0, ways: [lift] }), MARKET));
+  assert.deepEqual(problems.map((p) => p.where), ['object.json: garage.ways[0].shape', 'object.json: garage.floors[0].depth']);
 });
 
 // ---- the key ----
@@ -237,7 +354,7 @@ const eachNumber = (v: unknown, change: (n: number) => number): unknown => (type
 test('the key of a garage never changes: races keep it', () => {
   // when this fails, every race with a garage would lose it: correct the code, not the numbers here
   assert.equal(keyOf(CASTELLO), 'ffe4c9e4969fd027ba11b38c568982df4830ecb89c05adb55f585bbfd3cd57af');
-  assert.equal(keyOf(MARKET), '57774844149b446fb466ffc73c06da0e90fd11657547d1c3e8a395dd7f2ac5cc');
+  assert.equal(keyOf(changed((_, g) => (g.ways = []), MARKET)), '57774844149b446fb466ffc73c06da0e90fd11657547d1c3e8a395dd7f2ac5cc');
 });
 
 test('the key is the same for the same garage, however it is written', () => {

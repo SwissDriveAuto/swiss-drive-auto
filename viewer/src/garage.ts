@@ -44,6 +44,27 @@ export interface StraightRamp {
 }
 
 /**
+ * A level way in, as wide as a road: from the open ground beside a hill to the edge of a hall that lies behind it. Its floor is as high as
+ * that of the hall, and it is open to the sky: the ground of the map goes away over it, up to the wall over the door.
+ */
+export interface LevelWay {
+  kind: 'level';
+  from: Vec2;
+  to: Vec2;
+  width: number;
+  floor: number;
+}
+
+/** A straight ramp inside the halls, from the floor above down to `floor`: it lies in both, with a hole between them and low walls (`RAIL`) around it. */
+export interface InnerRamp {
+  /** On the floor above, and on `floor`. */
+  from: Vec2;
+  to: Vec2;
+  width: number;
+  floor: number;
+}
+
+/**
  * A round ramp with two lanes on one spiral, down against the clock: from the ground to each floor in turn. It fills a
  * disc of its own, that the outline of each floor goes around with an arc.
  */
@@ -57,6 +78,8 @@ export interface RoundRamp {
   /** Degrees, against the clock from the x axis: the flat part at the ground, and the part where the lanes go flat into every floor. */
   top: Vec2;
   landing: Vec2;
+  /** One for each floor, when their halls lie on different sides of the ramp (then `landing` does not count). */
+  landings?: readonly Vec2[];
   /** The ground stays closed over the part of the disc to the left of this line. */
   street?: { from: Vec2; to: Vec2 };
   /**
@@ -89,7 +112,8 @@ export interface Garage {
   /** The ground there, m above sea level. */
   height: number;
   floors: readonly GarageFloor[];
-  ramps: readonly (StraightRamp | RoundRamp)[];
+  ramps: readonly (StraightRamp | LevelWay | RoundRamp)[];
+  inner?: readonly InnerRamp[];
   stairs?: readonly Stair[];
   /**
    * Areas where walls of the map are gone: each a ring of corners. A survey can have the wall of the garage itself, deep in the ground,
@@ -104,10 +128,16 @@ export interface Garage {
 export const ARC_STEP = 5;
 /** The ceiling over a ramp and the floor of the turn above it are this thick, m. */
 export const SLAB = 0.3;
+/** Where the ground of the map is lower than the ceiling of a hall with a level way in, the hall has a roof, so thick: a little less than `SLAB`, never in the floor above. */
+export const ROOF = 0.28;
 /** The street over a garage is this thick, m. */
 export const STREET = 0.5;
+/** The low walls around a ramp inside the halls, m: they stand beside its width. */
+export const RAIL = { height: 1, thick: 0.2 } as const;
 /** Edges of openings that the terrain's shader tests, for one garage. */
 export const MAX_EDGES = 96;
+/** Edges of the outlines of the halls that the shaders test, for one garage with a level way in; halls with the same outline count once. */
+export const MAX_WALLS = 48;
 /** Rows of lamps that the shader of a garage has, for all its floors together. */
 export const MAX_LAMPS = 4;
 const rad = Math.PI / 180;
@@ -193,18 +223,25 @@ export interface Spiral {
 export const ROUND = 6;
 export const ROUND_STRAIGHT = 1.5;
 
+/** Where the lanes are flat at this floor, and open to it. */
+export const landingOf = (r: RoundRamp, floor: number): Vec2 => r.landings?.[floor] ?? r.landing;
+
 export function spiralOf(r: RoundRamp, floors: readonly GarageFloor[]): Spiral {
   const knots: Vec2[] = [[r.top[1], 0]];
   const landings = floors.map((f, i): Vec2 => {
-    const l: Vec2 = [r.landing[0] + 360 * (i + 1), r.landing[1] + 360 * (i + 1)];
+    const [from, to] = landingOf(r, i);
+    const l: Vec2 = [from + 360 * (i + 1), to + 360 * (i + 1)];
     knots.push([l[0], f.depth], [l[1], f.depth]);
     return l;
   });
   return { start: r.top[0], end: landings.at(-1)![1], depthAt: profile(knots, ROUND), landings };
 }
 
-/** Where a straight ramp still has the sky above it: metres from its top, and its whole length. */
-export function openLength(r: StraightRamp, floor: GarageFloor): { open: number; length: number; depthAt: (s: number) => number } {
+/** How far a ramp inside the halls goes down, m. */
+export const dropOf = (r: InnerRamp, floors: readonly GarageFloor[]): number => floors[r.floor]!.depth - floors[r.floor - 1]!.depth;
+
+/** Where a straight ramp still has the sky above it (or the hall above, with the depth between the two): metres from its top, and its whole length. */
+export function openLength(r: Pick<StraightRamp, 'from' | 'to'>, floor: Pick<GarageFloor, 'depth'>): { open: number; length: number; depthAt: (s: number) => number } {
   const length = Math.hypot(r.to[0] - r.from[0], r.to[1] - r.from[1]);
   const depthAt = profile([[ROUND_STRAIGHT, 0], [length - ROUND_STRAIGHT, floor.depth]], ROUND_STRAIGHT);
   let open = 0;
@@ -235,6 +272,17 @@ export function flightsOf(s: Stair, floors: readonly GarageFloor[]): Flight[] {
   });
 }
 
+/** Whether the ground of the map can be lower than the ceilings: it comes down to a hall, at least to one. */
+export const hasLevelWay = (g: Garage): boolean => g.ramps.some((r) => r.kind === 'level');
+
+/** The outlines of the halls, each only once, and for each floor which one it has. */
+export function outlinesOf(g: Garage): { rings: Vec2[][]; of: number[] } {
+  const rings = g.floors.map((f) => ringOf(f.outline));
+  const texts = rings.map((r) => JSON.stringify(r));
+  const once = [...new Set(texts)];
+  return { rings: once.map((t) => rings[texts.indexOf(t)]!), of: texts.map((t) => once.indexOf(t)) };
+}
+
 /** What is open to the sky, in the garage's frame: rings that do not overlap. */
 export function openingsOf(g: Garage): Vec2[][] {
   const rings: Vec2[][] = [];
@@ -242,7 +290,8 @@ export function openingsOf(g: Garage): Vec2[][] {
     if (r.kind === 'round') {
       rings.push(roundOpening(r).hole);
     } else {
-      const { open, length } = openLength(r, g.floors[r.floor]!);
+      const { open: end, length } = openLength(r, g.floors[r.floor]!);
+      const open = r.kind === 'level' ? length : end;
       const [ux, uy] = [(r.to[0] - r.from[0]) / length, (r.to[1] - r.from[1]) / length];
       const [nx, ny] = [(-uy * r.width) / 2, (ux * r.width) / 2];
       const [ex, ey] = [r.from[0] + ux * open, r.from[1] + uy * open];
