@@ -75,6 +75,34 @@ describe('keyboard and mouse while held', () => {
     down('KeyW', true);
     assert.equal(input.value('forward'), 1);
   });
+
+  it('keeps a press for the end of the hold while the last picture of a jump is there, but no key from before it', async () => {
+    const hold = new InputHold((held) => keyboard.setPaused(held));
+    let picture = true;
+    keyboard.waits = () => picture;
+    down('KeyW');
+    let release = hold.hold();
+    down('KeyW', true);
+    down('KeyV');
+    send(win, 'keyup', { code: 'KeyV' });
+    down('KeyS');
+    picture = false; // the screen of the jump is there now
+    down('KeyF');
+    assert.deepEqual(actions, []);
+    release();
+    await Promise.resolve();
+    assert.deepEqual(actions, ['drive']);
+    assert.equal(input.keys.has('KeyV'), false, 'it is up again');
+    assert.equal(input.value('forward'), -1, 'S is still down, W waits for a new press');
+
+    picture = true;
+    release = hold.hold();
+    down('KeyV');
+    keyboard.setPaused(true); // a panel opens meanwhile
+    release();
+    await Promise.resolve();
+    assert.deepEqual(actions, ['drive'], 'the press was not for it');
+  });
 });
 
 describe('gamepad while held', () => {

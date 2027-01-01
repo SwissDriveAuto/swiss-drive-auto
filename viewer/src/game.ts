@@ -321,8 +321,11 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
 
   /** Keys and the mouse move nothing while something is open over the game; nothing stays held (the throttle of a car behind it). */
   function updatePause(): void {
-    keyboard.setPaused(inputHold.held || boardDialog.isOpen || !!playersDialog?.isOpen || split.dialog.isOpen || splitRace.result.isOpen || !!game.nav?.mapOpen || settingsPage.isOpen || menu.isOpen);
+    keyboard.setPaused(inputHold.held || somethingOpen());
   }
+  const somethingOpen = (): boolean => boardDialog.isOpen || !!playersDialog?.isOpen || split.dialog.isOpen || splitRace.result.isOpen || !!game.nav?.mapOpen || settingsPage.isOpen || menu.isOpen;
+  // "F: land" is there before the world is: the key must not be lost
+  keyboard.waits = () => jumps.jumpWait.keepsPicture && !somethingOpen();
 
   // before the settings page: its keys come first while it is open
   const confirmDialog = new ConfirmDialog();
