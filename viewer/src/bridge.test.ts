@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { Raycaster, Vector3 } from 'three';
+import { Box3, Group, Raycaster, Vector3 } from 'three';
 import type { RoadCentreline } from '../../tools/map/types.ts';
-import { bridgeMesh, pathBridgeMesh } from './bridge-mesh.ts';
+import { bridgeMesh, pathBridgeMeshes } from './bridge-mesh.ts';
 import { Driving } from './drive.ts';
 import { GhostPlayer, GhostRecorder } from './ghost.ts';
 import { newRace, RaceRun } from './race-model.ts';
@@ -104,15 +104,13 @@ describe('bridge edges', () => {
         assert.equal(paths[0]!.rails.length, 2);
         const half = line.width / 2 + 0.45;
         for (const detail of [true, false]) {
-          const mesh = pathBridgeMesh(paths, detail);
-          const p = mesh.geometry.getAttribute('position');
-          mesh.geometry.computeBoundingBox();
-          const { min, max } = mesh.geometry.boundingBox!;
+          const meshes = pathBridgeMeshes(paths, detail);
+          const { min, max } = new Box3().setFromObject(new Group().add(...meshes));
           assert.ok(min.z >= -6.001 && max.z <= 6.001, 'nothing stands past its ends');
           assert.ok(min.x < -half && max.x > half && max.x < half + 0.2);
           assert.ok(max.y > 10.9 && min.y < 9.5);
           // between the railings nothing stands higher than the planks
-          for (let i = 0; i < p.count; i++) if (Math.abs(p.getX(i)) < half - 0.06) assert.ok(p.getY(i) < 10.04, `free way at ${p.getX(i)}`);
+          for (const p of meshes.map((m) => m.geometry.getAttribute('position'))) for (let i = 0; i < p.count; i++) if (Math.abs(p.getX(i)) < half - 0.06) assert.ok(p.getY(i) < 10.04, `free way at ${p.getX(i)}`);
         }
       }
     });
@@ -145,7 +143,7 @@ describe('bridge edges', () => {
     it('have planks over the strip of road of the package also in a steep bend', () => {
       const bend = narrow({ points: [0, 10, 0, 0, 12, -3, 3, 14, -3.5], profile: [0, 10, 0, 3, 12, 0, 6.04, 14, 0] });
       const { slabs } = new RoadNetwork([bend]).bridgeTile('')!.paths[0]!;
-      const mesh = pathBridgeMesh([{ slabs, rails: [], width: 1.2 }], true);
+      const mesh = new Group().add(...pathBridgeMeshes([{ slabs, rails: [], width: 1.2 }], true));
       const ray = new Raycaster();
       mesh.updateMatrixWorld();
       for (const [a, b, c, d] of slabs)
@@ -160,7 +158,7 @@ describe('bridge edges', () => {
     });
 
     it('go on without a wall across the deck where two pieces meet', () => {
-      const count = (lines: RoadCentreline[]) => pathBridgeMesh(new RoadNetwork(lines).bridgeTile('')!.paths, false).geometry.getAttribute('position').count;
+      const count = (lines: RoadCentreline[]) => pathBridgeMeshes(new RoadNetwork(lines).bridgeTile('')!.paths, false)[1]!.geometry.getAttribute('position').count;
       const one = count([narrow()]);
       const bend = count([narrow({ points: [0, 10, -6, 0, 10, 0, 0, 10, 6] })]);
       assert.ok(bend < 2 * one, 'the ends are at the two ends only');

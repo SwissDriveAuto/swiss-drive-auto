@@ -120,7 +120,7 @@ import { BusyGate, failureOf, failureOfResponse, LoadError, type LoadFailureReas
 import { packageUrl } from './manifest.ts';
 import { matchObjects, matchTolerance } from './removals.ts';
 import { RIM, snowOn, snowRims } from './snow-cover.ts';
-import { bridgeMesh, pathBridgeMesh } from './bridge-mesh.ts';
+import { bridgeMesh, pathBridgeMeshes } from './bridge-mesh.ts';
 import type { Bridge } from './bridge.ts';
 import type { PlacedCrossing } from './road-crossings.ts';
 import { RibbonDesign, updateRibbon } from './road-ribbon.ts';
@@ -3408,7 +3408,7 @@ export class WorldStreamer implements Scenery {
         delete it.bridge;
       }
       if (data) {
-        const meshes = [...(data.slabs.length ? [bridgeMesh(data, detail)] : []), ...(data.paths.length ? [pathBridgeMesh(data.paths, detail)] : [])];
+        const meshes = [...(data.slabs.length ? [bridgeMesh(data, detail)] : []), ...(data.paths.length ? pathBridgeMeshes(data.paths, detail) : [])];
         for (const mesh of meshes) {
           this.opts.graphics.snowOn(mesh.material, { rims: true });
           this.opts.graphics.lightAtNight(mesh.material);

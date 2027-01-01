@@ -213,8 +213,9 @@ function strip(faces: Faces, [a, b, c, d]: Deck['slabs'][number], t: number, u: 
   faces.flat([p.m, p.r, q.r, q.m], h, colour);
 }
 
-/** The bridges of the paths of a road tile, one batch. Offsets and heights as in `bridgeMesh`; the package's own sides are not drawn here (road-material.ts). */
-export function pathBridgeMesh(paths: readonly PathDeck[], detail: boolean) {
+/** The bridges of the paths of a road tile, two batches: the planks, and all that carries them with the railings. Offsets and heights as in `bridgeMesh`; the package's own sides are not drawn here (road-material.ts). */
+export function pathBridgeMeshes(paths: readonly PathDeck[], detail: boolean) {
+  const planks = new Faces();
   const faces = new Faces();
   const slabs = paths.flatMap((p) => p.slabs);
   const left = openEnds(slabs.map(([a, , , d]) => [a, d] as const));
@@ -229,12 +230,12 @@ export function pathBridgeMesh(paths: readonly PathDeck[], detail: boolean) {
         const half = Math.max(0.3, 0.5 - GAP / 2 * count / length);
         for (let i = 0; i < count; i++) {
           const [t, u] = [(i + 0.5 - half) / count, (i + 0.5 + half) / count];
-          strip(faces, slab, t, u, PLANK_TOP, PLANKS[(i * 7 + (i >> 2) * 3) % PLANKS.length]!);
+          strip(planks, slab, t, u, PLANK_TOP, PLANKS[(i * 7 + (i >> 2) * 3) % PLANKS.length]!);
           // (each gap is a strip of its own: one face under all planks would stand out of them where the deck is twisted in a bend)
           const next = (i + 1.5 - half) / count;
-          if (i < count - 1) strip(faces, slab, u, next, PLANK_TOP - 0.004, PLANK_GAP);
+          if (i < count - 1) strip(planks, slab, u, next, PLANK_TOP - 0.004, PLANK_GAP);
         }
-      } else faces.flat(slab, PLANK_TOP, PLANKS[0]!);
+      } else planks.flat(slab, PLANK_TOP, PLANKS[0]!);
       faces.flat(slab, -0.05, PLANK_UNDERSIDE);
       // (a little short of the face of the block at an end)
       const short = Math.min(0.2, 0.1 / Math.max(length, 0.01));
@@ -271,6 +272,11 @@ export function pathBridgeMesh(paths: readonly PathDeck[], detail: boolean) {
       }
     }
   }
-  // drawn in front of the strip of road under the planks also far away, where the depth cannot tell them apart
-  return meshOf(faces, bare, 'path-bridge', new MeshLambertMaterial({ vertexColors: true, side: DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8 }));
+  const look = { vertexColors: true, side: DoubleSide } as const;
+  return [
+    // drawn in front of the strip of road under them also far away, where the depth cannot tell them apart; only they:
+    // the offset grows with the slope, and would pull a beam seen from its edge through the planks
+    meshOf(planks, planks.count, 'path-planks', new MeshLambertMaterial({ ...look, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8 })),
+    meshOf(faces, bare, 'path-bridge', new MeshLambertMaterial(look)),
+  ];
 }
