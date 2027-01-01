@@ -1179,7 +1179,8 @@ export class RoadNetwork {
       const hit = RoadNetwork.project(s, x, z);
       const y = this.heightOn(s, hit.t);
       // (what counts is how high one stands here: on a junction its own height, not that of the road where it ends)
-      if (y > above && hit.distance <= this.drawnHalf(s, hit.t)) hits.push({ hit, y });
+      if (y <= above) return;
+      if (hit.distance <= this.drawnHalf(s, hit.t)) hits.push({ hit, y });
       else if (middle !== undefined && this.touches(hit, y, x, z, junction)) hits.push({ hit, y: middle });
     });
     const top = Math.max(...hits.map((h) => h.y));
