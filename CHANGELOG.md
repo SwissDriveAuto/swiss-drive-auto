@@ -62,6 +62,7 @@ Copy the new folder `viewer/public/textures/` next to the sounds and models, and
 
 ### Better and corrected
 
+- **Nobody starts under the map any more** when the page loads in a tab behind another one. Such a tab draws nothing, so the start waits until somebody looks at it. Above an underground garage they then rose only slowly out of the rock.
 - **Underground garages:** buildings, walls and solid objects that stand over a hall stop nobody in it any more. At the door between a round ramp and a hall, a wheel no longer falls through a hairline gap, and at a ramp that is open all around it no longer jumps to the height of the street.
 - **The note after a teleport while flying does not name the safe height of an area that still loads.** It says how many metres higher you are only when you arrive at the right height at once; a tree that appears later can still lift you.
 
