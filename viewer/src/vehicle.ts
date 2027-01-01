@@ -38,6 +38,7 @@ import { Vector3 } from 'three';
 import type { Level } from './roadnet.ts';
 import { CAR, KART, onSlope, steepness, SURFACES, type Drift, type DriveSpecs, type Surface, type SurfaceGrip, type VehicleKind } from './car-specs.ts';
 import type { CollisionWorld } from './collider.ts';
+import type { PathBody, PathHold } from './path-rails.ts';
 import { RoofRide, type RoofGround } from './roofs.ts';
 import { StepMotion } from './step-motion.ts';
 import { TakeOff } from './take-off.ts';
@@ -56,6 +57,10 @@ export interface VehicleEnv {
   surfaceAt(x: number, z: number, race: boolean): Surface;
   /** Soft walls evaluated at wheel height, below the building probes: bridge rails, and a race's ramp sides and backs. */
   railPush?(x: number, y: number, z: number, radius: number, dx: number, dz: number): { x: number; z: number } | undefined;
+  /** The railings of a path's bridge, for the whole vehicle that moved from (ox, oz) to (x, z): how it is moved and turned (path-rails.ts). */
+  pathHold?(ox: number, oz: number, x: number, y: number, z: number, body: PathBody, dt: number): PathHold | undefined;
+  /** Where the wheel at (wx, wz) of a vehicle at (x, z), y stands when it is over such a railing. */
+  pathWheel?(x: number, y: number, z: number, wx: number, wz: number): { x: number; z: number } | undefined;
   /** Buildings and other obstacles, as for the walker. */
   obstacles?: Pick<CollisionWorld, 'pushOut' | 'blocks'>;
   /** The buildings again, for a vehicle that lands on their roofs (roofs.ts); absent: no roof carries one. */
@@ -407,7 +412,7 @@ export class Vehicle implements DriveVehicle {
     const oz = p.z;
     p.x += this.vx * dt;
     p.z += this.vz * dt;
-    collideBody(this, this.env, ox, oz, this.bottom, this.top, S, S.bodyCircles, 0.15, this.roof.rise, slides(this) ? this.slide : undefined);
+    collideBody(this, this.env, ox, oz, this.bottom, this.top, S, S.bodyCircles, 0.15, this.roof.rise, slides(this) ? this.slide : undefined, dt);
 
     this.level = this.env.levelAt?.(p.x, p.z, p.y, this.level, !this.grounded);
     const g = this.wheelGround(p.y);
@@ -436,7 +441,7 @@ export class Vehicle implements DriveVehicle {
     const at = (f: number, r: number) => {
       const wx = x + fx * f + rx * r;
       const wz = z + fz * f + rz * r;
-      const g = this.env.groundAt(wx, wz, nearY, this.level, !this.grounded);
+      const g = groundUnder(this.env, this, nearY, wx, wz, x, z);
       return uneven && g !== undefined ? g + uneven * unevenness(wx, wz) : g;
     };
     const fl = at(hl, -ht);
@@ -534,30 +539,55 @@ export function underRoof(v: Pick<DriveVehicle, 'position' | 'vy' | 'level'>, en
 /** Walls that push a body further than this in one step stand too close together for it, or pushed it through one of them, m. */
 const WEDGED = 0.3;
 
+/** The ground under the point (wx, wz) of a vehicle at (x, z) with its wheels near `nearY`; a wheel over the railing of a path's bridge stands on the deck. */
+export function groundUnder(env: VehicleEnv, v: Pick<DriveVehicle, 'position' | 'level' | 'grounded'>, nearY: number, wx: number, wz: number, x = v.position.x, z = v.position.z): number | undefined {
+  // (who has fallen looks for the ground from 1 m over themselves)
+  const y = Math.abs(nearY - v.position.y) <= 1.001 ? v.position.y : nearY;
+  const on = env.pathWheel?.(x, y, z, wx, wz);
+  return env.groundAt(on?.x ?? wx, on?.z ?? wz, nearY, v.level, !v.grounded);
+}
+
 /** Whether a vehicle slides along what it hits (wall-slide.ts). */
 export const slides = (v: Pick<DriveVehicle, 'raceRules'>): boolean => v.raceRules || SLIDE.freeDriving;
 
 /** Resolve the vehicle's overlapping body circles each fixed substep, before sampling wheels.
  * `rise`: how much the roof under the vehicle rises to a circle, which is lifted by it.
  * `along`: it slides along what it hits.
+ * `dt`: how long this substep is, s.
  * Returns the normal impact speed for the rider's crash check. */
 export function collideBody(
   vehicle: DriveVehicle, env: VehicleEnv, ox: number, oz: number, bottom: Vector3, top: Vector3,
   body: { bodyLow: number; bodyRadius: number }, offsets: readonly number[], bounce: number,
   rise?: (x: number, y: number, z: number) => number,
   along?: WallSlide,
+  dt = 1 / 120,
 ): number {
   vehicle.hit = false;
   const world = env.obstacles;
-  if (!world && !env.railPush) return 0;
+  if (!world && !env.railPush && !env.pathHold) return 0;
   const p = vehicle.position;
+  let pushed = 0;
+  let nx = 0;
+  let nz = 0;
+  // the railings of a path's bridge come first, and have the last word after each push of something else
+  let [hx, hz] = [ox, oz];
+  const hold = (time: number) => {
+    const held = env.pathHold?.(hx, hz, p.x, p.y, p.z, { yaw: vehicle.yaw, radius: body.bodyRadius, reach: Math.max(...offsets) }, time);
+    if (held) {
+      p.x += held.x;
+      p.z += held.z;
+      nx += held.x;
+      nz += held.z;
+      pushed += Math.hypot(held.x, held.z);
+      vehicle.yaw += held.turn;
+    }
+    [hx, hz] = [p.x, p.z];
+  };
+  hold(dt);
   const fx = -Math.sin(vehicle.yaw);
   const fz = -Math.cos(vehicle.yaw);
   let obstacleHit = false;
   const [mx, mz] = [p.x, p.z];
-  let pushed = 0;
-  let nx = 0;
-  let nz = 0;
   for (let iter = 0; iter < 3; iter++) {
     let moved = false;
     for (const off of offsets) {
@@ -577,6 +607,7 @@ export function collideBody(
       moved = true;
     }
     if (!moved) break;
+    hold(0);
   }
   const len = Math.hypot(nx, nz);
   if (pushed < 1e-9) return 0;

@@ -17,7 +17,7 @@ export interface Deck {
 }
 /** The bridges of the roads of one road tile; their rails stop a vehicle. */
 export type Bridge = Deck;
-/** A piece of a path's bridge; its railings are only drawn. */
+/** A piece of a path's bridge; its railings hold a vehicle in their own way (path-rails.ts). */
 export interface PathDeck extends Deck {
   /** Of the path, without its shoulders, m. */
   width: number;
