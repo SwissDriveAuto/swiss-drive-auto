@@ -268,6 +268,86 @@ for (const [name, ground, def] of [...GROUNDS.map((g) => [...g, HILL_HALLS] as c
   }
 });
 
+/** A level way of 3 m: y is its middle in the garage's frame. */
+const shortWay = (y: number) => ({ ...HILL_HALLS, garage: { ...HILL_HALLS.garage, ways: [{ shape: 'level', from: [33, -y], to: [30, -y], width: 6, floor: 0 }] } }) as const;
+/** Puts the car at x, y and its nose at an angle to the way out (0: straight out). */
+const stand = (s: Scene, x: number, y: number, turn = 0): void => {
+  const [[ax, az], [bx, bz]] = [s.toWorld(x, y), s.toWorld(x + Math.cos(turn), y + Math.sin(turn))];
+  s.d.car.place(ax, az, Math.atan2(ax - bx, az - bz), s.g.height - 9.9);
+};
+/** Moves the car out to `to` in steps of 7 cm; what its camera sees then. */
+const moveOut = (s: Scene, from: number, to: number, y: number, orbit = 0): Vector3[] => {
+  const eyes: Vector3[] = [];
+  for (let x = from; x < to; x += 0.07) {
+    stand(s, x, y);
+    const c = s.d.camera(1 / 60, orbit);
+    eyes.push(new Vector3(c.x, c.y, c.z));
+  }
+  return eyes;
+};
+
+test('the camera does not stay at the door of a garage when the car drives along the wall beside it', () => {
+  // (a hill that comes forward beside the way)
+  const s = scene(HILL_HALLS, (x, y) => (x < 30.5 || (x < 34 && Math.abs(y - 12) > 3) ? -2 : -10.15));
+  moveOut(s, 20, 37.6, 12);
+  const out = s.d.car.yaw;
+  stand(s, 37.6, 12, Math.PI / 2);
+  const side = out - s.d.car.yaw;
+  // the car drives to the side, and the camera stays 20 cm before the door and its wall
+  for (let y = 12; y < 72; y += 0.1) {
+    stand(s, 37.6, y, Math.PI / 2);
+    const c = s.d.camera(1 / 60, side);
+    const [ex, ey] = s.toLocal(c.x, c.z);
+    if (Math.abs(ey - 12) > 4) assert.ok(c.y > s.terrain(c.x, c.z), `${(s.terrain(c.x, c.z) - c.y).toFixed(1)} m in the hill at ${ex.toFixed(1)}, ${ey.toFixed(1)}`);
+  }
+});
+
+test('the chase camera is still in the hall after a look from the bonnet, but not after a teleport', () => {
+  for (const ground of GROUNDS.map((g) => g[1])) for (const long of [false, true]) {
+    const s = scene(shortWay(12), ground);
+    moveOut(s, 20, long ? 29 : 33.5, 12);
+    s.d.view = 'hood';
+    if (long) moveOut(s, 29, 33.5, 12);
+    s.d.camera(1 / 60);
+    s.d.view = 'chase';
+    const c = s.d.camera(1 / 60);
+    assert.ok(s.toLocal(c.x, c.z)[0] < 30 && c.y < s.g.height - 10 + 2.15, `${(c.y - s.g.height + 10).toFixed(2)} m over the floor`);
+    // put there from elsewhere: as for a car that never was in the garage
+    const [x, z] = s.toWorld(33.5, 12);
+    const yaw = s.d.car.yaw;
+    const fresh = scene(shortWay(12), ground);
+    for (const d of [s.d, fresh.d]) d.placeAt(x, z, yaw);
+    assert.deepEqual(s.d.camera(1 / 60), fresh.d.camera(1 / 60));
+  }
+});
+
+test('the camera at a door looks at the walls of its own garage, not at those of one beside it', () => {
+  const at = HILL_HALLS.place.at;
+  const place = { ...HILL_HALLS.place, heading: 0 };
+  const drive = (neighbour: boolean, rebuild = false) => {
+    const s = scene({ ...shortWay(14), place }, flat);
+    const [ox, oz] = s.toWorld(0, 0);
+    const [nx, nz] = s.toWorld(0, 40.2);
+    // (the post of the door stands between the car and the camera, and the camera less than 1 m from the other garage)
+    const other = { ...s.g, id: 'other', at: [s.g.at[0] + nx - ox, s.g.at[1] - (nz - oz)] as typeof s.g.at };
+    const garages = new Garages(neighbour ? [other, s.g] : [s.g], { e0: s.g.at[0], n0: s.g.at[1] }, s.terrain);
+    const d = new Driving({ ...s.d.world, underground: garages });
+    const mine = { ...s, d, garages };
+    const eyes = moveOut(mine, 20, 34.2, 14, -0.8);
+    if (rebuild) {
+      garages.allow([]);
+      eyes.splice(0);
+    }
+    return [...eyes, ...moveOut(mine, 34.2, 38, 14, -0.8)];
+  };
+  const alone = drive(false);
+  assert.ok(alone.length > 200);
+  assert.deepEqual(drive(true), alone);
+  // both close while the car is out and the camera is in the hall: the door is gone
+  const closed = drive(true, true);
+  assert.ok(closed.every((e, i) => i === 0 || e.distanceTo(closed[i - 1]!) < 0.5) && closed.at(-20)!.distanceTo(alone.at(-20)!) > 0.2);
+});
+
 for (const [name, ground] of GROUNDS) test(`a level way in at ${name}: one sees out only through the door`, () => {
   const s = scene(HILL_HALLS, ground);
   const all = spots(s.g);

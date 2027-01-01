@@ -19,7 +19,7 @@ import type { HeadlightPose } from './headlights.ts';
 import { domeSlope, HillRide, hillRise, JUMP_HILL, type JumpHill } from './jump-hill.ts';
 import { KART_EYE, KartModel } from './kart-model.ts';
 import { CAR, KART, Vehicle, type VehicleKind, type DriveVehicle, type VehicleInput } from './vehicle.ts';
-import { UNDER_CEILING, type CameraPlace, type Underground } from './garages.ts';
+import { UNDER_CEILING, type AtDoor, type CameraPlace, type Underground } from './garages.ts';
 import { roofBelow, spotOnRoof, type RoofWorld } from './roof-spot.ts';
 import { alongRoof } from './roofs.ts';
 import type { Walker } from './walker.ts';
@@ -131,7 +131,7 @@ export class Driving {
   private readonly probeHigh = new Vector3();
   private camReady = false;
   /** Where the chase camera was in the frame before, for the door of a garage. */
-  private camPlace: CameraPlace;
+  private camPlace: CameraPlace = 'hall';
   /** The level of the chase camera over or in a tunnel: its vehicle's, and where the vehicle last had it (the camera comes there after it). */
   private camLevel: Level | undefined;
   private readonly camLevelAt = new Vector3();
@@ -345,7 +345,7 @@ export class Driving {
     this.vehicle.place(x, z, yaw, (roof ?? y) + 0.3, to);
     // (never at the start of a race, which knows no height: there every vehicle stands where it always stood, and none a little before another)
     if (nearY !== undefined && on?.segment.carried) this.ontoDeck(near);
-    this.camReady = false;
+    this.cutCamera();
   }
 
   /**
@@ -395,7 +395,7 @@ export class Driving {
   placeBack(x: number, y: number, z: number, yaw: number): void {
     this.hillRide.reset();
     this.vehicle.place(x, z, yaw, y + 0.3, this.world.roads.levelAt(x, z, y, this.world.terrainHeightAt(x, z)));
-    this.camReady = false;
+    this.cutCamera();
     if (Math.abs(this.vehicle.position.y - y) > GROUND_MOVED) this.placeAt(x, z, yaw, y);
     else if (this.world.roads.deckAt(x, z, y, OFF_DECK.under) !== undefined) this.ontoDeck(y);
     // (the walls of a tunnel may come later than its road: until then all beside the mouths is rock)
@@ -424,7 +424,7 @@ export class Driving {
     this.active = true;
     // the walker rides along on the ground (not flying), and is out of the car walking
     walker.fly = false;
-    this.camReady = false;
+    this.cutCamera();
     this.placed = true;
     this.showModels();
     this.sync(walker);
@@ -580,7 +580,7 @@ export class Driving {
     const y = this.groundAt(px, pz, near, to) ?? near;
     this.vehicle.place(px, pz, hit.yaw, y + 0.3, to);
     if (known && s.carried) this.ontoDeck(near);
-    this.camReady = false;
+    this.cutCamera();
     return true;
   }
 
@@ -602,11 +602,31 @@ export class Driving {
     walker.velocityY = 0;
   }
 
+  /** The vehicle is somewhere else: the camera starts anew. */
+  private cutCamera(): void {
+    this.camReady = false;
+    this.camPlace = 'hall';
+  }
+
+  /** Whether the vehicle is in a garage, the ceiling over it, and the door of a level way that a chase camera at `eye` is at; `camPlace` is then that of this frame. */
+  private placeCamera(eye: Vector3, lookHeight: number): { inside: boolean; ceiling: number | undefined; door: AtDoor | undefined } {
+    const { underground } = this.world;
+    const p = this.vehicle.drawn.position;
+    const inside = !!underground?.holds(p.x, p.y, p.z);
+    const ceiling = inside ? underground!.ceilingAt(p.x, p.z, p.y + lookHeight) : undefined;
+    const door = ceiling === undefined && (inside || typeof this.camPlace === 'object') ? underground?.atDoor(p, eye, this.camPlace) : undefined;
+    this.camPlace = ceiling === undefined ? door : 'hall';
+    return { inside, ceiling, door };
+  }
+
   /** The camera for this frame, from the vehicle as it is drawn: a smooth chase camera above and behind, or the view over the bonnet, the bars or from the kart's seat. `orbitYaw`/`orbitPitch` turn it around the car (mouse drag). */
   camera(dt: number, orbitYaw = 0, orbitPitch = 0): CameraPose {
     const v = this.vehicle.drawn;
     const p = v.position;
     const bike = this.kind === 'bike';
+    const CHASE = bike ? BIKE_CHASE : this.kind === 'kart' ? KART_CHASE : CAR_CHASE;
+    // (the chase view can come back while the vehicle is in the door of a garage)
+    if (this.view === 'hood' && !(bike && this.bike.crash)) this.placeCamera(new Vector3(p.x + Math.sin(v.yaw) * CHASE.distance, p.y, p.z + Math.cos(v.yaw) * CHASE.distance), CHASE.lookHeight);
     if (this.view === 'hood' && bike && !this.bike.crash) {
       this.camReady = false;
       return barView(this.bike.drawn, orbitYaw, orbitPitch);
@@ -626,7 +646,6 @@ export class Driving {
       const ahead = 1.0;
       return { x: p.x + fx * ahead, y: p.y + 1.45 + Math.sin(v.pitch) * ahead, z: p.z + fz * ahead, yaw: v.yaw + orbitYaw, pitch: v.pitch - 0.04 + orbitPitch };
     }
-    const CHASE = bike ? BIKE_CHASE : this.kind === 'kart' ? KART_CHASE : CAR_CHASE;
     const yaw = v.yaw + orbitYaw;
     // in a jump the camera opens up: it may look straight down, looks down along a falling flight and pulls back with the height
     const A = AIR_CAMERA;
@@ -656,7 +675,6 @@ export class Driving {
     if (!this.camReady) {
       this.cam.copy(want);
       this.camLevel = v.level;
-      this.camPlace = 'hall';
       this.camReady = true;
     } else {
       // the exact way of a camera that follows a point moving evenly through the frame: the same at any frame rate, and behind a steady car at a steady distance
@@ -671,11 +689,8 @@ export class Driving {
     this.camWant.copy(want);
     this.camLook.set(tx, ty, tz);
     const underground = this.world.underground;
-    const inside = !!underground?.holds(p.x, p.y, p.z);
-    const ceiling = inside ? underground!.ceilingAt(tx, tz, ty) : undefined;
     // through a level way the camera follows under the ceiling of the hall until it is out of the door, too: not over the roof
-    const door = ceiling === undefined && (inside || typeof this.camPlace === 'object') ? underground?.atDoor(p, this.cam, this.camPlace) : undefined;
-    this.camPlace = ceiling === undefined ? door : 'hall';
+    const { inside, ceiling, door } = this.placeCamera(this.cam, CHASE.lookHeight);
     // never below the terrain (or a bridge deck) under the camera;
     // in a tunnel: under its roof, and the walls (in the camera obstacles) stop it below
     const tube = v.level === 'tunnel' ? this.world.roads.tubeAt(p.x, p.z, p.y + 0.5) : undefined;
@@ -703,9 +718,7 @@ export class Driving {
       if (highest !== undefined) this.cam.y = Math.min(this.cam.y, highest);
       // (the low line, too: over the parapet of a ramp one would see the look point, and not the car)
       const low = new Vector3(tx, p.y + 0.4, tz);
-      // (a vehicle that is out of the garage: the camera is still in it)
-      const near = inside ? from : this.cam;
-      const seen = (to: Vector3): number => Math.min(below.sight(from, to, near), below.sight(low, to, near));
+      const seen = (to: Vector3): number => Math.min(below.sight(from, to, door), below.sight(low, to, door));
       const free = inside ? seen(this.cam) : Math.min(seen(this.cam), this.freeWay(from, this.cam));
       const far = free < 1 ? Math.max(free * 0.6, free - 0.4 / Math.max(1, distance)) : 1;
       const eye = from.clone().lerp(this.cam, far);
@@ -713,7 +726,7 @@ export class Driving {
       const spot = new Vector3();
       for (const part of [1, 0.8, 0.6, 0.4]) {
         spot.copy(from).lerp(this.cam, far * part);
-        if (below.keepOff(spot, CAMERA_WALL) && seen(spot) === 1) {
+        if (below.keepOff(spot, CAMERA_WALL, door) && seen(spot) === 1) {
           eye.copy(spot);
           break;
         }

@@ -111,7 +111,9 @@ interface Slot {
 
 /** The chase camera is at the door of a level way, or in the hall behind it, and its vehicle in that way or already out of it: how high the camera may be. */
 export interface AtDoor {
-  readonly door: object;
+  readonly door: Door;
+  /** The garage of the door: another one can be close to it. */
+  readonly slot: Slot;
   readonly highest: number;
 }
 /** Where the chase camera of a vehicle is: in a hall with it, at a door, or elsewhere. */
@@ -127,14 +129,14 @@ export interface Underground {
   holds(x: number, y: number, z: number): boolean;
   /** The push out of a wall for a body circle with its wheels at height `y`. */
   push(x: number, y: number, z: number, radius: number): { x: number; z: number } | undefined;
-  /** Moves a point in a garage along the ground until it is this far from the walls; false when there is no room. */
-  keepOff(p: Vector3, distance: number): boolean;
-  /** How far one sees from a point in a garage towards another, 0 … 1. `near`: a place in or at the garage, when `from` can be out of it. */
-  sight(from: Vector3, to: Vector3, near?: Vector3): number;
+  /** Moves a point in a garage along the ground until it is this far from the walls; false when there is no room. `of`: in the garage of this door. */
+  keepOff(p: Vector3, distance: number, of?: AtDoor): boolean;
+  /** How far one sees from a point in a garage towards another, 0 … 1. `of`: in the garage of this door, where `from` can be out of it. */
+  sight(from: Vector3, to: Vector3, of?: AtDoor): number;
   /**
    * Whether a camera at `eye` is in a hall or just before its door, while its vehicle at `at` is in the level way in front of that door.
    * `was`: where the camera was a frame ago. Once at a door it stays so also when the vehicle has left the way, until the camera is
-   * out too; and it gets into the hall only through the door, not through the wall beside it.
+   * out too, or beside the door; and it gets into the hall only through the door, not through the wall beside it.
    */
   atDoor(at: Vector3, eye: Vector3, was: CameraPlace): AtDoor | undefined;
 }
@@ -584,11 +586,11 @@ export class Garages implements Underground {
     return s.built!.walls.pushOut(this.low, this.high, radius);
   }
 
-  keepOff(p: Vector3, distance: number): boolean {
+  keepOff(p: Vector3, distance: number, of?: AtDoor): boolean {
     // (in a corner there are two walls)
     for (let i = 0; i < 4; i++) {
-      const s = this.at(p.x, p.z);
-      const away = s?.built!.walls.pushOut(this.low.copy(p), this.high.copy(p), distance);
+      const s = of?.slot ?? this.at(p.x, p.z);
+      const away = (s && this.built(s))?.walls.pushOut(this.low.copy(p), this.high.copy(p), distance);
       if (!away || Math.hypot(away.x, away.z) < 0.01) return true;
       p.x += away.x;
       p.z += away.z;
@@ -631,25 +633,28 @@ export class Garages implements Underground {
     for (const s of this.slots) for (const d of s.doors) {
       const stays = typeof was === 'object' && was.door === d;
       const out = (p: Vector3): number => (p.x - d.x) * d.ux + (p.z - d.z) * d.uz;
-      const inWay = (p: Vector3): boolean => Math.abs((p.z - d.z) * d.ux - (p.x - d.x) * d.uz) <= d.half;
+      const inWay = (p: Vector3, more = 0): boolean => Math.abs((p.z - d.z) * d.ux - (p.x - d.x) * d.uz) <= d.half + more;
+      // (a camera that swings around the post of the door, but not in the hill beside it)
+      const atPost = (p: Vector3): boolean => stays && inWay(p, BEFORE_DOOR) && (this.terrainAt(p.x, p.z) ?? -Infinity) < d.ceiling;
       // (a little of the hall too: no gap between its ceiling and the way)
       if (!stays && !(inWay(at) && out(at) > -0.5 && out(at) <= d.length && at.y > d.low - BELOW && at.y < d.ceiling)) continue;
       const before = out(eye);
-      if (before >= BEFORE_DOOR || !(before > 0 ? stays || inWay(eye) : was && insideRings([d.hall], eye.x, eye.z))) continue;
+      if (before >= BEFORE_DOOR || !(before > 0 ? inWay(eye) || atPost(eye) : was && insideRings([d.hall], eye.x, eye.z))) continue;
       const room = Math.max(0, before / BEFORE_DOOR);
-      return { door: d, highest: d.ceiling - UNDER_CEILING + (UNDER_CEILING * room) / (1 - room) };
+      return { door: d, slot: s, highest: d.ceiling - UNDER_CEILING + (UNDER_CEILING * room) / (1 - room) };
     }
     return undefined;
   }
 
-  sight(from: Vector3, to: Vector3, near = from): number {
-    const s = this.at(near.x, near.z);
+  sight(from: Vector3, to: Vector3, of?: AtDoor): number {
+    const s = of?.slot ?? this.at(from.x, from.z);
+    const b = s && this.built(s);
     const length = from.distanceTo(to);
-    if (!s || length < 1e-6) return 1;
+    if (!b || length < 1e-6) return 1;
     this.ray.origin.copy(from);
     this.ray.direction.subVectors(to, from).divideScalar(length);
     let first = length;
-    for (const c of [s.built!.walls, s.built!.floors]) first = Math.min(first, c.bvh.raycastFirst(this.ray, DoubleSide, 0, first)?.distance ?? first);
+    for (const c of [b.walls, b.floors]) first = Math.min(first, c.bvh.raycastFirst(this.ray, DoubleSide, 0, first)?.distance ?? first);
     return first / length;
   }
 
