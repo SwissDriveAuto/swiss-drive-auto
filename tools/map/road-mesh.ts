@@ -24,7 +24,7 @@ import { lanesCode } from './road-lanes.ts';
 import { SURFACE_COLOURS } from './roads.ts';
 import { toWorld, type Origin } from './terrain.ts';
 import { flareAt, flareStations, mostFlare } from './tunnel-lanes.ts';
-import { ROAD_LANES_CODE, ROAD_LINES_FORMAT, ROAD_STYLE_CODES, ROAD_SURFACE_CODES, ROAD_TUNNEL_CODE, type RoadCentreline, type RoadJunction, type RoadLinesFile, type RoadSurface } from './types.ts';
+import { ROAD_LANES_CODE, ROAD_LINES_FORMAT, ROAD_STYLE_CODES, ROAD_SURFACE_CODES, ROAD_TUNNEL_CODE, type RoadCentreline, type RoadJunction, type RoadLinesFile, type RoadSurface, twistPieces } from './types.ts';
 
 export interface RoadMeshOptions {
   /** Height of the drawn road above the driving surface, m. */
@@ -89,14 +89,11 @@ export function insideIntervals(line: NetLine, rect: Rect): [number, number][] {
   return out;
 }
 
-/** Height error allowed where a quad between two stations twists with a changing cross-fall, m. */
-const TWIST_TOLERANCE = 0.01;
-
 /**
  * Stations of a ribbon from s0 to s1: both ends, the line's vertices and the
  * profile's knots in between, and more where the cross-fall changes so much
- * that the two triangles of a quad would leave the road's surface by more
- * than TWIST_TOLERANCE.
+ * that the two triangles of a quad would leave the road's surface
+ * (`twistPieces`).
  */
 function stations(line: NetLine, s0: number, s1: number): number[] {
   const out = [s0];
@@ -108,8 +105,7 @@ function stations(line: NetLine, s0: number, s1: number): number[] {
   for (let i = 1; i < out.length; i++) {
     const a = out[i - 1]!;
     const b = out[i]!;
-    const twist = (Math.abs(profileAt(line.profile, b).b - profileAt(line.profile, a).b) * line.ext) / 2;
-    const k = Math.min(64, Math.ceil(twist / TWIST_TOLERANCE));
+    const k = twistPieces(profileAt(line.profile, a).b, profileAt(line.profile, b).b, line.ext);
     for (let j = 1; j < k; j++) fine.push(a + ((b - a) * j) / k);
     fine.push(b);
   }
