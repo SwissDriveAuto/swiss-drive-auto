@@ -80,6 +80,8 @@ const LAND_REACH = 0.5;
 const MIN_COVER = 2;
 /** Roads that overlap at least this far apart cross over each other, m; less is a seam between them. */
 const CROSS_GAP = 1;
+/** Who is this near to the height of a road is on it, not on one over or under it, m. */
+export const SAME_LEVEL = 1.5;
 /** The walls stop what is within this far outside them (beyond, it is in the rock: the terrain's business), m. */
 const WALL_BAND = 1.5;
 
@@ -1177,6 +1179,17 @@ export class RoadNetwork {
     const top = Math.max(...hits.map((h) => h.y));
     const best = hits.filter((h) => h.y > top - CROSS_GAP).sort((a, b) => a.hit.distance - b.hit.distance)[0];
     return best && RoadNetwork.turned(best.hit, preferYaw);
+  }
+
+  /** The nearest drivable road that (x, z) lies on, as wide as it is drawn, at about height `y`, or undefined; not one in a tunnel. Its `yaw` as with `nearest`. */
+  levelRoadAt(x: number, z: number, y: number, preferYaw?: number): RoadHit | undefined {
+    let best: RoadHit | undefined;
+    this.forEachNear(x, z, 0, (s) => {
+      if (s.tunnel || !isDrivable(s)) return;
+      const hit = RoadNetwork.project(s, x, z);
+      if (hit.distance <= this.drawnHalf(s, hit.t) && Math.abs(this.heightOn(s, hit.t) - y) <= SAME_LEVEL && (!best || hit.distance < best.distance)) best = hit;
+    });
+    return best && RoadNetwork.turned(best, preferYaw);
   }
 
   /** `hit` with its heading turned to the side of the road closest to `preferYaw`. */

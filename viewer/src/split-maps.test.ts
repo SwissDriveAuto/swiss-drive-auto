@@ -31,11 +31,12 @@ function person(x: number, keys = false) {
     seat: undefined as unknown as Seat,
   };
   const placeClear = (x: number, z: number) => void p.vehicle.position.set(x, 0, z);
+  const placeBack = (x: number, y: number, z: number) => void p.vehicle.position.set(x, y, z);
   p.seat = {
     desktop: { hasKeys: keys, half: keys ? 'left' : undefined, keyBindings: HALF_BINDINGS.left, value: (id: string) => (p.down.has(id) ? 1 : 0), held: (id: string) => p.down.has(id), yaw: 0 },
     gamepad: { get raw() { return keys ? undefined : p.pad; } },
     walker: { position: new Vector3() },
-    driving: { active: true, vehicle: p.vehicle, placeClear, halt: () => !p.flying && !!++p.halts },
+    driving: { active: true, vehicle: p.vehicle, placeClear, placeBack, halt: () => !p.flying && !!++p.halts },
   } as unknown as Seat;
   return p;
 }

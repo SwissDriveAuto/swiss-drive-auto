@@ -83,7 +83,7 @@ export class SplitJump {
         this.hold = undefined;
         // (back where they were: no place beside anybody, and they read why)
         this.arrived = p.how !== 'back';
-        if (!this.arrived || !this.beside?.()) this.put(p.x, p.y ?? 0, p.z, p.yaw);
+        if (!this.arrived || !this.beside?.()) this.put(p.x, p.y, p.z, p.yaw);
         host.placed();
         // (what is seen from here)
         host.watch(true);
@@ -101,17 +101,18 @@ export class SplitJump {
     return { x, y, z, yaw: seatFlies(this.seat) ? seatYaw(this.seat) : this.seat.driving!.vehicle.yaw };
   }
 
-  /** The vehicle onto the road at (x, z), or who flies to the height `y` there. */
-  private put(x: number, y: number, z: number, yaw: number): void {
+  /** The vehicle onto the road at (x, z), on a bridge at its height `y`, or who flies to the height `y` there. */
+  private put(x: number, y: number | undefined, z: number, yaw: number): void {
     const { walker, desktop, driving } = this.seat;
     if (seatFlies(this.seat)) {
       // (else the train takes them back)
       this.seat.ride = undefined;
-      walker!.position.set(x, y, z);
+      walker!.position.set(x, y ?? 0, z);
       desktop.yaw = yaw;
       return;
     }
-    driving!.placeClear(x, z, yaw);
+    if (y !== undefined) driving!.placeBack(x, y, z, yaw);
+    else driving!.placeClear(x, z, yaw);
     walker!.position.copy(driving!.vehicle.position);
     desktop.yaw = desktop.pitch = 0;
   }
