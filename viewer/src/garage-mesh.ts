@@ -36,7 +36,7 @@ const COLOURS = {
 /** What the shader does with a face: paint and steel, a ceiling that shows its boards, the asphalt of a hall with the lamps in it, a lamp, asphalt, concrete, and a wall of concrete with the seams of its formwork. */
 const KIND = { plain: 0, boards: 1, shiny: 2, lamp: 3, asphalt: 4, concrete: 5, wall: 6 } as const;
 /** The panels of the formwork, m. */
-const PANEL = { width: 2.4, height: 1.25 } as const;
+const PANEL = { width: 2.5, height: 1.25 } as const;
 /** The light on a face: how much of the day comes in, and of the lamps where no row of them hangs (undefined: the rows). */
 interface Light { sky: number; lamp?: number }
 /** The same for a whole face, or for each of its corners. */
@@ -807,25 +807,24 @@ float vtLamps(vec2 p, float h) {
 float vtRandom(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
 // a fine line around x = 0, as dark as its share of a pixel of w m
 float vtSeam(float x, float wide, float w) { return (1.0 - smoothstep(0.0, wide + w, abs(x))) * min(1.0, 1.6 * wide / w); }
-// what the years and the formwork made of a surface: of the asphalt of a floor, or of concrete
+// what the years and the formwork made of a surface: of the asphalt of a floor, or of concrete, like that of the walls beside the roads (wall-material.ts)
 float vtWorn(bool asphalt, bool wall) {
   vec2 pixel = fwidth(vtOn.xy) + 1e-4;
-  vec4 fine = vtPhotoAt(asphalt ? ${photoLayer('asphalt')} : ${photoLayer('stains')}, vtOn.xy * (asphalt ? ${photoScale('asphalt')} : ${photoScale('stains')}));
+  vec4 fine = vtPhotoAt(asphalt ? ${photoLayer('asphalt')} : ${photoLayer('plaster')}, vtOn.xy * (asphalt ? ${photoScale('asphalt')} : ${photoScale('plaster')}));
   // broad marks: patches on a floor, and what ran down a wall
-  float broad = vtPhotoAt(${photoLayer('stains')}, asphalt ? vtOn.yx * 0.083 + 0.4 : vtOn.xy * (wall ? vec2(0.31, 0.055) : vec2(0.11)) + 0.17).x - 1.0;
-  if (asphalt) return (1.0 + 0.9 * (fine.x - 1.0)) * (1.0 + 0.7 * broad);
+  float broad = clamp(vtPhotoAt(${photoLayer('stains')}, asphalt ? vtOn.yx * 0.083 + 0.4 : vtOn.xy * (wall ? vec2(0.19, 0.035) : vec2(0.11)) + 0.17).x - 1.0, -0.6, 0.4);
+  if (asphalt) return fine.x * (1.0 + 0.3 * broad);
   // (its relief in a light from above)
-  float tone = (1.0 + 0.7 * (fine.x - 1.0) - 0.35 * fine.z) * (1.0 + 0.5 * broad);
+  float tone = (1.0 + 0.6 * (fine.x - 1.0) - 0.3 * fine.z) * (1.0 + 0.28 * broad);
   if (wall) {
-    vec2 panel = vtOn.xy / vec2(${PANEL.width.toFixed(2)}, ${PANEL.height.toFixed(2)});
-    vec2 in_ = (fract(panel) - 0.5) * vec2(${PANEL.width.toFixed(2)}, ${PANEL.height.toFixed(2)});
-    vec2 edge = vec2(${(PANEL.width / 2).toFixed(3)}, ${(PANEL.height / 2).toFixed(3)}) - abs(in_);
-    tone *= 0.95 + 0.1 * vtRandom(floor(panel));
-    tone *= 1.0 - 0.45 * max(vtSeam(edge.x, 0.006, pixel.x), vtSeam(edge.y, 0.006, pixel.y));
+    vec2 size = vec2(${PANEL.width.toFixed(2)}, ${PANEL.height.toFixed(2)});
+    vec2 panel = vtOn.xy / size;
+    vec2 edge = 0.5 * size - abs(fract(panel) - 0.5) * size;
+    tone *= 0.96 + 0.08 * vtRandom(floor(panel));
+    tone *= 1.0 - 0.34 * max(vtSeam(edge.x, 0.007, pixel.x), vtSeam(edge.y, 0.007, pixel.y));
     // the holes of the ties that held the two sides of the formwork
     float near = max(pixel.x, pixel.y);
-    float hole = length(vec2(abs(in_.x) - 0.6, in_.y));
-    tone *= 1.0 - 0.55 * (1.0 - smoothstep(0.018, 0.024 + near, hole)) * smoothstep(0.05, 0.015, near);
+    tone *= 1.0 - 0.4 * (1.0 - smoothstep(0.013, 0.018 + near, length(edge - vec2(0.35, 0.3)))) * smoothstep(0.05, 0.015, near);
   }
   return tone;
 }`;
