@@ -8,11 +8,15 @@
  * - The house holds the side that touches it: posts stand on the free sides only.
  * - A source that gives walls without floors (an OpenStreetMap import) does not say what is open: its buildings stay.
  */
-import { pointsBox, rectsOverlap, type Polygon, type Rect } from '../lib/geometry.ts';
+import { boundingRect, pad, pointsBox, rectsOverlap, type Polygon, type Rect } from '../lib/geometry.ts';
 import type { Vec3 } from '../house/geometry.ts';
 import { Mesh } from '../house/mesh.ts';
 import { buildingRect, type CityBuilding, type SurfaceType } from './citygml.ts';
+import { featuresInRect, parseGpkg } from './geopackage.ts';
+import { readRoads } from './road-rows.ts';
+import { shiftCarriageways, SHIFT_REACH } from './road-shift.ts';
 import { FOOT, laneRing, onLane, POST, POST_SIDE, posts, postSides, within, type Lane } from './roof-posts.ts';
+import { centreStreets } from './street-shift.ts';
 import { toWorld, type Origin } from './terrain.ts';
 
 type P2 = readonly [number, number];
@@ -394,16 +398,16 @@ function lanesAt(part: OpenPart, ways: readonly Way[], side: number): Pick<Lane,
  * the edges, as the ways allow; on a way (a roof that covers nothing else and that no house holds). None: the house
  * alone holds a part that lies over a way.
  */
-export function postsOf(part: OpenPart, ways: readonly Way[]): { at: P2[]; rule: 'posts' | 'near' | 'one' | 'on' | 'house' } {
+export function postsOf(part: OpenPart, ways: readonly Way[]): { at: P2[]; rule: 'free' | 'near' | 'one' | 'on' | 'house' } {
   const close = lanesAt(part, ways, POST);
-  for (const [rule, clear] of [['posts', lanesAt(part, ways, POST_SIDE)], ['near', close]] as const) {
-    const at = posts(part.outline, clear, { free: part.free, least: LEAST });
+  for (const [rule, clear] of [['free', lanesAt(part, ways, POST_SIDE)], ['near', close]] as const) {
+    const at = posts(part.outline, clear, { free: (p) => part.has(...p) && part.free(p), least: LEAST });
     if (at.length) return { at, rule };
   }
   const one = part.places().find((p) => !onLane(p, close));
   if (one) return { at: [one], rule: 'one' };
   if (part.held) return { at: [], rule: 'house' };
-  const at = posts(part.outline, [], { least: LEAST });
+  const at = posts(part.outline, [], { free: (p) => part.has(...p), least: LEAST });
   return { at: at.length ? at : part.places().slice(0, 1), rule: 'on' };
 }
 
@@ -418,15 +422,64 @@ export function supportOf(part: OpenPart, at: readonly P2[], ground: (e: number,
     mesh.quad(world(a, DEPTH), world(b, DEPTH), world(b), world(a), [(b[1] - a[1]) * way, 0, (b[0] - a[0]) * way]);
   }
   for (const [e, n] of at) {
-    const foot = Math.min(ground(e, n), ...DIRECTIONS.map(([x, y]) => ground(e + x, n + y))) - FOOT;
+    const here = ground(e, n);
+    // (no heights here)
+    if (!Number.isFinite(here)) continue;
+    const foot = Math.min(...[here, ...DIRECTIONS.map(([x, y]) => ground(e + x, n + y))].filter(Number.isFinite)) - FOOT;
     const middle = part.roofAt(e, n);
     // into the roof, but not through it
     const top = (x: number, y: number): number => Math.min(part.roofAt(x, y), middle + POST) - DEPTH / 2;
-    if (middle - DEPTH <= ground(e, n)) continue;
+    // (it lies on the ground)
+    if (middle - DEPTH <= here) continue;
     for (const w of postSides([e, n], foot, top)) {
       const [p, q] = [w[0]!, w[1]!];
       mesh.quad(world(w[0]!), world(w[1]!), world(w[2]!), world(w[3]!), [q[1] - p[1], 0, q[0] - p[0]]);
     }
+  }
+  return mesh;
+}
+
+/** The kinds of building outlines (`objektart`) of swissTLM3D that are open. */
+const OPEN_KINDS = new Set(['Offenes Gebaeude', 'Flugdach']);
+/** The width of a railway track with its ballast, m. */
+const TRACK = 3.4;
+
+/** What swissTLM3D has for the open roofs of an area. */
+export interface OpenRoofSources {
+  outlines: { polygon: Polygon; rect: Rect }[];
+  ways: Way[];
+}
+
+/** Reads the outlines of open buildings, and the roads, paths and railways where they are drawn. */
+export function readOpenRoofSources(gpkg: string, rect: Rect): OpenRoofSources {
+  const read = (table: string, columns: readonly string[]) => featuresInRect(gpkg, table, columns, rect, 'geom', { optional: true }).flatMap((row) => (row.geom instanceof Uint8Array ? [{ row, shape: parseGpkg(row.geom) }] : []));
+  const roads = shiftCarriageways(centreStreets(readRoads(gpkg, pad(rect, SHIFT_REACH)).lines)).filter((l) => rectsOverlap(pointsBox(l.points), rect));
+  return {
+    outlines: read('tlm_bauten_gebaeude_footprint', ['objektart']).flatMap(({ row, shape }) => (OPEN_KINDS.has(row.objektart as string) ? shape.polygons.map((polygon) => ({ polygon, rect: boundingRect([polygon]) })) : [])),
+    ways: [
+      ...roads.map(({ points, width, carried }): Way => ({ points, width, carried })),
+      ...read('tlm_oev_eisenbahn', ['kunstbaute']).flatMap(({ row, shape }) => (row.kunstbaute === 'Tunnel' ? [] : shape.lines.map((points): Way => ({ points, width: TRACK, carried: String(row.kunstbaute).includes('Bruecke') })))),
+    ],
+  };
+}
+
+/** How many open parts a tile has, those by the rule that gave their posts (`postsOf`), and the posts. */
+export type OpenRoofCounts = Record<'buildings' | 'parts' | 'posts' | ReturnType<typeof postsOf>['rule'], number>;
+export const noOpenRoofs = (): OpenRoofCounts => ({ buildings: 0, parts: 0, posts: 0, free: 0, near: 0, one: 0, on: 0, house: 0 });
+
+/** The supports of a building's open parts as one mesh in the world frame, or undefined when it has none. `ground(e, n)`: the height of the terrain. */
+export function openRoofSupport(b: CityBuilding, near: readonly CityBuilding[], from: OpenRoofSources, ground: (e: number, n: number) => number, origin: Origin, counts = noOpenRoofs()): Mesh | undefined {
+  const box = buildingRect(b);
+  const parts = openParts(b, near, from.outlines.filter((o) => rectsOverlap(o.rect, box)).map((o) => o.polygon));
+  if (!parts.length) return undefined;
+  const mesh = new Mesh();
+  counts.buildings++;
+  for (const part of parts) {
+    const { at, rule } = postsOf(part, from.ways);
+    counts.parts++;
+    counts[rule]++;
+    counts.posts += at.length;
+    mesh.append(supportOf(part, at, ground, origin));
   }
   return mesh;
 }

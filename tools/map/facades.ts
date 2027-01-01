@@ -378,3 +378,14 @@ export function addFacades(id: string, walls: Mesh, roofs: Mesh | undefined, pla
   }
   return { material, style, tone: facadeTone(material, seed, plaster, church && CHURCH_WINDOW_SHARE, wallColour), facades: facades.filter((f) => f.length >= MIN_LENGTH).length, clocks: clocks.size };
 }
+
+/** Gives walls that are no facade (the posts and edges of an open roof) the style of their building, without windows: `style` as `addFacades` gives it, else plain plaster. */
+export function plainWalls(id: string, walls: Mesh, style = packStyle(materialCode('plaster'), 0, hash32(`facade:${id}`) & 255)): void {
+  const base = walls.bounds().min[1];
+  walls.attributes._FACADE = { size: 4, type: 'int16', values: [] };
+  walls.attributes._FACADE_SHAPE = { size: 4, type: 'int16', values: [] };
+  for (let i = 1; i < walls.positions.length; i += 3) {
+    walls.attributes._FACADE.values.push(0, Math.round((walls.positions[i]! - base) / FACADE_UNIT), 0, 0);
+    walls.attributes._FACADE_SHAPE.values.push(0, 0, 0, style);
+  }
+}
