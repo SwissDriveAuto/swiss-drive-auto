@@ -180,8 +180,6 @@ export const isDrivable = (s: Segment) => s.surface === 'paved' || (s.surface ==
 
 /** A road or path this much lower than the bridge of a path, or more, passes under it and does not meet it, m. */
 const JOINS_BELOW = 0.5;
-/** The length of a deck along its middle, m. */
-const deckLength = (slabs: Deck['slabs']): number => slabs.reduce((sum, [a, b, c, d]) => sum + Math.hypot(c.x + d.x - a.x - b.x, c.z + d.z - a.z - b.z) / 2, 0);
 /** Yaw of the direction (dx, dz): forward is (−sin yaw, −cos yaw). */
 export const yawOf = (dx: number, dz: number) => Math.atan2(-dx, -dz);
 
@@ -1061,9 +1059,6 @@ export class RoadNetwork {
         const [left, right] = this.pathRails(s)(parts[start ? 0 : parts.length - 1]!.at(start ? 0 : -1)!);
         piece.railsOn.push(left![start ? 0 : 1], right![start ? 0 : 1]);
       }
-      // what the roads and junctions around it leave of a very short one is a step: a railing would be a few posts that stand alone
-      const open = deckLength(pieces.flatMap((p) => p.slabs));
-      if (open < 2 * this.drawnHalf(line[0]!, 0) && open < deckLength(parts.flat()) - 0.1 && pieces.every((p) => !p.on.length)) for (const p of pieces) p.rails = [];
       paths.push(...pieces);
     }
     tile.paths = paths;

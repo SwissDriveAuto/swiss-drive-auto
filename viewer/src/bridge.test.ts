@@ -208,15 +208,17 @@ describe('bridge edges', () => {
       for (let i = 1; i < posts.length; i++) assert.ok(posts[i]! - posts[i - 1]! > 1.5 && posts[i]! - posts[i - 1]! < 1.9, `posts at ${posts}`);
     });
 
-    it('have no railing where the roads around them leave less than a step', () => {
+    it('keep the railing of a short rest that the roads around them leave', () => {
       const street = (z: number): RoadCentreline => ({ ...deck([-20, 10, z, 20, 10, z], 5), carried: false });
-      const between = (half: number) => new RoadNetwork([narrow(), street(-half - 2.5), street(half + 2.5)]).pathDecks('')[0]!;
-      const step = between(0.5);
-      assert.ok(step.slabs.length, 'its planks stay');
-      assert.equal(step.rails.length, 0);
-      assert.ok(between(2).rails.length, 'a longer one keeps it');
-      const short = new RoadNetwork([narrow({ points: [0, 10, -0.5, 0, 10, 0.5], profile: undefined })]).pathDecks('')[0]!;
-      assert.equal(short.rails.length, 2, 'and so does a short one that is whole');
+      const channel = { points: [0, 10, -1.25, 0, 10, 1.25], profile: undefined };
+      const oneEnd = new RoadNetwork([narrow(channel), street(2.75)]).pathDecks('')[0]!;
+      const bothEnds = new RoadNetwork([narrow(), street(-3.5), street(3.5)]).pathDecks('')[0]!;
+      for (const { slabs, rails } of [oneEnd, bothEnds]) {
+        const along = slabs.reduce((sum, [a, , , d]) => sum + d.z - a.z, 0);
+        assert.ok(along > 1 && along < 2.1, `${along} m of planks`);
+        // (up to 0.3 m from each road the way is open)
+        for (const side of [1, -1]) assert.ok(rails.filter((r) => Math.sign(r.a.x) === side).reduce((sum, { a, b }) => sum + b.z - a.z, 0) > 0.5, 'a railing on each side');
+      }
     });
 
     it('go on without a wall across the deck where two pieces meet', () => {
