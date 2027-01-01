@@ -20,6 +20,14 @@ export interface Lane {
   top: number;
 }
 
+/** The rectangle of a stretch a–b, `w` m to both sides and `far` m longer at both ends, counter-clockwise. */
+export function laneRing(a: P2 | P3, b: P2 | P3, w: number, far: number): P2[] {
+  const l = Math.hypot(b[0] - a[0], b[1] - a[1]);
+  const [de, dn] = [(b[0] - a[0]) / l, (b[1] - a[1]) / l];
+  const to = (p: P2 | P3, along: number, right: number): P2 => [p[0] + de * along + dn * right, p[1] + dn * along - de * right];
+  return [to(a, -far, w), to(b, far, w), to(b, far, -w), to(a, -far, -w)];
+}
+
 /** The part of a–b inside a convex ring (counter-clockwise), as shares of its length. */
 export function insideConvex(a: P2, b: P2, ring: readonly P2[]): [number, number] | undefined {
   let [from, to] = [0, 1];
@@ -37,17 +45,20 @@ export function insideConvex(a: P2, b: P2, ring: readonly P2[]): [number, number
 /** Whether a point lies in a polygon and in none of its holes. */
 export const within = (p: P2, polygon: readonly (readonly P2[])[]): boolean => pointInPolygon([p[0], p[1]], polygon[0]! as [number, number][]) && !polygon.slice(1).some((h) => pointInPolygon([p[0], p[1]], h as [number, number][]));
 
+/** Whether a place lies on a lane. */
+export const onLane = (p: P2, lanes: readonly Pick<Lane, 'ring'>[]): boolean => lanes.some((l) => insideConvex(p, [p[0] + 1e-3, p[1]], l.ring));
+
 /** The distance between the posts of a roof, m: along its edge and inside it. */
 const POSTS = { edge: 6, inside: 9 };
 /** How far the posts stand inside the edge of the roof, m. */
 const POST_INSET = 0.5;
 
 /** Where the posts of a roof stand: at its corners, along its edge and inside it, never on a lane. `outer`: counter-clockwise. `free`: whether a place needs a post (a house can hold a side); `least`: the smallest distance between two posts, m. */
-export function posts(polygon: readonly (readonly P2[])[], clear: readonly Lane[], { free = () => true, least = 0 }: { free?: (p: P2) => boolean; least?: number } = {}): P2[] {
+export function posts(polygon: readonly (readonly P2[])[], clear: readonly Pick<Lane, 'ring'>[], { free = () => true, least = 0 }: { free?: (p: P2) => boolean; least?: number } = {}): P2[] {
   const outer = polygon[0]!;
   const out: P2[] = [];
   const place = (p: P2, apart: number): void => {
-    if (within(p, polygon) && free(p) && !clear.some((l) => insideConvex(p, [p[0] + 1e-3, p[1]], l.ring)) && !out.some((q) => Math.hypot(p[0] - q[0], p[1] - q[1]) < apart)) out.push(p);
+    if (within(p, polygon) && free(p) && !onLane(p, clear) && !out.some((q) => Math.hypot(p[0] - q[0], p[1] - q[1]) < apart)) out.push(p);
   };
   const sides = outer.map((a, i) => {
     const b = outer[(i + 1) % outer.length]!;

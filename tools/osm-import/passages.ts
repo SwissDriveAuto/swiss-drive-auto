@@ -20,7 +20,7 @@
 import { pad, pointsBox, signedArea, type Polygon } from '../lib/geometry.ts';
 import { buildRoadNetwork, pointAt, profileAt } from '../map/road-network.ts';
 import { shiftCarriageways } from '../map/road-shift.ts';
-import { insideConvex, POST_SIDE, within, type Lane } from '../map/roof-posts.ts';
+import { insideConvex, laneRing, POST_SIDE, within, type Lane } from '../map/roof-posts.ts';
 import { classifyRoad, type RoadAttributes, type RoadLine } from '../map/roads.ts';
 import type { Row } from './features.ts';
 import type { Tags } from './pbf.ts';
@@ -217,12 +217,7 @@ export function passagesOf(roads: readonly Row[], ground: Ground, covered: reado
   };
   /** A stretch as a rectangle, `side` m wider than the road on both sides; longer at its ends, for the bends and for walls it meets at an angle. */
   const lane = (s: Stretch, side: number): Lane => {
-    const { a, b, half } = s;
-    const l = Math.hypot(b[0] - a[0], b[1] - a[1]);
-    const [de, dn] = [(b[0] - a[0]) / l, (b[1] - a[1]) / l];
-    const [w, far] = [half + side, half + 0.5];
-    const to = (p: P3, along: number, right: number): P2 => [p[0] + de * along + dn * right, p[1] + dn * along - de * right];
-    return { ring: [to(a, -far, w), to(b, far, w), to(b, far, -w), to(a, -far, -w)], top: highest(s) };
+    return { ring: laneRing(s.a, s.b, s.half + side, s.half + 0.5), top: highest(s) };
   };
   /** The lanes with the height of the roads as the map build makes them: smoothed, with their cross-fall. */
   const built = (lanes: readonly Lane[]): Lane[] => {
