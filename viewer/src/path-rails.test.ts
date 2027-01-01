@@ -253,6 +253,70 @@ describe('the railings of the bridges of paths', () => {
     }
   });
 
+  it('leave who is on another bridge beside theirs where they are', () => {
+    // (the lower one 0.6 m below, so the railing between them stands)
+    const low = line(1.2, [[0, 20], [0, -20]], { points: [0, 9.4, 20, 0, 9.4, -20], profile: [0, 9.4, 0, 40, 9.4, 0] });
+    const d = driving('bike', new RoadNetwork([low, line(1.2, [[2.15, 20], [2.15, -20]])]), () => 3);
+    const v = d.vehicle;
+    v.place(1.04, 0, 0, 9.5);
+    d.onStep = () => {
+      assert.ok(v.position.x < 1.05, `${v.position.x}`);
+      assert.ok(Math.abs(v.position.y - 9.4) < 0.1, `at the height ${v.position.y}`);
+    };
+    run(d, 1, { ...full, throttle: 0 });
+  });
+
+  it('take no wheel that stands on a road beyond the end of the bridge', () => {
+    // (another bridge beside it, lower, goes on past that end)
+    const beside = line(1.2, [[4, 20], [4, -20]], { points: [4, 9.3, 20, 4, 9.3, -20], profile: [0, 9.3, 0, 40, 9.3, 0] });
+    const d = driving('car', new RoadNetwork([line(1.2, [[0, 20], [0, 0]]), land(4, [[0, 0], [0, -20]]), beside]), () => 9);
+    start(d, 0, 8, 0, 10);
+    d.onStep = () => assert.ok(Math.abs(d.vehicle.position.y - DECK) < 0.02, `${d.vehicle.position.z}: ${d.vehicle.position.y}`);
+    run(d, 4, { ...full, throttle: 0.2 }, () => d.vehicle.position.z < -6);
+    assert.ok(d.vehicle.position.z < -6);
+  });
+
+  it('carry all wheels on a steep deck that is narrower than the car, up and down', () => {
+    for (const width of [0.2, 1.2])
+      for (const grade of [0.6, -0.6])
+        for (const kind of KINDS) {
+          const height = (z: number) => 50 - grade * z;
+          const ramp = { ...line(width, [[0, 20], [0, -20]]), points: [0, height(20), 20, 0, height(-20), -20], profile: [0, height(20), 0, 40, height(-20), 0] };
+          const d = driving(kind, new RoadNetwork([ramp]), () => 3);
+          const v = d.vehicle;
+          v.place(0, 10, 0, height(10) + 0.03);
+          v.vz = -5;
+          d.onStep = () => void (Math.abs(v.position.z) < 17 && assert.ok(Math.abs(v.position.y - height(v.position.z)) < 0.3, `${kind}, ${grade}, ${width} m: ${v.position.y} at ${v.position.z}`));
+          run(d, 2, full);
+        }
+  });
+
+  it('hold in a flat zigzag of short pieces', () => {
+    const roads = new RoadNetwork([line(1.2, [[-6, 0], [0, 0], [0.8, 0.6], [1.6, 0], [2.4, 0.6], [3.2, 0], [9, 0]])]);
+    const body = { yaw: 0, radius: 0.7, reach: 0.3 };
+    for (const [x, z, out] of [[0.8, 0.6, 1], [1.6, 0, -1], [2.4, 0.6, 1]] as const) {
+      let at = z;
+      for (let i = 0; i < 80; i++) at += 0.05 * out + (roads.pathHold(x, at, x, DECK, at + 0.05 * out, body, 1 / 120)?.z ?? 0);
+      assert.ok(Math.abs(at - z) < 1.7, `through the railing at ${x}: ${at}`);
+    }
+  });
+
+  it('move in who stands beside them when a narrower bridge goes on in the next tile', () => {
+    const roads = new RoadNetwork([line(2.2, [[0, 20], [0, 0]])]);
+    const d = driving('kart', roads, () => 3);
+    const v = d.vehicle;
+    start(d, 1.15, 0.6, 0, 0);
+    roads.addTile('next', { lines: [line(0.6, [[0, 0], [0, -20]])] });
+    let x = v.position.x;
+    d.onStep = () => {
+      assert.ok(v.position.x <= x + 1e-6 && x - v.position.x < 0.1, `${x} to ${v.position.x}`);
+      assert.ok(Math.abs(v.position.y - DECK) < 0.1, `${v.position.y}`);
+      x = v.position.x;
+    };
+    run(d, 1, { ...full, throttle: 0 });
+    assert.ok(x < 0.85, `${x}`);
+  });
+
   it('the rider who is thrown at a railing stands up on the bridge', () => {
     const d = driving('bike', bridge(1.2));
     start(d, 0, 5, 90, 60);

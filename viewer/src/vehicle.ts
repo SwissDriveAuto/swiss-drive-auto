@@ -59,8 +59,8 @@ export interface VehicleEnv {
   railPush?(x: number, y: number, z: number, radius: number, dx: number, dz: number): { x: number; z: number } | undefined;
   /** The railings of a path's bridge, for the whole vehicle that moved from (ox, oz) to (x, z): how it is moved and turned (path-rails.ts). */
   pathHold?(ox: number, oz: number, x: number, y: number, z: number, body: PathBody, dt: number): PathHold | undefined;
-  /** Where the wheel at (wx, wz) of a vehicle at (x, z), y stands when it is over such a railing. */
-  pathWheel?(x: number, y: number, z: number, wx: number, wz: number): { x: number; z: number } | undefined;
+  /** The height under the wheel at (wx, wz) of a vehicle at (x, z), y when it is over such a railing. */
+  pathWheel?(x: number, y: number, z: number, wx: number, wz: number): number | undefined;
   /** Buildings and other obstacles, as for the walker. */
   obstacles?: Pick<CollisionWorld, 'pushOut' | 'blocks'>;
   /** The buildings again, for a vehicle that lands on their roofs (roofs.ts); absent: no roof carries one. */
@@ -543,8 +543,7 @@ const WEDGED = 0.3;
 export function groundUnder(env: VehicleEnv, v: Pick<DriveVehicle, 'position' | 'level' | 'grounded'>, nearY: number, wx: number, wz: number, x = v.position.x, z = v.position.z): number | undefined {
   // (who has fallen looks for the ground from 1 m over themselves)
   const y = Math.abs(nearY - v.position.y) <= 1.001 ? v.position.y : nearY;
-  const on = env.pathWheel?.(x, y, z, wx, wz);
-  return env.groundAt(on?.x ?? wx, on?.z ?? wz, nearY, v.level, !v.grounded);
+  return env.pathWheel?.(x, y, z, wx, wz) ?? env.groundAt(wx, wz, nearY, v.level, !v.grounded);
 }
 
 /** Whether a vehicle slides along what it hits (wall-slide.ts). */

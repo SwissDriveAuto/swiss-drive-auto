@@ -1045,7 +1045,10 @@ export class RoadNetwork {
    */
   pathDecks(id: string): readonly PathDeck[] {
     const tile = this.tiles.get(id);
-    if (!tile) return [];
+    return tile ? this.buildPaths(tile) : [];
+  }
+
+  private buildPaths(tile: TileParts): readonly PathDeck[] {
     if (tile.paths) return tile.paths;
     const paths: PathDeck[] = [];
     for (let i = 0, j; i < tile.footbridges.length; i = j) {
@@ -1118,7 +1121,7 @@ export class RoadNetwork {
       const s = this.segments[i]!;
       const tile = this.pathOwners.get(s);
       if (!tile || RoadNetwork.project(s, x, z).distance > PATH_NEAR) continue;
-      for (const [id, parts] of this.tiles) if (parts === tile && !tile.paths) this.pathDecks(id);
+      this.buildPaths(tile);
       const railed = this.railed.get(s);
       if (railed) near.push(railed);
     }
@@ -1132,8 +1135,8 @@ export class RoadNetwork {
     return spans.length ? holdOnPath(spans, ox, oz, x, y, z, body, dt) : undefined;
   }
 
-  /** Where the wheel at (wx, wz) of a vehicle with its middle at (x, z), y stands when it is over the railing of a path's bridge; else undefined. */
-  pathWheel(x: number, y: number, z: number, wx: number, wz: number): { x: number; z: number } | undefined {
+  /** The height of the deck for the wheel at (wx, wz) of a vehicle with its middle at (x, z), y when that wheel is over the railing of the path's bridge that carries it; else undefined. */
+  pathWheel(x: number, y: number, z: number, wx: number, wz: number): number | undefined {
     if (!this.railsSolid) return undefined;
     const spans = this.railedNear(x, z);
     return spans.length ? wheelOnPath(spans, x, y, z, wx, wz) : undefined;
