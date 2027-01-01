@@ -1145,7 +1145,7 @@ export async function writeWorldManifest(plan: WorldPlan, state: BuildState, out
   const address = addressManifest(plan, state);
   const rails = railsManifest(state, !!files.open);
   // everything made from the roads file: also the map with its places, the address line, terrain fitted to roads and the churches among the buildings
-  const fromRoads = !!(roads || roadLines || groundTiles || map || tunnels || address || rails || walls) || [...plan.terrain.values()].some((t) => ((built(`terrain:${t.id}`)?.fitted as number | undefined) ?? 0) > 0) || plan.cells.some((c) => built(`buildings:${c.id}`)?.churches);
+  const fromRoads = !!(roads || roadLines || groundTiles || map || tunnels || address || rails || walls) || [...plan.terrain.values()].some((t) => ((built(`terrain:${t.id}`)?.fitted as number | undefined) ?? 0) > 0) || plan.cells.some((c) => built(`buildings:${c.id}`)?.churches || built(`buildings:${c.id}`)?.postsBesideRoads);
   const inArea = <T extends { rect: Rect }>(list: readonly T[]) => list.filter((t) => rectsOverlap(t.rect, plan.area));
   const manifest: WorldManifest = {
     format: WORLD_FORMAT,

@@ -1125,7 +1125,7 @@ async function buildingsJob(def: Extract<JobDef, { kind: 'buildings' }>, ctx: Jo
     coloured,
     withEgid: built.filter((x) => x.b.egids.length).length,
     ...(tunnelCuts ? { tunnelCuts } : {}),
-    ...(openRoofs.parts ? { openRoofs } : {}),
+    ...(openRoofs.parts ? { openRoofs, ...(ctx.roadsFile ? { postsBesideRoads: true } : {}) } : {}),
     ...(counts.outlines.length || matched.size ? { churches: { ...counts, matched: [...matched] } } : {}),
     triangles: walls.triangleCount + roofs.triangleCount,
     minY: Math.min(...b.map((x) => x.min[1])),

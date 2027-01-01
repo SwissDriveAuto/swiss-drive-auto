@@ -9,7 +9,7 @@
  * - A source that gives walls without floors (an OpenStreetMap import) does not say what is open: its buildings stay.
  */
 import { boundingRect, pad, pointsBox, rectsOverlap, type Polygon, type Rect } from '../lib/geometry.ts';
-import type { Vec3 } from '../house/geometry.ts';
+import { cross3, normalize3, sub3, type Vec3 } from '../house/geometry.ts';
 import { Mesh } from '../house/mesh.ts';
 import { buildingRect, type CityBuilding, type SurfaceType } from './citygml.ts';
 import { featuresInRect, parseGpkg } from './geopackage.ts';
@@ -40,8 +40,8 @@ const TOUCH = 0.6;
 const REACH = 1;
 /** So far from the house that holds a side no post is needed, m. */
 const HELD = 1.5;
-/** The smallest distance between two posts, m. */
-const LEAST = 1.2;
+/** The smallest distance between two posts, m: half the side of a square as large as the part, within these limits. */
+const LEAST = [1, 2.5] as const;
 /** How far the outline may lie beside the squares of the plan, m. */
 const SMOOTH = 0.35;
 /** The thickness of an open roof, m. */
@@ -351,7 +351,11 @@ export function openParts(b: CityBuilding, near: readonly CityBuilding[] = [], o
       held: touching.size > 0,
       free: (p) => !toTouch || (toTouch[plan.at(...p)] ?? Infinity) > HELD,
       faces: [...own].map((k) => faces[k]!),
-      edges: freeEdges(faces, own).flatMap((x) => inPart(x, (e, n) => cells.has(plan.at(e, n)) && toHouse[plan.at(e, n)]! > CELL)),
+      edges: freeEdges(faces, own).flatMap((x) => inPart(x, (e, n) => {
+        const i = plan.at(e, n);
+        // (also over a lower building, but not in the wall of the house)
+        return (cells.has(i) || floor[i] === 2) && toHouse[i]! > CELL;
+      })),
       roofAt: (e, n) => {
         const i = plan.at(e, n);
         return i < 0 || face[i]! < 0 ? Infinity : planeAt(faces[face[i]!]!, e, n)!;
@@ -400,15 +404,30 @@ function lanesAt(part: OpenPart, ways: readonly Way[], side: number): Pick<Lane,
  */
 export function postsOf(part: OpenPart, ways: readonly Way[]): { at: P2[]; rule: 'free' | 'near' | 'one' | 'on' | 'house' } {
   const close = lanesAt(part, ways, POST);
+  const least = Math.min(LEAST[1], Math.max(LEAST[0], Math.sqrt(part.area) / 2));
+  // (the whole post under the roof)
+  const under = ([e, n]: P2): boolean => [-POST, POST].every((x) => [-POST, POST].every((y) => part.has(e + x, n + y)));
   for (const [rule, clear] of [['free', lanesAt(part, ways, POST_SIDE)], ['near', close]] as const) {
-    const at = posts(part.outline, clear, { free: (p) => part.has(...p) && part.free(p), least: LEAST });
+    const at = posts(part.outline, clear, { free: (p) => under(p) && part.free(p), least });
     if (at.length) return { at, rule };
   }
   const one = part.places().find((p) => !onLane(p, close));
   if (one) return { at: [one], rule: 'one' };
   if (part.held) return { at: [], rule: 'house' };
-  const at = posts(part.outline, [], { free: (p) => part.has(...p), least: LEAST });
+  const at = posts(part.outline, [], { free: under, least });
   return { at: at.length ? at : part.places().slice(0, 1), rule: 'on' };
+}
+
+/** A flat side with four corners of its own, given in order around its edge as seen from outside. */
+function side(mesh: Mesh, corners: readonly Vec3[]): void {
+  const [a, b, c] = corners as [Vec3, Vec3, Vec3];
+  const n = normalize3(cross3(sub3(b, a), sub3(c, a)));
+  const base = mesh.positions.length / 3;
+  for (const p of corners) {
+    mesh.positions.push(...p);
+    mesh.normals.push(...n);
+  }
+  mesh.indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
 }
 
 /** The posts, the edge and the underside of an open part, in the world frame. `ground(e, n)`: the height of the terrain. */
@@ -417,9 +436,9 @@ export function supportOf(part: OpenPart, at: readonly P2[], ground: (e: number,
   const world = (p: P3, drop = 0): Vec3 => toWorld(origin, p[0], p[1], p[2] - drop);
   for (const t of part.faces) mesh.triangle(world(t[0], DEPTH), world(t[1], DEPTH), world(t[2], DEPTH), [0, -1, 0]);
   for (const [a, b, c] of part.edges) {
-    // (away from the roof)
-    const way = Math.sign(turn(a, b, c[0], c[1]));
-    mesh.quad(world(a, DEPTH), world(b, DEPTH), world(b), world(a), [(b[1] - a[1]) * way, 0, (b[0] - a[0]) * way]);
+    // (with the roof on its left, so it faces away from it)
+    const [p, q] = turn(a, b, c[0], c[1]) > 0 ? [a, b] : [b, a];
+    side(mesh, [world(p, DEPTH), world(q, DEPTH), world(q), world(p)]);
   }
   for (const [e, n] of at) {
     const here = ground(e, n);
@@ -431,10 +450,7 @@ export function supportOf(part: OpenPart, at: readonly P2[], ground: (e: number,
     const top = (x: number, y: number): number => Math.min(part.roofAt(x, y), middle + POST) - DEPTH / 2;
     // (it lies on the ground)
     if (middle - DEPTH <= here) continue;
-    for (const w of postSides([e, n], foot, top)) {
-      const [p, q] = [w[0]!, w[1]!];
-      mesh.quad(world(w[0]!), world(w[1]!), world(w[2]!), world(w[3]!), [q[1] - p[1], 0, q[0] - p[0]]);
-    }
+    for (const w of postSides([e, n], foot, top)) side(mesh, w.map((p) => world(p)));
   }
   return mesh;
 }
