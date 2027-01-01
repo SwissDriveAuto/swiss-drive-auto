@@ -9,11 +9,11 @@ import { NEAR_GLSL } from './tree-near.ts';
  * A 3D tree takes the place of its card between the 3D radius and this share of it. First the 3D tree comes in over the
  * whole card, then the card goes behind the whole tree: with both of them half there, one saw through the tree.
  */
-export const BAND = 0.85;
+export const BAND = 0.7;
 /** So many times more trees than the cover needs have begun to grow, out to the radius of the budget; at twice the radius no more. */
-export const EARLY = 1.43;
+export const EARLY = 1.67;
 /** Each grows over this share of the density at its distance (and at twice the radius over the last number): slowly, so that nobody sees one come. */
-export const GROWTH = [0.6, 0.2] as const;
+export const GROWTH = [0.7, 0.2] as const;
 /** The last trees to be planted stay small, also close by: those with a rank above 1 less this. */
 export const SMALL = 0.2;
 

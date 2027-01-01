@@ -4,7 +4,8 @@ import { GROUND_SIZE, type GroundTile } from '../../tools/map/world/ground-forma
 import { impostorAtlas } from './tree-impostors.ts';
 import { clearanceField, type ClearLine } from '../../tools/map/world/ground.ts';
 import { Vector3, type InstancedBufferGeometry, type Mesh } from 'three';
-import { BAND, CLEARANCE_MARGIN, CROWN_RADIUS, FADE_MS, STRIDE, ROADSIDE, TREE_BUDGETS, TRUNK_RADIUS, TreeLayer, TrunkCollision, boxDist, coniferShare, countBelow, plantTrees, representative, treeDensity, treeSpread, TREE_HEIGHT, visibleCount, type Box2, type Planted, type Species, type TreeEdits, type TreeSource, type TreeView } from './trees.ts';
+import { BAND, CLEARANCE_MARGIN, DENSITY_GLSL, IMPOSTOR_FALLOFF, PICTURE_BUDGETS, CROWN_RADIUS, FADE_MS, STRIDE, ROADSIDE, TREE_BUDGETS, TRUNK_RADIUS, TreeLayer, TrunkCollision, boxDist, coniferShare, countBelow, plantTrees, representative, treeDensity, treeGrowth, treeSpread, TREE_HEIGHT, visibleCount, type Box2, type Planted, type Species, type TreeEdits, type TreeSource, type TreeView } from './trees.ts';
+import { SMALL } from './tree-shaders.ts';
 
 /** A 200 m ground tile: forest in the west half, with a strip of water in it, open grass in the east. */
 function tile(): GroundTile {
@@ -110,12 +111,66 @@ test('the density continues smoothly from the 3D trees into the cards and ends a
   const at = (d: number) => treeDensity(d, b);
   assert.equal(at(10), 1);
   assert.ok(Math.abs(at(b.radius - 0.01) - at(b.radius + 0.01)) < 1e-4);
-  assert.ok(at(b.radius * 2) > at(b.radius) / 2 - 1e-9 && at(b.radius * 2) < at(b.radius));
+  // from twice the radius on only those stand there that the cover needs
+  assert.ok(Math.abs(at(b.radius * 2) - (b.full / b.radius) ** 2 / 2) < 1e-9 && at(b.radius * 2) < at(b.radius));
   assert.equal(at(b.impostors), 0);
   // without cards the 3D trees thin out to nothing at their radius, as before
   const none = { ...b, impostors: 0 };
   assert.equal(treeDensity(b.radius, none), 0);
   assert.ok(treeDensity(b.radius * BAND, none) > 0);
+});
+
+/** The functions of `DENSITY_GLSL` as they are, for a budget. */
+function shader(b: TreeBudget) {
+  const body = DENSITY_GLSL.slice(DENSITY_GLSL.indexOf('float vtTreeShare'), DENSITY_GLSL.indexOf('// the tree\'s own variation'))
+    .replace(/float (\w+)\(([^)]*)\) \{/g, (_, name: string, args: string) => `function ${name}(${args.replaceAll('float ', '')}) {`)
+    .replaceAll('float ', 'let ');
+  const clamp = (x: number, a: number, z: number) => Math.min(z, Math.max(a, x));
+  const mix = (a: number, z: number, t: number) => a + (z - a) * t;
+  const smoothstep = (a: number, z: number, x: number) => {
+    const t = clamp((x - a) / (z - a), 0, 1);
+    return t * t * (3 - 2 * t);
+  };
+  const make = new Function('vtTreeBudget', 'vtTreeSolidTo', 'clamp', 'mix', 'smoothstep', 'min', 'max', 'pow', `${body}; return { growth: vtTreeGrowth, solid: vtTreeSolid, card: vtTreeCard };`);
+  return make({ x: b.full, y: b.radius, z: b.impostors, w: IMPOSTOR_FALLOFF }, b.solid, clamp, mix, smoothstep, Math.min, Math.max, Math.pow) as { growth(d: number, rank: number): number; solid(d: number): number; card(d: number): number };
+}
+const ranks = Array.from({ length: 200 }, (_, i) => (i + 0.5) / 200);
+
+test('the shaders let a tree grow as treeGrowth says, and it is drawn exactly where treeDensity counts it', () => {
+  for (const b of Object.values(TREE_BUDGETS)) {
+    const { growth } = shader(b);
+    for (let d = 5; d < b.impostors; d *= 1.07)
+      for (const r of ranks) {
+        assert.ok(Math.abs(growth(d, r) - treeGrowth(d, r, b)) < 1e-9, `${d} m, rank ${r}`);
+        assert.equal(treeGrowth(d, r, b) > 0, r < treeDensity(d, b), `${d} m, rank ${r}`);
+      }
+  }
+});
+
+test('no tree grows in a jump as one comes nearer, and the wood covers as much as it did with fewer and quicker ones', () => {
+  for (const q of ['medium', 'high'] as const) {
+    const b = TREE_BUDGETS[q];
+    for (let d = 110; d < b.radius; d += 10) {
+      // a quarter of a second at 130 km/h
+      for (const r of ranks) assert.ok(treeGrowth(d, r, b) - treeGrowth(d + 9, r, b) < 0.13, `${q}, ${d} m, rank ${r}`);
+      const cover = (grown: (r: number) => number) => ranks.reduce((n, r) => n + grown(r) ** 2, 0) / ranks.length;
+      const density = Math.min(1, (b.full / d) ** 2);
+      const before = cover((r) => Math.min(1, Math.max(0, (density - r) / (density * 0.2))));
+      assert.ok(Math.abs(cover((r) => treeGrowth(d, r, b)) / before - 1) < 0.12, `${q}, ${d} m`);
+    }
+  }
+});
+
+test('close to the camera every tree has the size that its rank gives it', () => {
+  for (const q of ['low', 'medium', 'high'] as const) for (const d of [0, 20, 60, 80]) for (const r of ranks) assert.ok(Math.abs(treeGrowth(d, r, TREE_BUDGETS[q]) - Math.min(1, (1 - r) / SMALL)) < 1e-9, `${q}, ${d} m`);
+});
+
+test('a tree is never see-through between its card and its 3D shape: one of the two is whole', () => {
+  for (const b of [...Object.values(TREE_BUDGETS), ...Object.values(PICTURE_BUDGETS)]) {
+    const { solid, card } = shader(b);
+    for (let d = 0; d < b.solid * 1.2; d += 0.5) assert.ok(Math.max(solid(d), card(d)) > 1 - 1e-9, `${d} m`);
+    assert.deepEqual([solid(b.solid), card(b.solid), solid(b.solid * BAND), card(b.solid * BAND)], [0, 1, 1, 0]);
+  }
 });
 
 test('the card pictures cover their trees, at every mip level', () => {
