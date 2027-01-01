@@ -10,20 +10,21 @@
  *
  * Extra objects can be many: their areas come and go with the players, and only the nearest to one of them are drawn, as many as
  * `BUDGET` allows. A preview is never solid, and `previews = false` hides all of them (races). The player's own objects
- * (`setOwn`, the plugin of try-object.ts) are previews too. One of these can stand for an extra object (`insteadOf`):
- * while it is drawn, that one is neither drawn nor solid (`covered`). This is asked each time, never kept, so it ends at
- * once when a race begins, and it does not matter which of the two comes first.
+ * (`setOwn`, the plugin of try-object.ts) are previews too. One of these can stand for an extra object, which it names
+ * (`insteadOf`) or which is a building mostly under it (`hidesBuildings`): while it is drawn, that one is neither drawn
+ * nor solid (`covered`). This is asked each time, never kept, so it ends at once when a race begins, and it does not
+ * matter which of the two comes first.
  *
  * A landmark never stops the game: one whose files are missing or not good is told on the console once and never asked
  * for again, and the plain buildings or the simple shapes stay.
  */
 import { Box3, Group, Mesh, MeshLambertMaterial, Vector3 } from 'three';
 import { isSlug } from '../../tools/lib/slug.ts';
-import { HEIGHTS, isCollisionShape, KINDS, LV95, MAX_SHAPES, type ClearedPlace, type CollisionShape, type ObjectFile, type ObjectPlace } from '../../tools/object/standard.ts';
+import { HEIGHTS, isCollisionShape, KINDS, LV95, MAX_SHAPES, type ClearedPlace, type CollisionShape, type ModelKind, type ObjectFile, type ObjectPlace } from '../../tools/object/standard.ts';
 import { garageKey } from '../../tools/object/garage-format.ts';
 import type { SeenObject } from './arrive-beside.ts';
 import { insideModel } from './building-plans.ts';
-import type { ObjectGround } from './buildings-under.ts';
+import { mostlyUnder, type ObjectGround } from './buildings-under.ts';
 import type { CollisionWorld } from './collider.ts';
 import { LastEyes, nearestEye, type Eye } from './eyes.ts';
 import { fetchExtraModel, ObjectAreas, type CheckedObject, type ExtraObject, type ExtraObjects, type PluginObject } from './extra-objects.ts';
@@ -82,6 +83,8 @@ export const BUDGET: Readonly<ModelCost> = { objects: 100, triangles: 600_000, p
 const EXTRA_LOADS = 3;
 /** In the console. */
 const EXTRA = 'extra objects';
+/** The extra objects that are buildings: an own object that hides the buildings under it hides these too, and no bench, fountain or garden. */
+const BUILDINGS: ReadonlySet<ModelKind> = new Set<ModelKind>(['landmark', 'structure']);
 /** The area of the player's own objects (no area of a host has this name). */
 const OWN = 'own';
 /** The extra objects are chosen again when the player has moved this far, m. */
@@ -177,10 +180,12 @@ export class LandmarkLayer {
   private readonly areas: ObjectAreas | undefined;
   /** The player's own objects that `setOwn` gave, until they are taken over. */
   private nextOwn: readonly PluginObject[] | undefined;
-  /** Those of the player's own objects that stand for an extra object. */
+  /** Those of the player's own objects that can stand for an extra object: they name one, or are `hiders`. */
   private standIns: readonly Item[] = [];
-  /** Those of them that hide the plain buildings that they stand on. */
+  /** Those of the player's own objects that hide the buildings that they stand on. */
   private hiders: readonly Item[] = [];
+  /** Whether an extra object is mostly under a hider, by the places of the two: measured once for each pair. */
+  private readonly under = new WeakMap<ObjectGround, WeakMap<ObjectGround, boolean>>();
   /** The extra objects whose model could not be shown: not asked for again. */
   private readonly failed = new Set<string>();
   /** Those whose ground could not be read, now or there: told once. */
@@ -298,8 +303,8 @@ export class LandmarkLayer {
       return false;
     });
     this.addExtras(OWN, [...next.values()].map((entry) => ({ entry })));
-    this.standIns = this.items.filter((i) => i.extra?.area === OWN && i.extra.entry.insteadOf !== undefined);
     this.hiders = this.items.filter((i) => i.extra?.area === OWN && i.extra.entry.hidesBuildings && !i.extra.replaces.length);
+    this.standIns = this.items.filter((i) => i.extra?.area === OWN && (i.extra.entry.insteadOf !== undefined || this.hiders.includes(i)));
   }
 
   private findGarages(): void {
@@ -310,23 +315,37 @@ export class LandmarkLayer {
 
   /**
    * The garages that are there now: of the extra objects of the host from the moment that they are in the list, as what is
-   * solid of them, and of the player's own ones while they are drawn. One that is being moved has none.
+   * solid of them, and of the player's own ones while they are drawn. One that is being moved has none. That of an extra
+   * object under a hider goes only when the hider has one too.
    */
   garages(): readonly ObjectsGarage[] {
     if (!this.withGarage.length) return NONE;
     return this.withGarage.flatMap((item) => {
       const { entry, area, given } = item.extra!;
       const moves = area === OWN && !!given && !samePlace(given, entry.place);
-      if (!entry.garage || moves || entry.place.height === undefined || this.hidden(item) || (area === OWN && !(isModel(item.state) && item.state.root.visible))) return [];
+      if (!entry.garage || moves || entry.place.height === undefined || this.hidden(item, true) || (area === OWN && !(isModel(item.state) && item.state.root.visible))) return [];
       let made = this.made.get(entry);
       if (!made) this.made.set(entry, (made = { id: item.id, key: garageKey(entry)!, garage: garageOf(item.id, entry.garage, entry.place) }));
       return [made];
     });
   }
 
-  /** Whether an object of the player's own is drawn in the place of this extra object, or is about to be again: then it is neither drawn nor solid. */
-  private covered({ id, extra }: Item): boolean {
-    return this.previews && !!extra && extra.area !== OWN && this.standIns.some((s) => s.extra!.entry.insteadOf === id && isModel(s.state) && (s.state.root.visible || (!!s.asks && (s.state.holds ?? 0) > performance.now())));
+  /** Whether this own object takes the place of an extra object while it is drawn; `garage`: also of its garage. */
+  private standsFor(own: Item, { id, extra }: Item, garage: boolean): boolean {
+    const { entry, ground } = own.extra!;
+    if (entry.insteadOf === id) return true;
+    if (!BUILDINGS.has(extra!.entry.kind) || (garage && !entry.garage) || !this.hiders.includes(own)) return false;
+    let known = this.under.get(ground);
+    if (!known) this.under.set(ground, (known = new WeakMap()));
+    let under = known.get(extra!.ground);
+    if (under === undefined) known.set(extra!.ground, (under = mostlyUnder(extra!.ground, ground)));
+    return under;
+  }
+
+  /** Whether an object of the player's own is drawn in the place of this extra object, or is about to be again: then it is neither drawn nor solid. `garage`: whether its garage is gone too. */
+  private covered(item: Item, garage = false): boolean {
+    const { extra } = item;
+    return this.previews && !!extra && extra.area !== OWN && this.standIns.some((s) => this.standsFor(s, item, garage) && isModel(s.state) && (s.state.root.visible || (!!s.asks && (s.state.holds ?? 0) > performance.now())));
   }
 
   /**
@@ -587,8 +606,8 @@ export class LandmarkLayer {
     this.dropShapes(item);
   }
 
-  private hidden(item: Item): boolean {
-    return (!this.previews && item.extra?.entry.state === 'preview') || this.covered(item);
+  private hidden(item: Item, garage = false): boolean {
+    return (!this.previews && item.extra?.entry.state === 'preview') || this.covered(item, garage);
   }
 
   /** A landmark that replaces nothing: puts it on the ground, and draws its shapes while its model is not there. */

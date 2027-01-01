@@ -2178,7 +2178,7 @@ export class WorldStreamer implements Scenery {
    * What is solid does not change: the landmark has the collision of the plain buildings, for everybody, whether its
    * model is there or not.
    *
-   * An extra object that one of the player's own stands for (`insteadOf`) is not shown, and its buildings do not come back.
+   * An extra object that one of the player's own stands for (`insteadOf`, or `hidesBuildings` over it) is not shown, and its buildings do not come back.
    * Last, an object of the player's own can hide the plain buildings that it stands on (`hidesBuildings`): it takes none from a landmark.
    */
   private showLandmarks(): void {

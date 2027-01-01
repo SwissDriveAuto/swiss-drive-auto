@@ -60,6 +60,7 @@ Copy the new folder `viewer/public/textures/` next to the sounds and models, and
 
 ### Better and corrected
 
+- **A preview of a building is no longer drawn through the building object that stands there.** An object of a plugin with `hidesBuildings` now also takes the place of an extra object of the kind `landmark` or `structure` that is mostly under it, as with `insteadOf`: that one is neither drawn nor solid while the preview is drawn, and its garage goes when the preview has one. In a race, and when the preview moves away or goes, it is back. Benches, fountains, gardens and buildings beside it stay ([viewer/ENGINE.md](viewer/ENGINE.md#objects-of-a-plugin)).
 - **Underground garages:** buildings, walls and solid objects that stand over a hall stop nobody in it any more. At the door between a round ramp and a hall, a wheel no longer falls through a hairline gap, and at a ramp that is open all around it no longer jumps to the height of the street.
 
 ## 0.5.0 — 2026-12-31

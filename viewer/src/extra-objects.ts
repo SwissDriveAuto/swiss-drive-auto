@@ -34,7 +34,7 @@ export interface ExtraObject extends Pick<ObjectFile, 'kind' | 'name' | 'size' |
 export interface PluginObject extends ExtraObject {
   /** The id of an extra object of the host that this one stands for, for example its older version: that one is gone while this one is drawn. */
   insteadOf?: string;
-  /** While it is drawn, the plain buildings of the map that it stands on are not (they stay solid). Not for one with `place.replaces`, which names its buildings. */
+  /** While it is drawn, the plain buildings of the map that it stands on are not (they stay solid), and an extra object of the host that is a building (`landmark`, `structure`) and mostly under it is gone, as with `insteadOf`. Not for one with `place.replaces`, which names its buildings. */
   hidesBuildings?: boolean;
 }
 

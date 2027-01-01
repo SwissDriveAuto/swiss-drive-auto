@@ -1297,6 +1297,83 @@ test('an own object hides the plain buildings that it stands on, wherever it goe
   assert.deepEqual([ownDrawn(w), plain(), under(w)], [false, PLAIN, undefined]);
 });
 
+/** A building of the host at (600, 600) on free ground, 4 m wide from north to south and 2 m long. */
+const house = (more: Partial<ExtraObject> = {}): ExtraObject => extra({ id: 'old-house', kind: 'landmark', collision: [{ shape: 'box', at: [0, 0], width: 4, length: 2, height: 6 }], ...more });
+
+test('an own object that hides buildings also takes the place of an extra object that is a building under it', async (t) => {
+  web(t);
+  for (const kind of ['landmark', 'structure'] as const) {
+    const { w, frames, until, push } = world(t, { extraObjects: [house({ kind })], ownObjects: true, ground: 20 });
+    const all = () => w.landmarks!.extrasShown(500, 500, true).map((o) => o.id).sort();
+    const now = () => [all(), !!push(598.7, 600, 21)];
+    const [old, swapped, both] = [[['old-house'], true], [['own-new'], false], [['old-house', 'own-new'], true]];
+    await until(() => all().length === 1);
+    assert.deepEqual(now(), old);
+    w.landmarks!.setOwn([hiding(600, 600)]);
+    // never none in between, and never both
+    await until(() => (assert.equal(all().length, 1), ownDrawn(w)));
+    assert.deepEqual(now(), swapped);
+    assert.deepEqual(names(w), [], 'not in the credits');
+    assert.equal(w.landmarks!.topAt(600, 600, () => undefined), undefined, 'a teleport does not arrive above it');
+    // a race: solid before the next frame
+    w.landmarks!.previews = false;
+    assert.ok(push(598.7, 600, 21));
+    await frames(1);
+    assert.deepEqual(now(), old);
+    w.landmarks!.previews = true;
+    await frames(2);
+    assert.deepEqual(now(), swapped);
+    // moved (4 m from north to south, 2 m from west to east): it counts where it is now
+    for (const [x, z, there, why] of [[600, 601, swapped, 'most of it is under it'], [600, 603, both, 'a quarter of it is'], [602, 600, both, 'side by side'], [650, 650, both, 'away'], [600, 600, swapped, 'back']] as const) {
+      w.landmarks!.moveOwn('own-new', placed(x, z));
+      await frames(2);
+      assert.deepEqual(now(), there, why);
+    }
+    w.landmarks!.setOwn([hiding(600, 600, { hidesBuildings: false })]);
+    await frames(2);
+    assert.deepEqual(now(), both, 'without the option');
+    w.landmarks!.setOwn([hiding(600, 600)]);
+    await frames(2);
+    assert.deepEqual(now(), swapped);
+    w.landmarks!.setOwn([]);
+    await frames(1);
+    assert.deepEqual(now(), old);
+  }
+});
+
+test('an own object that hides buildings leaves the small things under it, and a building when its own model cannot be shown', async (t) => {
+  web(t, (url) => (url.includes('bad') ? new Response(null, { status: 404 }) : answer(GLB)));
+  for (const kind of ['bench', 'fountain', 'garden'] as const) {
+    const { w, until, frames, push } = world(t, { extraObjects: [house({ kind })], ownObjects: true, ground: 20 });
+    w.landmarks!.setOwn([hiding(600, 600)]);
+    await until(() => ownDrawn(w) && names(w).length === 1);
+    await frames(2);
+    assert.deepEqual([names(w), !!push(598.7, 600, 21)], [['old-house'], true], kind);
+  }
+  const bad = world(t, { extraObjects: [house()], ownObjects: true, ground: 20 });
+  bad.w.landmarks!.setOwn([hiding(600, 600, { model: 'https://example.org/bad.glb', sha256: 'b'.repeat(64) })]);
+  await bad.until(() => names(bad.w).length === 1 && bad.warnings().length === 1);
+  await bad.frames(3);
+  assert.deepEqual([names(bad.w), !!bad.push(598.7, 600, 21)], [['old-house'], true]);
+});
+
+test('an own object over an extra object that replaces buildings: they do not come back, and stay solid', async (t) => {
+  web(t);
+  const { w, frames, until, push, plain, shown } = world(t, { extraObjects: [mill()], ownObjects: true, ground: 0 });
+  await until(() => shown().includes('new-mill'));
+  w.landmarks!.setOwn([hiding(460, 450)]);
+  await until(() => shown().includes('own-new'));
+  await frames(1);
+  assert.deepEqual([shown(), plain(), !!push(444.8, 450)], [['own-new'], SWAPPED, true]);
+  w.landmarks!.previews = false;
+  await frames(1);
+  assert.deepEqual([shown(), plain()], [['new-mill'], SWAPPED]);
+  w.landmarks!.previews = true;
+  w.landmarks!.moveOwn('own-new', placed(600, 600));
+  await frames(2);
+  assert.deepEqual([shown().sort(), plain()], [['new-mill', 'own-new'], SWAPPED]);
+});
+
 test('an own object that is shown again with the same model follows a changed "hidesBuildings" and "replaces"', async (t) => {
   const asked = web(t);
   const { w, frames, until, plain } = world(t, { ownObjects: true, ground: 0 });
@@ -1531,6 +1608,46 @@ test('a new version with only another garage shows; in a race and while it is mo
   w.landmarks!.moveOwn('house', { ...place, at: [AT[0] + 3, AT[1]], replaces });
   await frames(2);
   assert.deepEqual(opened(w), [[], false], 'moved, in the place of a building');
+});
+
+test('an own object over an extra object with a garage: that one goes when the own object has one, never around somebody', async (t) => {
+  web(t);
+  const { w, frames, until } = world(t, { extraObjects: [garaged()], ownObjects: true, ground: 20 });
+  let somebody = { x: 500, y: 20, z: 500 };
+  w.garages!.people = () => [somebody];
+  const own = (more: Partial<PluginObject> = {}): PluginObject => ({ ...garaged({ id: 'own-new', garage: { ...HALL_GARAGE, floors: [{ ...HALL_GARAGE.floors[0], depth: 3.6 }] } as never }), hidesBuildings: true, ...more });
+  const now = () => [names2(w).sort(), opened(w)[0]];
+  const swapped = [['own-new'], ['own-new']];
+  await until(() => opened(w)[1] && names2(w).length === 1);
+  w.landmarks!.setOwn([own()]);
+  await until(() => names2(w).includes('own-new'));
+  await frames(2);
+  assert.deepEqual(now(), swapped);
+  w.landmarks!.previews = false;
+  await frames(2);
+  assert.deepEqual(now(), [['house'], ['house']], 'a race');
+  w.landmarks!.previews = true;
+  await frames(2);
+  assert.deepEqual(now(), swapped);
+  w.landmarks!.moveOwn('own-new', { map: 'lv95', at: [AT[0] + 100, AT[1]], heading: 180 });
+  await frames(2);
+  assert.deepEqual(now(), [['house', 'own-new'], ['house']], 'moved away');
+  // without a garage of its own it leaves the other one open
+  const { garage: _, ...plain } = own();
+  w.landmarks!.setOwn([plain]);
+  await frames(2);
+  assert.deepEqual(now(), [['own-new'], ['house']]);
+  // somebody is in the old one: it stays until they are out
+  somebody = IN_HALL;
+  w.landmarks!.setOwn([own()]);
+  await frames(3);
+  assert.deepEqual(now(), [['own-new'], ['house']]);
+  somebody = { x: 500, y: 20, z: 500 };
+  await frames(3);
+  assert.deepEqual(now(), swapped);
+  w.landmarks!.setOwn([]);
+  await frames(2);
+  assert.deepEqual(now(), [['house'], ['house']], 'closed');
 });
 
 test('the host says which garages are open', async (t) => {
