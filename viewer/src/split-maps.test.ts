@@ -367,7 +367,8 @@ test('a pasted point takes its person without their map, and nobody in a race', 
   await g.run(3);
   assert.deepEqual(g.x(), [3000, 500]);
   assert.deepEqual(g.world.told, ['There']);
-  assert.equal(g.maps.state[1]!.asked, true);
+  assert.deepEqual(g.people.map((p) => g.maps.asked(p.seat)), [false, true]);
+  assert.equal(g.maps.busy(g.people[1]!.seat), false, 'who is asked drives on');
   g.game.races.racing = true;
   g.maps.teleport(g.people[1]!.seat, -3000, 0, 'Elsewhere');
   await g.run(3);

@@ -397,6 +397,8 @@ export function makeSplitMaps(host: SplitMapsHost) {
   return {
     action,
     say,
+    /** Whether "Teleport too?" waits for an answer of `seat`. */
+    asked: (seat: Seat): boolean => !!halfOf(seat)?.question.open,
     /** Takes `seat` to a point, as the teleport of their own map does. Not in a race, where they have no map either. */
     teleport(seat: Seat, x: number, z: number, label: string): void {
       const half = halfOf(seat);

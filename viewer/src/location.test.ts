@@ -135,8 +135,24 @@ describe('a position on a map', () => {
     assert.deepEqual(at(`${lat.toFixed(7)}, ${lon.toFixed(7)}`, { origin: { e0: 0, n0: 0 }, projection: small, mapAt: (x, z) => (x > 100 && z < -100 ? around(x, z) : 'none') }), { x: 300, z: -200, degrees: true, map: 'here' });
   });
 
-  it('is not latitude and longitude: a link, three numbers, whole numbers, more than 90° and the other side of the earth', () => {
-    for (const text of ['https://example.test/?at=46.95,7.44', '46.95, 7.44, 20', '47 7', '95.5, 7.44', '46.95, 190.5', '-46.95, -172.56', '-33.9, 151.2', '0.5, 90.5']) {
+  it('takes whole degrees too', () => {
+    const { e, n } = LV95.fromWgs84({ lat: 47, lon: 8 });
+    const origin = { e0: Math.round(e), n0: Math.round(n) };
+    for (const text of ['47, 8', '47 8']) assert.deepEqual(at(text, { origin, mapAt: around }), { x: 0, z: 0, degrees: true, map: 'here' }, text);
+    assert.equal(at('12 34')?.map, 'none');
+  });
+
+  it('on both sides of the 180th meridian', () => {
+    const projection = { kind: 'tmerc', lat0: -17, lon0: 180, e0: 5_500_000, n0: 5_200_000 } as const;
+    const frame = { origin: { e0: projection.e0, n0: projection.n0 }, projection, mapAt: around };
+    for (const x of [-300, 300]) {
+      const { lat, lon } = tmercConverter(projection).toWgs84({ e: projection.e0 + x, n: projection.n0 });
+      for (const same of [lon, lon > 180 ? lon - 360 : lon]) if (same <= 180) assert.deepEqual({ ...at(`${lat.toFixed(7)}, ${same.toFixed(7)}`, frame), z: 0 }, { x, z: 0, degrees: true, map: 'here' });
+    }
+  });
+
+  it('is not latitude and longitude: a link, three numbers, more than 90° and the other side of the earth', () => {
+    for (const text of ['https://example.test/?at=46.95,7.44', '46.95, 7.44, 20', '95.5, 7.44', '46.95, 190.5', '-46.95, -172.56', '-33.9, 151.2', '0.5, 90.5']) {
       const p = at(text);
       assert.equal(p?.map, 'none', text);
       assert.equal(p?.degrees, false, text);

@@ -18,24 +18,27 @@ const places: Place[] = [
 const country: Place[] = [['Fernwald', k('town'), 90_000, 0, 5]];
 
 /** A game at (0, 0) whose map is 10 km wide; `wait` ends the reading of the places. */
-function setup({ seats = 1, late = false }: { seats?: number; late?: boolean } = {}) {
+function setup({ seats = 1, late = false, pads = false }: { seats?: number; late?: boolean; pads?: boolean } = {}) {
   const index = new PlaceIndex(checkPlaces({ format: PLACES_FORMAT, version: 1, places }), undefined, { file: checkPlaces({ format: PLACES_FORMAT, version: 1, places: country }), reaches: () => false });
   const log: unknown[] = [];
-  const state = { free: true, busy: false, racing: false };
+  const state = { free: true, busy: false, run: undefined as object | undefined, disposed: false };
   let wait = (): void => undefined;
   const read = late ? new Promise<void>((done) => (wait = done)) : Promise.resolve();
   // (on the split screen the first one plays with a gamepad)
-  const people = Array.from({ length: seats }, (_, i) => ({ desktop: { hasKeys: i === seats - 1 }, walker: { position: new Vector3() } }));
-  const page = new EventTarget();
+  const people = Array.from({ length: seats }, (_, i) => ({ desktop: { hasKeys: !pads && i === seats - 1 }, walker: { position: new Vector3() } }));
+  const body = {};
+  const inGame = {};
+  const page = Object.assign(new EventTarget(), { body, activeElement: body as object | null });
   const gone = new AbortController();
   makeGamePaste({
     page,
+    container: { contains: (el: object) => el === inGame },
     game: {
-      disposed: false,
+      get disposed() { return state.disposed; },
       scenery: { origin: { e0: 2_600_000, n0: 1_200_000 } },
       worldPkg: { manifest: { map: {} } },
       nav: { placeIndex: late ? undefined : index, searchOnMap: (text: string) => log.push(['map', text]) },
-      races: { get racing() { return state.racing; } },
+      races: { get run() { return state.run; } },
       seats: people,
     },
     projection: () => undefined,
@@ -56,7 +59,7 @@ function setup({ seats = 1, late = false }: { seats?: number; late?: boolean } =
     await new Promise((r) => setTimeout(r));
     return { taken: e.defaultPrevented, did: [...log] };
   };
-  return { paste, state, log, wait: () => wait(), gone };
+  return { paste, state, log, wait: () => wait(), gone, page, inGame };
 }
 
 test('coordinates of the map, a link and latitude with longitude teleport there, also to an area that is not loaded', async () => {
@@ -102,11 +105,42 @@ test('a paste into a field, over a covered game or after the end of the game is 
 test('in a race it teleports as the map does, but a name that was looked up before the race does not end it', async () => {
   const g = setup({ late: true });
   assert.deepEqual((await g.paste('Örlau')).did, [t('map.nav.loading')]);
-  g.state.racing = true;
+  g.state.run = {};
   g.wait();
   await new Promise((r) => setTimeout(r));
   assert.deepEqual(g.log, [t('map.nav.loading')]);
   assert.deepEqual((await g.paste('Örlau')).did.at(-1), ['go', 0, 3000, 0, 'Örlau', { aim: 'ground' }]);
+});
+
+test('a race that was restarted while the places were read is not ended; the same attempt is', async () => {
+  for (const again of [true, false]) {
+    const g = setup({ late: true });
+    g.state.run = {};
+    await g.paste('Örlau');
+    if (again) g.state.run = {};
+    g.wait();
+    await new Promise((r) => setTimeout(r));
+    assert.equal(g.log.length, again ? 1 : 2);
+  }
+});
+
+test('a second paste that is nothing takes back the one that waits', async () => {
+  const g = setup({ late: true });
+  await g.paste('Örlau');
+  await g.paste('two\nlines');
+  g.wait();
+  await new Promise((r) => setTimeout(r));
+  assert.deepEqual(g.log, [t('map.paste.nothing')]);
+});
+
+test('what has the focus outside the game keeps its paste, and a game that is gone takes none', async () => {
+  const g = setup();
+  for (const [el, taken] of [[{}, false], [g.inGame, true], [null, true], [g.page.body, true]] as const) {
+    g.page.activeElement = el;
+    assert.equal((await g.paste('Örlau')).taken, taken);
+  }
+  g.state.disposed = true;
+  assert.deepEqual(await g.paste('Örlau'), { taken: false, did: [] });
 });
 
 test('while the places are read a newer paste wins, and an opened menu ends it', async () => {
@@ -127,4 +161,9 @@ test('on the split screen it takes the one who plays with the keyboard, and open
   const { paste } = setup({ seats: 2 });
   assert.deepEqual((await paste('Örlau')).did, [['go', 1, 3000, 0, 'Örlau', { aim: 'ground' }]]);
   assert.deepEqual((await paste('lake')).did, [t('map.paste.nothing')]);
+});
+
+test('on the split screen with two gamepads a paste is nobody\'s; one player with a gamepad still has it', async () => {
+  assert.deepEqual(await setup({ seats: 2, pads: true }).paste('Örlau'), { taken: false, did: [] });
+  assert.equal((await setup({ pads: true }).paste('Örlau')).did.length, 1);
 });

@@ -122,14 +122,16 @@ export interface FoundPosition {
   arrival: Arrival;
 }
 
-/** Latitude and longitude (two numbers, not both whole) in the world's grid; undefined when they cannot be that, or lie too far away for the grid. */
-function fromDegrees({ e: lat, n: lon, above }: PositionInput, text: string, projection: LocalFrame | undefined): PositionInput | undefined {
-  if (above !== undefined || !text.includes('.') || Math.abs(lat) > 90 || Math.abs(lon) > 180) return undefined;
+/** Latitude and longitude (two numbers) in the world's grid; undefined when they cannot be that, or lie too far away for the grid. */
+function fromDegrees({ e: lat, n: lon, above }: PositionInput, projection: LocalFrame | undefined): PositionInput | undefined {
+  if (above !== undefined || Math.abs(lat) > 90 || Math.abs(lon) > 180) return undefined;
   const grid = projection ? tmercConverter(projection) : LV95;
   const p = grid.fromWgs84({ lat, lon });
   // (far away the formulas give a wrong point, which could lie on the map)
   const back = grid.toWgs84(p);
-  return Math.abs(back.lat - lat) < 1e-3 && Math.abs(back.lon - lon) < 1e-3 ? p : undefined;
+  // (179.999° and -180.001° are the same)
+  const turn = Math.abs(((back.lon - lon + 540) % 360) - 180);
+  return Math.abs(back.lat - lat) < 1e-3 && turn < 1e-3 ? p : undefined;
 }
 
 /**
@@ -148,7 +150,7 @@ export function findPosition(text: string, { origin, projection, mapAt }: Positi
   };
   const grid = found(p, false);
   if (grid.map !== 'none' || LINK_AT.test(text)) return grid;
-  const degrees = fromDegrees(p, text, projection);
+  const degrees = fromDegrees(p, projection);
   return degrees ? found(degrees, true) : grid;
 }
 

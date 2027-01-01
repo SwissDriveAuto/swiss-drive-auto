@@ -17,8 +17,9 @@ const MOST_TEXT = 1000;
 const MOST_NAME = 100;
 
 export interface GamePasteHost {
-  /** Gets the `paste` events: the document. */
-  page: EventTarget;
+  /** Gets the `paste` events, and says what has the focus. */
+  page: Pick<Document, 'addEventListener' | 'activeElement' | 'body'>;
+  container: Pick<Node, 'contains'>;
   game: Pick<GameState, 'disposed' | 'scenery' | 'worldPkg' | 'nav' | 'races' | 'seats'>;
   /** The world's own frame; undefined: LV95. */
   projection(): LocalFrame | undefined;
@@ -27,7 +28,7 @@ export interface GamePasteHost {
   allPlaces(): Promise<PlaceIndex | undefined>;
   /** The player plays, and nothing covers the game. */
   free(): boolean;
-  /** `seat` has something open over their part of a split screen, or is on the way of a teleport. */
+  /** `seat` has something open over their part of a split screen (also a question), or is on the way of a teleport. */
   busy(seat: Seat): boolean;
   /** The teleport of the map; on the split screen it takes only `seat`. */
   teleport(seat: Seat, x: number, z: number, label: string, arrival?: Arrival): void;
@@ -65,19 +66,25 @@ export function makeGamePaste(host: GamePasteHost): void {
   /** The number of the last paste: a newer one wins. */
   let last = 0;
 
-  /** Who pastes: on the split screen the first one with keys. */
-  const who = (): Seat => game.seats.find((s) => s.desktop.hasKeys) ?? game.seats[0];
+  /** Who pastes: on the split screen the first one with keys, if somebody has them. */
+  const who = (): Seat | undefined => (game.seats.length > 1 ? game.seats.find((s) => s.desktop.hasKeys) : game.seats[0]);
+
+  /** Nothing outside the game has the focus. (A field in a closed part of the page does not show itself: only what it is in has the focus.) */
+  const hasFocus = (): boolean => {
+    const el = host.page.activeElement;
+    return !el || el === host.page.body || host.container.contains(el);
+  };
 
   async function toPlace(seat: Seat, name: string): Promise<void> {
-    const mine = ++last;
-    const racing = !!game.races?.racing;
+    const mine = last;
+    const attempt = game.races?.run;
     const loading = t('map.nav.loading');
     if (!game.nav?.placeIndex) host.say(seat, loading);
     const places = await host.allPlaces();
     if (mine !== last || game.disposed) return;
     host.unsay(loading);
-    // (meanwhile the player opened something, left, or started a race that this must not end)
-    if (!host.free() || !game.seats.includes(seat) || host.busy(seat) || (!racing && game.races?.racing)) return;
+    // (meanwhile the player opened something, left, or is in another attempt of a race, which this must not end)
+    if (!host.free() || !hasFocus() || !game.seats.includes(seat) || host.busy(seat) || game.races?.run !== attempt) return;
     if (!places) return host.say(seat, game.worldPkg?.manifest.map && game.nav ? game.nav.status() : t('game.map.none'));
     const from = seatPosition(seat);
     const place = places.named(name, from);
@@ -89,15 +96,15 @@ export function makeGamePaste(host: GamePasteHost): void {
   }
 
   function paste(e: ClipboardEvent): void {
-    if (e.defaultPrevented || isField(e.composedPath()[0] ?? e.target) || !host.free() || !game.scenery) return;
+    if (game.disposed || e.defaultPrevented || isField(e.composedPath()[0] ?? e.target) || !hasFocus() || !host.free() || !game.scenery) return;
     const text = e.clipboardData?.getData('text/plain').trim();
     if (!text || text.length > MOST_TEXT) return;
     const seat = who();
-    if (host.busy(seat)) return;
+    if (!seat || host.busy(seat)) return;
     e.preventDefault();
+    last++;
     const at = pastedPosition(text, { origin: game.scenery.origin, projection: host.projection(), mapAt: host.mapAt });
     if (at) {
-      last++;
       if (at.map === 'none') host.say(seat, t('map.noMapThere'));
       else host.teleport(seat, at.x, at.z, '', at.arrival);
       return;
@@ -107,5 +114,5 @@ export function makeGamePaste(host: GamePasteHost): void {
     else host.say(seat, t('map.paste.nothing'));
   }
 
-  host.page.addEventListener('paste', (e) => paste(e as ClipboardEvent), { signal: host.signal });
+  host.page.addEventListener('paste', paste, { signal: host.signal });
 }
