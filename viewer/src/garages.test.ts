@@ -9,6 +9,7 @@ import { Garages } from './garages.ts';
 import { EYE_HEIGHT, nearOf } from './game-seat.ts';
 import { RoadNetwork } from './roadnet.ts';
 import { VIEW_ANGLE, viewAngle } from './split-layout.ts';
+import type { TrainRide } from './train-ride.ts';
 import { Walker } from './walker.ts';
 import { CompositeWorld } from './world.ts';
 
@@ -487,11 +488,16 @@ test('the near plane of who flies is 0.5 m outside of garages, and comes down to
     before = now;
   }
   assert.ok(before < 0.2, `${before}`);
-  // on foot, in a vehicle and on a train it is as it was
+  // on foot, in a vehicle and on a train it is as it was, also at that wall
+  const { position } = flyingCamera(s, end, low, 2, VIEW_ANGLE);
   const camera = new PerspectiveCamera(VIEW_ANGLE, 2);
+  camera.position.copy(position);
   const walker = new Walker(s.world);
-  assert.equal(nearOf({ camera, walker, driving: undefined, ride: undefined }, s.garages), 0.1);
-  assert.equal(nearOf({ camera, walker, driving: s.d, ride: undefined }, s.garages), s.d.active ? 0.2 : 0.1);
+  walker.position.set(position.x, low, position.z);
+  const seat = { camera, walker, driving: undefined, ride: undefined };
+  assert.equal(nearOf(seat, s.garages), 0.1);
+  assert.equal(nearOf({ ...seat, driving: { active: true } as Driving }, s.garages), 0.2);
+  assert.equal(nearOf({ ...seat, ride: {} as TrainRide }, s.garages), 0.5);
 });
 
 test('a flight at one garage does not build another one far away', () => {
