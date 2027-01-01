@@ -20,7 +20,7 @@ import type { GameOpenPicture } from './game-open-picture.ts';
 import type { GameOptions } from './game-options.ts';
 import type { GamePause } from './game-pause.ts';
 import type { makeRaceDialogs } from './game-race-dialogs.ts';
-import { seatFlies, seatPosition, type Seat } from './game-seat.ts';
+import { nearOf, seatFlies, seatPosition, type Seat } from './game-seat.ts';
 import type { DrawnPixels, GameSettings } from './game-settings.ts';
 import type { makeGameSplit } from './game-split.ts';
 import type { makeSplitRace } from './split-race.ts';
@@ -194,9 +194,9 @@ export function makeGameFrame(host: GameFrameHost) {
     }
   }
 
-  /** A far-reaching view needs a larger near plane while flying, to keep depth precision. */
-  function setNear({ camera, walker, driving, ride }: Seat): void {
-    const near = walker?.fly || ride ? 0.5 : driving?.active ? 0.2 : 0.1;
+  function setNear(s: Seat): void {
+    const { camera } = s;
+    const near = nearOf(s);
     if (camera.near === near) return;
     camera.near = near;
     camera.updateProjectionMatrix();

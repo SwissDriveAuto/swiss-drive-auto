@@ -84,3 +84,8 @@ export const othersVehicles = (seats: readonly Seat[], seat: Seat): Vector3[] =>
 
 /** Where the person is: the vehicle while driving, else the feet (the camera's, before the walker is there); or where the picture was taken that is opened. */
 export const seatPosition = (s: Seat): Vector3 => s.view?.position ?? (s.driving?.active ? s.driving.vehicle.position : (s.walker?.position ?? s.rig.position));
+
+/** Nothing nearer than this to the camera of `s` is drawn, m: a far-reaching view needs more while flying, to keep depth precision. */
+export function nearOf({ walker, driving, ride }: Pick<Seat, 'walker' | 'driving' | 'ride'>): number {
+  return walker?.fly || ride ? 0.5 : driving?.active ? 0.2 : 0.1;
+}
