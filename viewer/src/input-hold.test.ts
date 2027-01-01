@@ -195,3 +195,15 @@ describe('VR controllers while held', () => {
     assert.equal(xr.move.x, 1);
   });
 });
+
+it('a second hold beside the first is known, until one of them is released', () => {
+  const hold = new InputHold(() => undefined);
+  const jump = hold.hold();
+  assert.equal(hold.several, false);
+  const screen = hold.hold();
+  assert.equal(hold.several, true);
+  screen();
+  assert.equal(hold.several, false);
+  jump();
+  assert.equal(hold.held, false);
+});

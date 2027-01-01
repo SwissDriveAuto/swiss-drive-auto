@@ -326,7 +326,8 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   const somethingOpen = (): boolean => boardDialog.isOpen || !!playersDialog?.isOpen || split.dialog.isOpen || splitRace.result.isOpen || !!game.nav?.mapOpen || settingsPage.isOpen || menu.isOpen;
   /** A press that waited for a jump may act: one person plays (else its key may be somebody else's by then), and nothing is open. */
   const takesLateKeys = (): boolean => !split.on && !confirmDialog.isOpen && !somethingOpen();
-  keyboard.waitsFor = () => (takesLateKeys() ? jumps.keysWaitFor : undefined);
+  // (a key pressed on a host's own screen is for that screen)
+  keyboard.waitsFor = () => (takesLateKeys() && !inputHold.several ? jumps.keysWaitFor : undefined);
 
   // before the settings page: its keys come first while it is open
   const confirmDialog = new ConfirmDialog();
