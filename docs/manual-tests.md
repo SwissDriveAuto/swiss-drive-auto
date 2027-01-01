@@ -391,6 +391,8 @@ Choose places that you know. Compare with the real road or with an official map.
 | J95 | Open the garage of J93 on a map with walls beside the roads. Drive in from the street, then look at the ends of the walls nearby. | No wall of the map stands in the way in. The other walls are whole, and their ends are closed. |
 | J96 | Drop the zip of an object with a garage on the game ([how to write one](make-an-object.md#an-underground-garage)). Close the tool with Escape, and drive in. Then remove the object while you stand in the hall, and walk out. | The game takes you to its place. The ramp fits the street and the hall its building. The garage closes only after you have left it. |
 | J97 | Drive the go-kart along a footpath over two or three small bridges, slowly and fast. Then look at one from the side. | It looks like a footbridge: planks, a railing on both sides, clean ends at the banks. You feel no step, and nothing stops you. |
+| J98 | Open the game with `?garages=straight`, then with the garage of J93. Drive in from the street and out again, by day and at night, at high and at lowest quality. | The ramp is as dark as the road before it. Floors look like asphalt and walls like concrete. You see all lines and the low walls. |
+| J99 | Drop the zip of an object whose garage has a level way in ([the second example](make-an-object.md#an-underground-garage)). Drive in, turn around, and drive out slowly. | The edges of the door are calm, near and far. You see no gap beside the door. |
 
 A map built some time ago does not have the newest roads. Build its roads again first: [Rebuild some layers](../tools/blocks/README.md#rebuild-some-layers).
 

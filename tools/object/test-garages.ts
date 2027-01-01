@@ -103,3 +103,13 @@ export const MARKET: { place: ObjectPlace & { height: number }; garage: ObjectGa
     ways: [LEVEL_WAY],
   },
 };
+
+/** The car park of the market behind the wall of a hill, with a second hall below it: x goes out to the open ground at 30, and the floor of the first hall is 10 m deep. */
+export const HILL_HALLS = {
+  ...MARKET,
+  garage: {
+    ...MARKET.garage,
+    floors: [MARKET.garage.floors[0]!, { ...MARKET.garage.floors[0]!, depth: 3, clear: 2.4, rows: [] }],
+    ramps: [{ from: [16, -8], to: [-8, -8], width: 4, floor: 1 }],
+  },
+} as const;
