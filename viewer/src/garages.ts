@@ -73,6 +73,20 @@ export interface ObjectsGarage {
   garage: Garage;
 }
 
+interface Door {
+  x: number;
+  z: number;
+  ux: number;
+  uz: number;
+  /** Of the way in front of it, and half of its width, m. */
+  length: number;
+  half: number;
+  /** The outline of its hall, and the heights of the floor and of the ceiling. */
+  hall: Vec2[];
+  low: number;
+  ceiling: number;
+}
+
 interface Slot {
   /** Of a garage that comes with an object. */
   key?: string;
@@ -89,14 +103,19 @@ interface Slot {
   /** Of a garage with a level way in: its halls in world x/z, with the heights of the floor and of the roof. The ground of the map can be lower than that roof. */
   halls: { ring: Vec2[]; outline: number; box: Area; low: number; roof: number }[];
   /** The doors of its level ways, at the edge of a hall, world x/z: (ux, uz) goes out to the street. */
-  doors: { x: number; z: number; ux: number; uz: number; length: number; half: number; hall: Vec2[]; low: number; ceiling: number }[];
+  doors: Door[];
   material: MeshBasicMaterial;
   built?: Built;
   age: number;
 }
 
-/** Where the chase camera of a vehicle is: in the hall with it, in a hall or its door behind it (or before it) in a level way, or elsewhere. */
-export type CameraPlace = 'hall' | 'door' | undefined;
+/** The chase camera is at the door of a level way, or in the hall behind it, and its vehicle in that way or already out of it: how high the camera may be. */
+export interface AtDoor {
+  readonly door: object;
+  readonly highest: number;
+}
+/** Where the chase camera of a vehicle is: in a hall with it, at a door, or elsewhere. */
+export type CameraPlace = 'hall' | AtDoor | undefined;
 
 /** What a vehicle and its camera need to know of what is below the ground. */
 export interface Underground {
@@ -113,11 +132,11 @@ export interface Underground {
   /** How far one sees from a point in a garage towards another, 0 … 1. `near`: a place in or at the garage, when `from` can be out of it. */
   sight(from: Vector3, to: Vector3, near?: Vector3): number;
   /**
-   * The highest place for a camera at `eye`, in a hall or just before its door, while its vehicle at `at` is in the level way in
-   * front of that door; undefined: the camera is free. `was`: where the camera was a frame ago. Once in the `door` it stays there also when
-   * the vehicle has left the way, and it gets into the hall only through a door, not through the wall beside it.
+   * Whether a camera at `eye` is in a hall or just before its door, while its vehicle at `at` is in the level way in front of that door.
+   * `was`: where the camera was a frame ago. Once at a door it stays so also when the vehicle has left the way, until the camera is
+   * out too; and it gets into the hall only through the door, not through the wall beside it.
    */
-  doorLimit(at: Vector3, eye: Vector3, was: CameraPlace): number | undefined;
+  atDoor(at: Vector3, eye: Vector3, was: CameraPlace): AtDoor | undefined;
 }
 
 const boundsOf = (points: readonly Vec2[]) => ({
@@ -608,16 +627,17 @@ export class Garages implements Underground {
     to.set(at.x, y, at.z);
   }
 
-  doorLimit(at: Vector3, eye: Vector3, was: CameraPlace): number | undefined {
+  atDoor(at: Vector3, eye: Vector3, was: CameraPlace): AtDoor | undefined {
     for (const s of this.slots) for (const d of s.doors) {
+      const stays = typeof was === 'object' && was.door === d;
       const out = (p: Vector3): number => (p.x - d.x) * d.ux + (p.z - d.z) * d.uz;
       const inWay = (p: Vector3): boolean => Math.abs((p.z - d.z) * d.ux - (p.x - d.x) * d.uz) <= d.half;
       // (a little of the hall too: no gap between its ceiling and the way)
-      if (was !== 'door' && !(inWay(at) && out(at) > -0.5 && out(at) <= d.length && at.y > d.low - BELOW && at.y < d.ceiling)) continue;
+      if (!stays && !(inWay(at) && out(at) > -0.5 && out(at) <= d.length && at.y > d.low - BELOW && at.y < d.ceiling)) continue;
       const before = out(eye);
-      if (before >= BEFORE_DOOR || !(before > 0 ? was === 'door' || inWay(eye) : was && insideRings([d.hall], eye.x, eye.z))) continue;
+      if (before >= BEFORE_DOOR || !(before > 0 ? stays || inWay(eye) : was && insideRings([d.hall], eye.x, eye.z))) continue;
       const room = Math.max(0, before / BEFORE_DOOR);
-      return d.ceiling - UNDER_CEILING + (UNDER_CEILING * room) / (1 - room);
+      return { door: d, highest: d.ceiling - UNDER_CEILING + (UNDER_CEILING * room) / (1 - room) };
     }
     return undefined;
   }

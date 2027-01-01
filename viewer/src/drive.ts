@@ -130,6 +130,7 @@ export class Driving {
   private readonly probeLow = new Vector3();
   private readonly probeHigh = new Vector3();
   private camReady = false;
+  /** Where the chase camera was in the frame before, for the door of a garage. */
   private camPlace: CameraPlace;
   /** The level of the chase camera over or in a tunnel: its vehicle's, and where the vehicle last had it (the camera comes there after it). */
   private camLevel: Level | undefined;
@@ -673,8 +674,8 @@ export class Driving {
     const inside = !!underground?.holds(p.x, p.y, p.z);
     const ceiling = inside ? underground!.ceilingAt(tx, tz, ty) : undefined;
     // through a level way the camera follows under the ceiling of the hall until it is out of the door, too: not over the roof
-    const door = ceiling === undefined && (inside || this.camPlace === 'door') ? underground?.doorLimit(p, this.cam, this.camPlace) : undefined;
-    this.camPlace = ceiling !== undefined ? 'hall' : door !== undefined ? 'door' : undefined;
+    const door = ceiling === undefined && (inside || typeof this.camPlace === 'object') ? underground?.atDoor(p, this.cam, this.camPlace) : undefined;
+    this.camPlace = ceiling === undefined ? door : 'hall';
     // never below the terrain (or a bridge deck) under the camera;
     // in a tunnel: under its roof, and the walls (in the camera obstacles) stop it below
     const tube = v.level === 'tunnel' ? this.world.roads.tubeAt(p.x, p.z, p.y + 0.5) : undefined;
@@ -688,17 +689,17 @@ export class Driving {
     } else {
       const { x, z } = this.cam;
       // (in a hall behind its vehicle: over the floor, not over the roof)
-      const y = door === undefined ? this.cam.y : p.y;
+      const y = door ? p.y : this.cam.y;
       // over a tunnel that the vehicle has left (or not reached) the camera is still on the level the vehicle had there
       const behind = this.world.roads.tubeAt(x, z, y, 1.5, true);
       const g = this.groundAt(x, z, behind && !this.camLevel ? p.y : y, this.camLevel, this.camLevel === 'tunnel');
       if (g !== undefined && this.cam.y < g + 0.8) this.cam.y = g + 0.8;
     }
-    const below = inside || door !== undefined ? underground : undefined;
+    const below = inside || door ? underground : undefined;
     if (below) {
       // in a garage: straight back to the first wall or ceiling, and never close under a ceiling
       const from = new Vector3(tx, ty, tz);
-      const highest = ceiling === undefined ? door : ceiling - UNDER_CEILING;
+      const highest = ceiling === undefined ? door?.highest : ceiling - UNDER_CEILING;
       if (highest !== undefined) this.cam.y = Math.min(this.cam.y, highest);
       // (the low line, too: over the parapet of a ramp one would see the look point, and not the car)
       const low = new Vector3(tx, p.y + 0.4, tz);

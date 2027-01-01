@@ -237,9 +237,11 @@ for (const [name, ground] of GROUNDS) test(`a level way in at ${name}: a car dri
   assert.ok(Math.abs(s.d.car.position.y - s.terrain(x, z)) < 0.05);
 });
 
-for (const [name, ground] of GROUNDS) test(`a level way in at ${name}: the camera comes through the door behind the vehicle, not over the roof`, () => {
+/** Another level way, on the other side and into the lower hall. */
+const twoDoors = { ...HILL_HALLS, garage: { ...HILL_HALLS.garage, ways: [{ shape: 'level', from: [-38, 0], to: [-30, 0], width: 6, floor: 1 }, ...HILL_HALLS.garage.ways] } } as const;
+for (const [name, ground, def] of [...GROUNDS.map((g) => [...g, HILL_HALLS] as const), ['a garage with two doors', (x: number) => (x < -30 ? -13.05 : -10.05), twoDoors] as const]) test(`a level way in at ${name}: the camera comes through the door behind the vehicle, not over the roof`, () => {
   for (const kind of ['car', 'bike', 'kart'] as const) for (const speed of [2, 5, 12]) {
-    const s = scene(HILL_HALLS, ground);
+    const s = scene(def, ground);
     s.d.kind = kind;
     const v = s.d.vehicle;
     const [[ax, az], [bx, bz]] = [s.toWorld(10, 12), s.toWorld(60, 12)];
