@@ -3716,6 +3716,12 @@ export class WorldStreamer implements Scenery {
     return this.objectTiles.filter((t) => boxDistanceXz(t.box, x, z) <= DRIVE_LINES_REACH);
   }
 
+  /** Whether the declared rail files that could clear space for nearby obstacles have been applied. */
+  railsKnownAt(x: number, z: number): boolean {
+    const m = this.manifest;
+    return (m.rails?.files ?? []).every((f) => this.railFiles.get(f) || !nearBox(blockFileArea(m, f), x, z, DRIVE_LINES_REACH + BALLAST_HALF));
+  }
+
   /** Whether what stands near (x, z) is the package's: false while a file of the street objects, or one of the tunnels and rails that keep places clear, is not loaded, and where one, or the land cover that places the parked cars, lamps and trees, is missing or cannot be read. */
   objectsKnownAt(x: number, z: number): boolean {
     if (this.clearingsAwaitedAt(x, z).length) return false;

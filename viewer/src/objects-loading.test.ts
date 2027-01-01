@@ -171,7 +171,11 @@ test('a realistic race can start once nearby files are ready, even if another bl
     answerLocal(bytes(file));
     await frames();
     assert.deepEqual([drivable(w).ok, w.objectsKnownAt(500, 500)], [true, true]);
-    if (layer === 'rails') assert.ok(w.rails?.onBallast(500, 500, 1));
+    if (layer === 'rails') {
+      assert.ok(w.rails?.onBallast(500, 500, 1));
+      assert.equal(w.railsKnownAt(500, 500), true);
+      assert.equal(w.railsKnownAt(990, 500), false);
+    }
     assert.deepEqual([w.drivableAt(990, 500).ok, w.objectsKnownAt(990, 500)], [false, false], 'an adjacent block can clear obstacles at the edge');
     await frames(10500);
     assert.deepEqual([w.drivableAt(990, 500).ok, w.objectsKnownAt(990, 500)], [true, false]);
@@ -179,6 +183,7 @@ test('a realistic race can start once nearby files are ready, even if another bl
     answerRemote();
     await frames();
     assert.equal(w.objectsKnownAt(990, 500), true);
+    if (layer === 'rails') assert.equal(w.railsKnownAt(990, 500), false, 'a missing rail file does not contribute its ballast');
   });
 });
 

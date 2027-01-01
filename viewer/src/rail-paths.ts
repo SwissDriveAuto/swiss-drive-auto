@@ -130,6 +130,16 @@ export function partsOf(t: Track): [from: number, to: number][] {
   return cuts.slice(1).flatMap((b, i): [number, number][] => (b - cuts[i]! < 0.02 ? [] : [[cuts[i]!, b]]));
 }
 
+/** The horizontal segments whose ballast keeps parked cars and lamps away. */
+export function* ballastSegments(t: Track): IterableIterator<readonly [number, number, number, number]> {
+  for (const [a, b] of partsOf(t)) {
+    if (spanAt(t.spans, (a + b) / 2)) continue;
+    const q = placeOn(t, a);
+    const r = placeOn(t, b);
+    yield [q.x, q.z, r.x, r.z];
+  }
+}
+
 /** The squares in which `RailNet.onBallast` looks tracks up, m. */
 const CELL = 32;
 
@@ -178,10 +188,7 @@ export class RailNet {
     if (this.laid < this.tracks.length) {
       const all = this.ballast;
       for (const t of this.tracks.slice(this.laid))
-        for (const [a, b] of partsOf(t)) {
-          if (spanAt(t.spans, (a + b) / 2)) continue;
-          const [q, r] = [placeOn(t, a), placeOn(t, b)];
-          const p = [q.x, q.z, r.x, r.z] as const;
+        for (const p of ballastSegments(t)) {
           const from = (a: number, b: number): number => Math.floor((Math.min(a, b) - 5) / CELL);
           const to = (a: number, b: number): number => Math.floor((Math.max(a, b) + 5) / CELL);
           for (let cx = from(p[0], p[2]); cx <= to(p[0], p[2]); cx++)

@@ -74,6 +74,23 @@ describe('the build of a run', () => {
     assert.deepEqual(map[0]!.groups, objects['2592-1200'], 'the map keeps its id');
   });
 
+  it('distinguishes different ballast and runs that drove with unread rails, only in realistic races', () => {
+    const current = [block('2592-1200', { ...IDS, rails: 'bbbb0001' })];
+    const before = [block('2592-1200', { ...IDS, rails: 'bbbb0002' })];
+    const r = new RunBuildRecorder();
+    r.add(0, 0, STAMP.origin, current, true, false);
+    r.add(50, 0, STAMP.origin, current);
+    const build = mapBuild(current);
+    assert.deepEqual(r.build, A, 'loses the rails id even on a map with no mapped street objects');
+    for (const other of [A, r.build, mapBuild(before)]) {
+      assert.equal(compareBuilds(other, build, realistic), 'other');
+      assert.equal(compareBuilds(other, build, arcade), 'same');
+    }
+    const withoutObjects = new RunBuildRecorder();
+    withoutObjects.add(0, 0, STAMP.origin, current, false, true);
+    assert.deepEqual(withoutObjects.build, build, 'loaded rails keep their own id');
+  });
+
   it('takes broken entries of a manifest as not there', () => {
     const good = map[0]!;
     const { area: _, ...noArea } = good;
