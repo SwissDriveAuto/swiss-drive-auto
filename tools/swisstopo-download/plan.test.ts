@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { cantonArea } from './area.ts';
-import { CANTON_API, mockApi, ROOT } from './mock-api.ts';
+import { lv95ToWgs84 } from '../lib/lv95.ts';
+import { sheetRect } from '../lib/map-sheets.ts';
+import { cantonArea, rectArea } from './area.ts';
+import { CANTON_API, FILES, mockApi, ROOT } from './mock-api.ts';
 import { newestPerTile, pickAsset, planDataset, tileKey } from './plan.ts';
-import { PROFILES } from './profiles.ts';
+import { BUILDINGS_2_COLLECTION, BUILDINGS_COLLECTION, PROFILES } from './profiles.ts';
 import { sha256FromMultihash, type StacItem } from './stac.ts';
 
 const noRetry = { retries: 0 };
@@ -66,6 +68,32 @@ test('planDataset falls back to the next source when a collection is missing', a
   assert.equal(plan.collection, 'ch.swisstopo.swissbuildings3d_2');
   assert.deepEqual(plan.files.map((f) => f.asset), ['swissbuildings3d_2_2023-05_9999-11_2056_5728.dxf.zip']);
   assert.match(plan.notes.join(), /swissbuildings3d_3_0 not found/);
+});
+
+test('planDataset takes the older buildings for the sheets without CityGML, and for those beside one', async () => {
+  // a row of sheets from the west: only the first two have no CityGML
+  const row = ['1264-11', '1264-12', '1264-21', '1264-22', '1265-11'];
+  const sheets = (collection: string, prefix: string, suffixes: (sheet: string) => string[]): StacItem[] =>
+    row.map((sheet) => {
+      const r = sheetRect(sheet)!;
+      const [a, b] = [lv95ToWgs84({ e: r.minE + 50, n: r.minN + 50 }), lv95ToWgs84({ e: r.maxE - 50, n: r.maxN - 50 })];
+      const id = `${prefix}_${sheet}`;
+      return { id, bbox: [a.lon, a.lat, b.lon, b.lat], properties: { datetime: '2023-01-01T00:00:00Z' }, assets: Object.fromEntries(suffixes(sheet).map((s) => [`${id}_2056_5728${s}`, { href: `${FILES}/${collection}/${id}${s}`, 'geoadmin:variant': 'tiled', 'file:size': 9 }])) };
+    });
+  const api = mockApi(3, {
+    [BUILDINGS_COLLECTION]: sheets(BUILDINGS_COLLECTION, 'swissbuildings3d_3_0_2023', (s) => (row.indexOf(s) < 2 ? ['.gdb.zip'] : ['.gdb.zip', '.citygml.zip'])),
+    [BUILDINGS_2_COLLECTION]: sheets(BUILDINGS_2_COLLECTION, 'swissbuildings3d_2_2021-09', () => ['.dxf.zip']),
+  });
+  const buildings = PROFILES.canton!.datasets.find((d) => d.name === 'buildings')!;
+  const files = async (from: string, to: string) => {
+    const rect = { ...sheetRect(from)!, maxE: sheetRect(to)!.maxE };
+    const plan = await planDataset(buildings, rectArea('x', rect), { fetch: api.fetch, stacRoot: ROOT, retry: noRetry, concurrency: 2 });
+    return plan.files.map((f) => `${f.item.slice(-7)}${f.asset.includes('dxf') ? ' dxf' : ''}`);
+  };
+  assert.deepEqual(await files('1264-12', '1265-11'), ['1264-21', '1264-22', '1265-11', '1264-12 dxf', '1264-21 dxf']);
+  // what lies beside the area counts too
+  assert.deepEqual(await files('1264-21', '1264-22'), ['1264-21', '1264-22', '1264-21 dxf']);
+  assert.deepEqual(await files('1264-22', '1265-11'), ['1264-22', '1265-11']);
 });
 
 test('planDataset picks the newest national file', async () => {
