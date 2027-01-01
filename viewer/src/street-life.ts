@@ -926,6 +926,8 @@ export class StreetLife implements TrunkSource {
 
   /** Signs and bins that a driving player runs into fall over, and lie there. Whether one falls now. */
   runInto(players: readonly { focus: Point3Like; drives: boolean }[], now: number): boolean {
+    // (in a pause the time stands still: what hangs in mid-fall needs no new shadow in every frame)
+    const still = now === this.now;
     this.now = now;
     for (let i = 0; i < players.length; i++) {
       const { focus, drives } = players[i]!;
@@ -945,7 +947,7 @@ export class StreetLife implements TrunkSource {
             this.falling = now + FALL_MS;
           }
     }
-    if (now > this.falling + 100) return false;
+    if (still || now > this.falling + 100) return false;
     for (const c of this.circles) this.lean(c);
     return true;
   }

@@ -109,6 +109,20 @@ test('a sign falls the way that the vehicle goes, and lies on the ground', () =>
   assert.ok(top(5000).distanceTo(down) < 1e-6, 'it stays there');
 });
 
+test('a sign that hangs in mid-fall during a pause asks for no new shadows until time goes on', () => {
+  const life = new StreetLife();
+  life.update([new Vector3(0, 12, 0)], 'high', { roads: corner(), ground: beside, terrain: () => 10, version: () => 1 }, 0);
+  const mesh = life.root.children.find((c) => c.name === 'road-signs') as InstancedMesh;
+  const sign = new Vector3().setFromMatrixPosition(new Matrix4().fromArray(mesh.instanceMatrix.array));
+  let now = 1000;
+  let x = sign.x - 10;
+  const step = (ms: number, m: number): boolean => life.runInto([{ focus: new Vector3((x += m), 10, sign.z), drives: true }], (now += ms));
+  while (!step(50, 1)) assert.ok(x < sign.x + 10, 'it is run into');
+  assert.deepEqual([step(0, 0), step(0, 0)], [false, false]);
+  assert.equal(step(50, 0), true, 'it goes on falling');
+  assert.equal(step(FALL_MS + 200, 0), false);
+});
+
 test('the small things are a choice, are not there at low quality, and give way to a vehicle that drives', () => {
   const life = new StreetLife();
   const src = { roads: corner(), ground: beside, terrain: () => 10, version: () => 1 };
