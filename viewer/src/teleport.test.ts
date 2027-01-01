@@ -616,6 +616,17 @@ describe('teleporter', () => {
     assert.match(log.notes.at(-1)!, /could not be loaded/);
   });
 
+  it('a far point that never loads: a vehicle comes back at its height, so on the bridge where it was', async () => {
+    const { h, log, me } = farHost('drive');
+    me.y = 140;
+    const t = new Teleporter(h);
+    const done = t.go(20000, 0);
+    t.update(0);
+    t.update(TELEPORT.farHoldMs + 1);
+    assert.equal(await done, false);
+    assert.deepEqual([log.placed.at(-1)!.how, log.placed.at(-1)!.y], ['back', 140]);
+  });
+
   it('a far point that never loads, chosen before the place of the flight was loaded: back there, and down to the right height', async () => {
     const { h, me, state } = farHost('fly');
     h.bound = (x) => (x <= 5000 && !state.loaded ? 180 : undefined);

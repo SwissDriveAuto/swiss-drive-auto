@@ -116,6 +116,8 @@ describe('a teleport with the car to a road at a building', () => {
     const { arrive } = setup([line(110, EAST), line(GROUND, NORTH)], undefined);
     assert.equal(arrive(0.5, 0), 110);
     assert.equal(arrive(0.2, 6), GROUND);
+    // (on the lower road, and its lane is nearer to the middle of the bridge)
+    for (const z of [0.5, -0.5, 1.2]) assert.equal(arrive(0, z), GROUND, `${z} m from the crossing`);
   });
 
   it('without a building all is as before', () => {

@@ -52,8 +52,8 @@ export function teleportWorld(d: TeleportWorldDeps): Pick<TeleportHost, 'ready' 
       road(x, z, reach, yaw) {
         const roads = d.roads();
         const hit = roads?.nearest(x, z, reach, yaw);
-        // (a bridge says its height: another road can cross under the lane, nearer to it than the middle of the bridge)
-        return hit && { ...inLane(hit), ...(hit.segment.carried && !hit.segment.tunnel ? { y: roads!.heightOn(hit.segment, hit.t) } : {}) };
+        // (with its height: another road can cross over or under the lane, nearer to it than the middle of this one)
+        return hit && { ...inLane(hit), y: roads!.heightOn(hit.segment, hit.t) };
       },
       deck(x, z, above, yaw) {
         const roads = d.roads();

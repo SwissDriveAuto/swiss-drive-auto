@@ -323,7 +323,8 @@ export class Driving {
     // (from a roof, for example after a crash: back onto it)
     const roof = nearY === undefined ? undefined : this.vehicle.roof.heightAt(x, nearY, z);
     this.vehicle.place(x, z, yaw, (roof ?? y) + 0.3, to);
-    if (on?.segment.carried) this.ontoDeck(near);
+    // (never at the start of a race, which knows no height: there every vehicle stands where it always stood, and none a little before another)
+    if (nearY !== undefined && on?.segment.carried) this.ontoDeck(near);
     this.camReady = false;
   }
 

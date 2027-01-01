@@ -18,7 +18,6 @@ function setup(kind: VehicleKind, lines: RoadCentreline[]) {
 }
 const WAYS = {
   'a teleport to a height': (d: Driving, x: number, z: number, yaw: number) => d.placeBack(x, 10, z, yaw),
-  'a teleport to a point': (d: Driving, x: number, z: number, yaw: number) => d.placeClear(x, z, yaw),
   'the reset key': (d: Driving, x: number, z: number, yaw: number) => {
     d.vehicle.place(x, z, yaw, 10.3);
     d.reset();
@@ -38,6 +37,15 @@ describe('a vehicle at the end of a bridge', () => {
             assert.ok(p.z <= 0 && p.z > -4.5, `near the place: ${p.z}`);
           }
       });
+
+  it('stands at the start of a race exactly where the race says, whatever it is: nobody gets a head start', () => {
+    for (const z of [-0.05, -0.4, -1, -2, -30])
+      for (const kind of ['car', 'bike', 'kart'] as const) {
+        const d = setup(kind, [STOPS]);
+        d.placeClear(1.75, z, 0);
+        assert.deepEqual([d.vehicle.position.x, d.vehicle.position.z], [1.75, z], `${kind} at ${z}`);
+      }
+  });
 
   it('stays where it is put in the middle of a bridge, and where the road goes on', () => {
     const on = (lines: RoadCentreline[], z: number) => {
@@ -75,6 +83,20 @@ describe('the reset key where a road crosses under a bridge', () => {
       assert.equal(reset(0, 2, 0), 0, 'the middle of the bridge is nearer');
       assert.equal(reset(30, 0.5, 0), 0);
     });
+
+  it('keeps the vehicle on its level in the middle of a junction, where the roads end some metres away', () => {
+    // (flat: a junction of four roads 10 m over the ground, or one on the ground, and a road that crosses over or under it)
+    const level = (y: number) => [line(y, 0, -60, 0, -7), line(y, 0, 7, 0, 60), line(y, -60, 0, -7, 0), line(y, 7, 0, 60, 0)];
+    const patch = (y: number) => ({ points: [0, y, 0, 7, y, 7, 7, y, -7, -7, y, -7, -7, y, 7] });
+    for (const [own, other] of [[10, 0], [0, 10]] as const)
+      for (const [x, z] of [[0, 0], [1, 0.5], [-1.5, 2], [2.5, -2]] as const) {
+        const d = new Driving({ roads: new RoadNetwork([...level(own), line(other, -60, 1, 60, 1)], 32, [patch(own)]), obstacles: { pushOut: () => undefined }, terrainHeightAt: () => 0 });
+        d.vehicle.place(x, z, 0, own + 0.3);
+        assert.equal(d.vehicle.position.y, own);
+        d.reset();
+        assert.ok(Math.abs(d.vehicle.position.y - own) < 0.01, `from ${own} m at ${x}, ${z} to ${d.vehicle.position.y}`);
+      }
+  });
 
   it('puts the motorbike that stands up after a crash where it was', () => {
     const d = setup('bike', lines);
