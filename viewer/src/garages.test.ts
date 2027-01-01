@@ -174,6 +174,47 @@ test('a straight ramp that ends 4 cm before its hall has a floor there', () => {
   }
 });
 
+test('a motorbike drives slowly down the stairs into the hall, and up again to the street', () => {
+  const s = scene('lugano-piazza-castello');
+  s.d.kind = 'bike';
+  const bike = s.d.bike;
+  for (const stair of s.g.stairs!) {
+    const turn = stairFrame(stair);
+    const [x0, y0] = stair.at;
+    const y1 = y0 + stair.size[1];
+    const [flight, door] = [x0 + stair.size[0] / 4, x0 + stair.size[0] / 2];
+    /** Rides at about 10 km/h along points of the stairs, slower in the turn, and gives the height at the end. */
+    const ride = (points: [number, number][], from: number): number => {
+      const way = points.map((p) => turn(p));
+      const ends = way.map(([x, y]) => s.toWorld(x, y));
+      const [[ax, az], [bx, bz]] = [ends[0]!, ends[1]!];
+      s.d.placeAt(ax, az, Math.atan2(ax - bx, az - bz), s.g.height + from);
+      let i = 1;
+      for (let n = 0; n < 60 * 30 && i < ends.length; n++) {
+        const p = bike.position;
+        const [tx, tz] = ends[i]!;
+        if (Math.hypot(tx - p.x, tz - p.z) < (i === ends.length - 1 ? 1.5 : 0.7)) {
+          i++;
+          continue;
+        }
+        const want = Math.atan2(p.x - tx, p.z - tz);
+        const off = Math.atan2(Math.sin(want - bike.yaw), Math.cos(want - bike.yaw));
+        const speed = Math.abs(off) > 0.5 ? 1.2 : 2.8;
+        bike.update(1 / 60, { throttle: bike.speed < speed ? 0.8 : bike.speed > speed + 1 ? -0.5 : 0, steer: Math.max(-1, Math.min(1, -off * 3)), handbrake: false, lean: 0 });
+        assert.ok(!bike.crash, `the motorbike falls at ${s.toLocal(p.x, p.z).map((v) => v.toFixed(1))}`);
+      }
+      assert.equal(i, ends.length, `the motorbike stands at ${s.toLocal(bike.position.x, bike.position.z).map((v) => v.toFixed(1))}, ${(bike.position.y - s.g.height).toFixed(2)} m`);
+      return bike.position.y - s.g.height;
+    };
+    const floor = -s.g.floors[0]!.depth;
+    const down = ride([[flight, y0 - 7], [flight, y0 + 1], [flight, y1 - 1.1], [door, y1 - 0.6], [door, y1 + 5]], 0);
+    assert.ok(Math.abs(down - floor) < 0.1, `in the hall at ${down.toFixed(2)} m`);
+    // (from the landing, straight up)
+    const street = ride([[flight, y1 - 0.9], [flight, y0 + 1], [flight, y0 - 6]], floor);
+    assert.ok(Math.abs(street) < 0.5, `on the street at ${street.toFixed(2)} m`);
+  }
+});
+
 test('a person walks down the stairs to both floors, along the hall, and out by the ramp', () => {
   const s = scene('lugano-piazza-castello');
   const walker = new Walker(s.world);
