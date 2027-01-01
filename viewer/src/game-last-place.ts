@@ -1,4 +1,5 @@
 /** The last place (last-place.ts): the player's place is saved while they play, and the next visit puts them back there. */
+import { waitWhileDrawn } from './drawn-wait.ts';
 import type { Group, WebGLRenderer } from 'three';
 import type { Benchmark } from './benchmark-run.ts';
 import type { ActionId } from './bindings.ts';
@@ -19,7 +20,7 @@ const PLACE_WAIT_MS = 30_000;
 export interface GameLastPlaceHost {
   /** Where the place is kept; undefined: nowhere. */
   store: LastPlaceStore | undefined;
-  game: Pick<GameState, 'loaded' | 'worldPkg' | 'walker' | 'driving' | 'races' | 'designer' | 'ride' | 'seats'>;
+  game: Pick<GameState, 'disposed' | 'loaded' | 'worldPkg' | 'walker' | 'driving' | 'races' | 'designer' | 'ride' | 'seats'>;
   signal: AbortSignal;
   renderer: WebGLRenderer;
   /** At the feet of the player. */
@@ -59,7 +60,7 @@ export function makeGameLastPlace(host: GameLastPlaceHost) {
     if (last.mode === 'fly') return;
     // what the player stands on: the finest ground, the bridges and the tunnels
     const ready = () => w.readyAt(x, z, true) && w.drivableAt(x, z).ok;
-    for (const until = performance.now() + PLACE_WAIT_MS; !ready() && performance.now() < until; ) await new Promise((r) => setTimeout(r, 50));
+    await waitWhileDrawn(PLACE_WAIT_MS, () => game.disposed || ready());
     alive();
     const ground = w.terrainHeightAt(x, z);
     // (nothing to stand on: the player stays in the air there)

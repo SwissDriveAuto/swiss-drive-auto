@@ -3,6 +3,7 @@
  * loaded, puts them down in the vehicle, on foot or in the air, ends a race, and shows the screen of the host while a
  * jump waits (jump-wait.ts) until the picture near the player is finished.
  */
+import { waitWhileDrawn } from './drawn-wait.ts';
 import type { Group, WebGLRenderer } from 'three';
 import { coverScreen } from './cover-screen.ts';
 import { FINISHED_VIEW } from './finished-view.ts';
@@ -26,6 +27,8 @@ export interface GameTeleportHost {
   splash: LoadingScreen;
   /** Stops the keys, the mouse and the pad until the returned function is called. */
   holdInput(): () => void;
+  /** A jump is over (`JumpWaitHost.ended`). */
+  jumpEnded(jump: object): void;
   renderer: WebGLRenderer;
   /** At the feet of the player. */
   rig: Group;
@@ -79,7 +82,10 @@ export function makeGameTeleport({ options, game, renderer, rig, desktop, hud, w
   const jumpWait = new JumpWait({
     open: (label) => (!hasScreen ? coverScreen(options.container, covering ?? '') : covering === undefined ? host.splash.jump!(label) : host.splash.jump!('', covering)),
     holdInput: host.holdInput,
+    ended: host.jumpEnded,
   });
+  /** The last jump that only takes the player somewhere (`to`): nothing goes on by itself after it, such as the start of a race. */
+  let plain: object | undefined;
   /** The jump that waits goes to a block that must be opened first: the opening is this share of its progress. */
   let opens = false;
   const OPENING_SHARE = 0.25;
@@ -103,14 +109,14 @@ export function makeGameTeleport({ options, game, renderer, rig, desktop, hud, w
     return { ...view, ready: view.ready && !joins && !host.drawnObjects().some((s) => s.laying) };
   }
 
-  /** Resolves when the picture near the player is finished, or after `limitMs`. */
+  /** Resolves when the picture near the player is finished, or after `limitMs` in which the page was drawn. */
   async function pictureFinished(limitMs: number, onProgress: (done: number, total: number) => void): Promise<void> {
-    for (const until = performance.now() + limitMs; performance.now() < until && !game.disposed; ) {
+    return waitWhileDrawn(limitMs, () => {
+      if (game.disposed) return true;
       const { ready, done, total } = pictureNear();
       onProgress(done, total);
-      if (ready) return;
-      await new Promise((r) => setTimeout(r, 50));
-    }
+      return ready;
+    });
   }
 
   /** Every frame, after the world has heard where the player is. */
@@ -260,6 +266,7 @@ export function makeGameTeleport({ options, game, renderer, rig, desktop, hud, w
     if (!teleporter) return;
     if (game.nav?.mapOpen) game.nav.toggleMap();
     void go(x, z, { ...arrival, label });
+    if (taken) plain = jumpWait.current;
   }
 
   /** A teleport (teleport.ts `go`); tells the plugins when it arrived. Resolves when the screen of the jump is gone: false when it was refused, or when another one took the player along meanwhile. */
@@ -324,6 +331,10 @@ export function makeGameTeleport({ options, game, renderer, rig, desktop, hud, w
       return teleportHold;
     },
     jumpWait,
+    /** The jump that a key pressed now waits for: the last picture is still there, and the note may name the key already ("F: land"). */
+    get keysWaitFor() {
+      return jumpWait.keepsPicture && jumpWait.current === plain ? plain : undefined;
+    },
     hasScreen,
     cover,
     /** `cover` holds everybody: nothing may drive. */

@@ -80,3 +80,17 @@ test('a vehicle is put on the level of the road that the teleport chose, else on
   }
   assert.deepEqual(put, [['at height', 500, 26, 0, 1], ['clear', 300, 0, 0]]);
 });
+
+test('a key waits only for a jump after which nothing goes on by itself, not for one to the start of a race', () => {
+  const jumps = flying();
+  const keeps = () => {
+    jumps.jumpWait.update(performance.now(), false, 0);
+    return !!jumps.keysWaitFor;
+  };
+  jumps.to(500, 0, 'a place');
+  assert.equal(keeps(), true);
+  void jumps.go(-500, 0, { roads: true });
+  jumps.jumpWait.end();
+  void jumps.go(500, 0, { roads: true });
+  assert.equal(keeps(), false);
+});

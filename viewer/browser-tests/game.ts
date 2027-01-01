@@ -62,11 +62,16 @@ export class Game {
 
   /** Opens the game on the test map and waits until it can be played. */
   async open(at?: Place, query: Record<string, string> = {}): Promise<void> {
-    const params = new URLSearchParams({ quality: 'lowest', ...(at ? { at: this.position(at) } : {}), ...query });
-    for (const [k, v] of [...params]) if (v === '') params.delete(k);
-    await this.page.goto(`http://127.0.0.1:${workerPort(this.worker)}/?${params}`);
+    await this.page.goto(this.address(at, query));
     await this.ready();
     if (at && !at.up) await this.vt((vt) => (vt.walker.fly = false));
+  }
+
+  /** The address of the game on the test map. */
+  address(at?: Place, query: Record<string, string> = {}): string {
+    const params = new URLSearchParams({ quality: 'lowest', ...(at ? { at: this.position(at) } : {}), ...query });
+    for (const [k, v] of [...params]) if (v === '') params.delete(k);
+    return `http://127.0.0.1:${workerPort(this.worker)}/?${params}`;
   }
 
   /** Opens the sample house, without a map. */
@@ -124,6 +129,8 @@ export class Game {
       await this.until('V gets into the vehicle', (vt) => vt.driving?.active);
     }
     await this.vt((vt, p) => vt.placeCar(p.x, -p.y, (-(p.heading ?? 0) * Math.PI) / 180), at);
+    // one frame of the game: the player is where the vehicle is, and no longer at the start of a race they were put away from
+    await this.page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => done())));
   }
 
   /**

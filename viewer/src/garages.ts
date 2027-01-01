@@ -21,6 +21,7 @@ import { frameOf, hasLevelWay, insideRings, MAX_EDGES, MAX_WALLS, openingsOf, ou
 import { garageGeometry, garageMaterial, garageMesh, type GarageGeometry } from './garage-mesh.ts';
 import { goneWalls, type GoneWalls } from './gone-walls.ts';
 import type { NightUniforms } from './headlights.ts';
+import type { PhotoUniforms } from './photo-surfaces.ts';
 import type { WorldPart } from './world.ts';
 import { still } from './still.ts';
 
@@ -33,6 +34,10 @@ const MOVED = 0.015;
 const REACH = 1;
 /** The middle of a vehicle's body over its wheels, m: it meets the low walls, and passes under what a car passes under. */
 const BODY = 1.2;
+/** So far below the ground, m, there is no garage, also where a hill stands over its way in. */
+const DEEPER_THAN_GARAGES = 60;
+/** So far who flies stays from the walls, m. */
+const FLY_ROOM = 0.3;
 /** Something this far under the ground is below it, m. */
 const BELOW = 1.2;
 /** In an opening, something is in the garage from this depth, m. */
@@ -118,7 +123,8 @@ export class Garages implements Underground {
   private due = false;
   /** Those that cannot be built: told once. */
   private readonly bad = new Set<string>();
-  private readonly night: NightUniforms | undefined;
+  /** What all materials of the game share: the light of the night, and the photographed surfaces. */
+  private readonly shared: (NightUniforms & PhotoUniforms) | undefined;
   /** Those that wait to open. */
   private waiting: { key: string | undefined; slot: Slot }[] = [];
   /** Where people are, with their vehicles: at their feet or wheels. */
@@ -134,13 +140,13 @@ export class Garages implements Underground {
   private readonly low = new Vector3();
   private readonly high = new Vector3();
 
-  constructor(garages: readonly Garage[], origin: { e0: number; n0: number }, terrainAt: (x: number, z: number) => number | undefined, night?: NightUniforms) {
+  constructor(garages: readonly Garage[], origin: { e0: number; n0: number }, terrainAt: (x: number, z: number) => number | undefined, shared?: NightUniforms & PhotoUniforms) {
     this.origin = origin;
     this.terrainAt = terrainAt;
     this.root.name = 'garages';
     still(this.root);
     this.fixed = garages;
-    this.night = night;
+    this.shared = shared;
     this.slots = garages.map((garage) => this.slotOf(garage));
   }
 
@@ -162,7 +168,7 @@ export class Garages implements Underground {
           const ring = world(outlines.rings[outline]!);
           return { ring, outline, box: boundsOf(ring), low: garage.height - f.depth, roof: garage.height - f.depth + f.clear + ROOF };
         }) : [],
-        garage, openings, edge: [...openings.flat(), ...middles], material: garageMaterial(lamps, this.night), age: 0, hole: boundsOf(openings.flat()),
+        garage, openings, edge: [...openings.flat(), ...middles], material: garageMaterial(lamps, this.shared), age: 0, hole: boundsOf(openings.flat()),
         x: (box.minX + box.maxX) / 2, z: (box.minZ + box.maxZ) / 2,
         box: { ...box, minY: garage.height - Math.max(...garage.floors.map((f) => f.depth)) - 1 },
       };
@@ -472,6 +478,54 @@ export class Garages implements Underground {
     return this.under(s, x, y, z) && s.built!.floors.groundAt(x, z, y + REACH, REACH + 4) !== undefined;
   }
 
+  /** What who flies lands on near a garage: the roof of a hall that stands out of the ground, else the ground; undefined over an opening. */
+  private cover(x: number, z: number): number | undefined {
+    let roof: number | undefined;
+    for (const s of this.slots) {
+      // (not one far away: it would be built now, in the middle of a flight)
+      if (!within(s.box, x, z, 1) || !this.built(s)) continue;
+      if (within(s.hole, x, z) && insideRings(s.openings, x, z)) return undefined;
+      roof = this.roofOver(s, x, z) ?? roof;
+    }
+    return roof ?? this.terrainAt(x, z);
+  }
+
+  /** One step from `from`, outside of the rooms: it goes down only by an opening, or into a road tunnel; else it ends on the ground or on the roof. */
+  private landFlight(from: Readonly<Vector3>, to: Vector3, tunnel: ((p: Readonly<Vector3>) => boolean) | undefined): void {
+    const start = this.cover(from.x, from.z);
+    // (in the rock already: they come up)
+    if (start !== undefined && from.y <= start - BELOW) return;
+    const n = Math.max(1, Math.ceil(Math.hypot(to.x - from.x, to.z - from.z) / FLY_ROOM));
+    for (let i = 0; i <= n; i++) {
+      const [x, y, z] = [from.x + ((to.x - from.x) * i) / n, from.y + ((to.y - from.y) * i) / n, from.z + ((to.z - from.z) * i) / n];
+      const cover = this.cover(x, z);
+      if (cover === undefined ? !this.flies(x, y, z) : y >= cover) continue;
+      // here it goes under the street: in by an opening, and then not on into the rock, or through the ground
+      const end = this.cover(to.x, to.z);
+      if (end !== undefined && to.y < end && !(cover === undefined && this.flies(to.x, to.y, to.z)) && !tunnel?.(to)) to.y = end;
+      return;
+    }
+  }
+
+  /** Whether who flies at height y is in a garage: also close under a ceiling that is hardly below the street, where a vehicle (`holds`) never is. */
+  private flies(x: number, y: number, z: number): boolean {
+    return this.holds(x, y, z) || (this.ceilingAt(x, z, y) !== undefined && this.at(x, z)!.built!.floors.groundAt(x, z, y + 0.1, REACH + 4) !== undefined);
+  }
+
+  /** The floor under who flies in a garage at height y: also a ramp that is a little higher than they are, but not the floor above the ceiling. */
+  private floorUnder(x: number, y: number, z: number): number | undefined {
+    const floor = this.groundAt(x, z, y, undefined);
+    const ceiling = floor !== undefined && floor > y ? this.ceilingAt(x, z, y) : undefined;
+    return ceiling !== undefined && floor! > ceiling + 0.01 ? this.at(x, z)!.built!.floors.groundAt(x, z, y, REACH + 4) : floor;
+  }
+
+  /** The floor of a garage under who flies at height y, where `ground` is the ground of the map; undefined when that ground counts. */
+  floorInFlight(x: number, z: number, y: number, ground: number): number | undefined {
+    const floor = this.flies(x, y, z) ? this.floorUnder(x, y, z) : this.groundAt(x, z, y, ground);
+    // (their own height: there is no floor near, they are in the rock. Deeper than any garage, they come up at once)
+    return floor !== undefined && floor < ground && (floor !== y || y > ground - DEEPER_THAN_GARAGES) ? floor : undefined;
+  }
+
   /** Whether this place is below the ground, or down in an opening. */
   private under(s: Slot, x: number, y: number, z: number): boolean {
     // (the ground of the map sinks into a ramp that is really there)
@@ -498,6 +552,37 @@ export class Garages implements Underground {
       p.z += away.z;
     }
     return false;
+  }
+
+  /**
+   * The walls and the floor stop also who flies in a garage, else they would come into the rock: `to`, the end of one step from `from`,
+   * moves back into the rooms. Not who leaves by an opening, and not who is in the rock already: they come up.
+   * `tunnel`: whether a place is in the tunnel of a road; asked only where the step would end on the ground.
+   */
+  stopFlight(from: Readonly<Vector3>, to: Vector3, tunnel?: (p: Readonly<Vector3>) => boolean): void {
+    if (!this.flies(from.x, from.y, from.z)) {
+      // (away from a garage a flight is left alone)
+      if (this.at(from.x, from.z) || this.at(to.x, to.z)) this.landFlight(from, to, tunnel);
+      return;
+    }
+    const [dx, dy, dz] = [to.x - from.x, to.y - from.y, to.z - from.z];
+    const n = Math.max(1, Math.ceil(Math.hypot(dx, dz) / (FLY_ROOM / 2)));
+    const at = new Vector3(from.x, 0, from.z);
+    let y = from.y;
+    for (let i = 1; i <= n; i++) {
+      const [x, z] = [at.x, at.z];
+      // (who flies down is over the floor, not under the walls)
+      y = Math.max(y + dy / n, (this.floorUnder(x, y, z) ?? -Infinity) + 0.05);
+      // (near the ceiling the probe would be over the walls)
+      at.set(x + dx / n, Math.min(y + FLY_ROOM, (this.ceilingAt(x, z, y) ?? Infinity) - FLY_ROOM), z + dz / n);
+      if (!this.keepOff(at, FLY_ROOM)) at.set(x, 0, z);
+      if (this.flies(at.x, y, at.z)) continue;
+      // out by an opening, or up through the ceiling: the rest of the step is free, but not down into the rock
+      const rest = 1 - i / n;
+      to.set(at.x + dx * rest, y + Math.max(0, dy) * rest, at.z + dz * rest);
+      return;
+    }
+    to.set(at.x, y, at.z);
   }
 
   sight(from: Vector3, to: Vector3): number {

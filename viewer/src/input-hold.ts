@@ -24,6 +24,11 @@ export class InputHold {
     return this.count > 0;
   }
 
+  /** Whether more than one holds it: a screen of a host besides a jump. */
+  get several(): boolean {
+    return this.count > 1;
+  }
+
   /** Holds the input; returns the release of this hold (calling it again does nothing). */
   hold(): () => void {
     let live = true;

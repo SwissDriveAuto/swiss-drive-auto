@@ -254,15 +254,17 @@ export function makeGameLoad(host: GameLoadHost) {
         const tube = y === undefined ? undefined : game.worldPkg?.network.tunnelAt(x, z, y, g, 1, undefined, true);
         if (tube) return tube.deck + FLY_CLEARANCE;
         // in a garage its floor
-        const below = y !== undefined && g !== undefined && y < g + FLY_CLEARANCE + 1 ? game.worldPkg?.garages?.groundAt(x, z, y, g) : undefined;
-        if (below !== undefined && below < g!) return below + FLY_CLEARANCE;
+        const below = y !== undefined && g !== undefined && y < g + FLY_CLEARANCE + 1 ? game.worldPkg?.garages?.floorInFlight(x, z, y, g) : undefined;
+        if (below !== undefined) return below + FLY_CLEARANCE;
         return g === undefined ? undefined : g + FLY_CLEARANCE;
       };
+      const inTunnel = (p: { x: number; y: number; z: number }): boolean => game.worldPkg?.network.tunnelAt(p.x, p.z, p.y, v.terrainHeightAt(p.x, p.z), 1, undefined, true) !== undefined;
+      walker.flyWalls = (from, to) => game.worldPkg?.garages?.stopFlight(from, to, inTunnel);
     }
     if (game.scenery) {
       // fly in over the site centre (a world package: the house), looking north at it
       const c = atParam ? { x: atParam.e - game.scenery.origin.e0, z: game.scenery.origin.n0 - atParam.n } : game.worldPkg && houseArea.house ? { x: houseArea.placement.x, z: houseArea.placement.z } : { x: 0, z: 0 };
-      const ground = game.scenery.terrainHeightAt(c.x, c.z) ?? 0;
+      const ground = game.scenery.terrainHeightAt(c.x, c.z) ?? game.worldPkg?.groundBelow(c.x, c.z) ?? 0;
       const e = game.scenery.extent;
       const back = Math.min(400, (e.maxZ - e.minZ) / 8);
       walker.respawnTo.set(c.x, ground + 2, c.z);

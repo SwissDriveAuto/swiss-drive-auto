@@ -120,11 +120,11 @@ import { BusyGate, failureOf, failureOfResponse, LoadError, type LoadFailureReas
 import { packageUrl } from './manifest.ts';
 import { matchObjects, matchTolerance } from './removals.ts';
 import { RIM, snowOn, snowRims } from './snow-cover.ts';
-import { bridgeMesh } from './bridge-mesh.ts';
+import { bridgeMesh, pathBridgeMeshes } from './bridge-mesh.ts';
 import type { Bridge } from './bridge.ts';
 import type { PlacedCrossing } from './road-crossings.ts';
 import { RibbonDesign, updateRibbon } from './road-ribbon.ts';
-import { createRoadMaterials, prepareRoadMesh } from './road-material.ts';
+import { createRoadMaterials, prepareRoadMesh, showPathSides } from './road-material.ts';
 import { checkRoadLines, RoadNetwork, type Extent } from './roadnet.ts';
 import { insideRing, islandPosts, Islands, type IslandPosts, type Ring } from './roundabouts.ts';
 import { checkRails, RailNet } from './rail-paths.ts';
@@ -459,7 +459,7 @@ interface Item {
   objects?: MapObject[];
   /** Objects: the package names the file, but it is not there or cannot be read: the tile counts as empty. */
   flawed?: boolean;
-  bridge?: { data: Bridge; detail: boolean; mesh: Mesh };
+  bridge?: { data: Bridge; detail: boolean; meshes: Mesh[]; paths: boolean };
   /** Terrain: its own (unlit) materials, also disposed when it goes (the overlay may show a photo copy). */
   materials?: Material[];
   /** Terrain: whether it was loaded with its aerial image. */
@@ -812,6 +812,7 @@ export class WorldStreamer implements Scenery {
         // copies of plain roads a second time (a broken shader) and the bridge decks
         this.opts.graphics.adoptTerrain(m);
       });
+      this.choosePathSides(it);
     }
   }
   /** Paints the player's crossings, and leaves out those that the player hid. */
@@ -2405,8 +2406,12 @@ export class WorldStreamer implements Scenery {
 
   /** The highest point of the whole building or landmark at (x, z), not only of the roof there; undefined: none, or it is not loaded. */
   objectTopAt(x: number, z: number): number | undefined {
-    const plain = (px: number, pz: number): number | undefined => this.buildingAt(px, pz)?.max.y;
-    return highest(plain(x, z), this.landmarks?.topAt(x, z, plain));
+    return highest(this.buildingAt(x, z)?.max.y, this.landmarkTopAt(x, z));
+  }
+
+  /** The same of a landmark only: a plain building is none. */
+  landmarkTopAt(x: number, z: number): number | undefined {
+    return this.landmarks?.topAt(x, z, (px, pz) => this.buildingAt(px, pz)?.max.y);
   }
 
   /** No imagery lies under the tile (the national base): the imagery looks show the game ground there. */
@@ -3405,23 +3410,38 @@ export class WorldStreamer implements Scenery {
       const detail = nearestDistanceXz(it.box, this.views) < 300;
       if (it.bridge && it.bridge.data === data && it.bridge.detail === detail) continue;
       // (one in a frame, except behind a screen; until it is its turn, the one that is there stays)
-      if (data?.slabs.length && bridges++ && !this.covered && !this.settleWaiters.length) {
+      if (data && bridges++ && !this.covered && !this.settleWaiters.length) {
         this.choice = undefined;
         continue;
       }
+      if (!data && !it.bridge) continue;
       if (it.bridge) {
-        it.object.remove(it.bridge.mesh);
-        disposeObject(it.bridge.mesh);
+        for (const mesh of it.bridge.meshes) {
+          it.object.remove(mesh);
+          disposeObject(mesh);
+        }
         delete it.bridge;
       }
-      if (data?.slabs.length) {
-        const mesh = still(bridgeMesh(data, detail));
-        this.opts.graphics.snowOn(mesh.material, { rims: true });
-        this.opts.graphics.lightAtNight(mesh.material);
-        it.object.add(mesh);
-        it.bridge = { data, detail, mesh };
+      if (data) {
+        const paths = this.network.pathDecks(it.id);
+        const meshes = [...(data.slabs.length ? [bridgeMesh(data, detail)] : []), ...(paths.length ? pathBridgeMeshes(paths, detail) : [])];
+        for (const mesh of meshes) {
+          this.opts.graphics.snowOn(mesh.material, { rims: true });
+          this.opts.graphics.lightAtNight(mesh.material);
+          it.object.add(still(mesh));
+        }
+        it.bridge = { data, detail, meshes, paths: paths.length > 0 };
       }
+      this.choosePathSides(it);
     }
+  }
+
+  /** The package's sides of path bridges stay where there is no road line to draw a bridge from. */
+  private choosePathSides(it: Item): void {
+    const own = new Set<Object3D>(it.bridge?.meshes);
+    it.object?.traverse((o) => {
+      if ((o as Mesh).isMesh && !own.has(o)) showPathSides((o as Mesh).geometry, !it.bridge?.paths);
+    });
   }
 
   private unload(wanted: Map<string, unknown>, b: StreamBudget): void {

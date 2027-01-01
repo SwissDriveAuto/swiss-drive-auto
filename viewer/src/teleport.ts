@@ -137,15 +137,15 @@ export function nearestFree(x: number, z: number, blocked: (x: number, z: number
 
 /** What a placement asks of the world. */
 export interface PlaceQueries {
-  /** The drivable road point nearest (x, z) within `reach`, facing along it the way nearest `yaw`, or undefined. */
-  road(x: number, z: number, reach: number, yaw: number): Pose2 | undefined;
+  /** The drivable road point nearest (x, z) within `reach`, facing along it the way nearest `yaw`, with the height `y` of the road, or undefined. */
+  road(x: number, z: number, reach: number, yaw: number): (Pose2 & { y?: number }) | undefined;
   /** Nobody can stand at (x, z): inside a building's plan, or against a wall. */
   blocked(x: number, z: number): boolean;
   /** The highest thing at (x, z) (terrain, roofs, tree tops, bridge decks), undefined where nothing is loaded. */
   top(x: number, z: number): number | undefined;
   /** The highest point of the whole building or landmark that stands at (x, z), undefined where none does. Trees and bridges are none. */
   object?(x: number, z: number): number | undefined;
-  /** The highest drivable road that (x, z) itself lies on and that is higher than `above`: where the vehicle stands on it and the road's height `y` there, facing along it the way nearest `yaw`, or undefined. */
+  /** The highest drivable road that (x, z) itself lies on and that is higher than `above`, or than the roof of the building just there: where the vehicle stands on it and the road's height `y` there, facing along it the way nearest `yaw`, or undefined. */
   deck?(x: number, z: number, above: number, yaw: number): (Pose2 & { y: number }) | undefined;
 }
 
@@ -163,7 +163,7 @@ const LOOK_DOWN = -Math.PI / 3;
 
 export interface Placement extends Pose2 {
   mode: MoveMode;
-  /** Flying: the altitude. Driving: the height of the road, when it was chosen by its height (over a building). */
+  /** Flying: the altitude. Driving: the height of the road, when one arrives on a road; of the vehicle, back where it was. */
   y?: number;
   /** The view up or down, when it changes, radians. */
   pitch?: number;
@@ -395,10 +395,14 @@ export class Teleporter {
     // (a height above the ground needs the ground: held until it is loaded)
     if (mode === 'fly' && !opts.roads && !far && opts.above === undefined && !seen) {
       const y = flyAltitude(altitude, safe);
-      const settled = h.ready(x, z, false) && y < flyOver(x, z, altitude, h.queries, aim) + 0.3;
+      const ready = h.ready(x, z, false);
+      const rule = flyOver(x, z, altitude, h.queries, aim);
+      const settled = ready && y < rule + 0.3;
+      // (how much higher is said only at the height of the rule: trees and bridges that load later can still lift it)
+      const final = settled && y > rule - 0.3;
       h.place({ mode, x, z, yaw, y, how: 'point' });
       this.watch = { x, z, kept: altitude, above: undefined, aim, y, since: undefined, readySince: undefined, last: -Infinity, carried: settled ? undefined : altitude };
-      h.note(teleportedText('fly', label || undefined, y > altitude + 0.5 ? [t('map.teleport.higher', { metres: Math.round(y - altitude) })] : []));
+      h.note(teleportedText('fly', label || undefined, final && y > altitude + 0.5 ? [t('map.teleport.higher', { metres: Math.round(y - altitude) })] : []));
       return Promise.resolve(true);
     }
     // walking, driving and flying to a height above the ground: held just over the ground (the camera there makes the tiles load) until what one stands on is loaded
@@ -474,7 +478,7 @@ export class Teleporter {
       // a far point whose area never loaded: back where the player was
       if (hold.far && this.host.ground(hold.x, hold.z) === undefined) {
         const b = hold.from;
-        this.host.place({ mode: b.mode, x: b.x, z: b.z, yaw: b.yaw, ...(b.mode === 'fly' ? { y: b.y } : {}), how: 'back' });
+        this.host.place({ mode: b.mode, x: b.x, z: b.z, yaw: b.yaw, ...(b.mode === 'walk' ? {} : { y: b.y }), how: 'back' });
         // (it was still over the safe bound there: its altitude goes on settling)
         if (b.watch) this.watch = { ...b.watch, since: now, readySince: undefined, last: -Infinity };
         this.host.note(hold.label ? t('map.teleport.failedTo', { place: hold.label }) : t('map.teleport.failed'));
