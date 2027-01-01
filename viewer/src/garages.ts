@@ -95,6 +95,9 @@ interface Slot {
   age: number;
 }
 
+/** Where the chase camera of a vehicle is: in the hall with it, in a hall or its door behind it (or before it) in a level way, or elsewhere. */
+export type CameraPlace = 'hall' | 'door' | undefined;
+
 /** What a vehicle and its camera need to know of what is below the ground. */
 export interface Underground {
   /** The ground for wheels near height `y`, where `top` is the ground without garages. */
@@ -111,9 +114,10 @@ export interface Underground {
   sight(from: Vector3, to: Vector3, near?: Vector3): number;
   /**
    * The highest place for a camera at `eye`, in a hall or just before its door, while its vehicle at `at` is in the level way in
-   * front of that door (or `left` it already); undefined: the camera is free.
+   * front of that door; undefined: the camera is free. `was`: where the camera was a frame ago. Once in the `door` it stays there also when
+   * the vehicle has left the way, and it gets into the hall only through a door, not through the wall beside it.
    */
-  doorLimit(at: Vector3, eye: Vector3, left: boolean): number | undefined;
+  doorLimit(at: Vector3, eye: Vector3, was: CameraPlace): number | undefined;
 }
 
 const boundsOf = (points: readonly Vec2[]) => ({
@@ -604,14 +608,14 @@ export class Garages implements Underground {
     to.set(at.x, y, at.z);
   }
 
-  doorLimit(at: Vector3, eye: Vector3, left: boolean): number | undefined {
+  doorLimit(at: Vector3, eye: Vector3, was: CameraPlace): number | undefined {
     for (const s of this.slots) for (const d of s.doors) {
       const out = (p: Vector3): number => (p.x - d.x) * d.ux + (p.z - d.z) * d.uz;
       const inWay = (p: Vector3): boolean => Math.abs((p.z - d.z) * d.ux - (p.x - d.x) * d.uz) <= d.half;
       // (a little of the hall too: no gap between its ceiling and the way)
-      if (!left && !(inWay(at) && out(at) > -0.5 && out(at) <= d.length && at.y > d.low - BELOW && at.y < d.ceiling)) continue;
+      if (was !== 'door' && !(inWay(at) && out(at) > -0.5 && out(at) <= d.length && at.y > d.low - BELOW && at.y < d.ceiling)) continue;
       const before = out(eye);
-      if (before >= BEFORE_DOOR || !(before > 0 ? inWay(eye) : insideRings([d.hall], eye.x, eye.z))) continue;
+      if (before >= BEFORE_DOOR || !(before > 0 ? was === 'door' || inWay(eye) : was && insideRings([d.hall], eye.x, eye.z))) continue;
       const room = Math.max(0, before / BEFORE_DOOR);
       return d.ceiling - UNDER_CEILING + (UNDER_CEILING * room) / (1 - room);
     }

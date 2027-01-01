@@ -19,7 +19,7 @@ import type { HeadlightPose } from './headlights.ts';
 import { domeSlope, HillRide, hillRise, JUMP_HILL, type JumpHill } from './jump-hill.ts';
 import { KART_EYE, KartModel } from './kart-model.ts';
 import { CAR, KART, Vehicle, type VehicleKind, type DriveVehicle, type VehicleInput } from './vehicle.ts';
-import { UNDER_CEILING, type Underground } from './garages.ts';
+import { UNDER_CEILING, type CameraPlace, type Underground } from './garages.ts';
 import { roofBelow, spotOnRoof, type RoofWorld } from './roof-spot.ts';
 import { alongRoof } from './roofs.ts';
 import type { Walker } from './walker.ts';
@@ -130,8 +130,7 @@ export class Driving {
   private readonly probeLow = new Vector3();
   private readonly probeHigh = new Vector3();
   private camReady = false;
-  /** The chase camera is at the door of a level way of a garage, behind a vehicle that is in that way, or already out of it. */
-  private camAtDoor = false;
+  private camPlace: CameraPlace;
   /** The level of the chase camera over or in a tunnel: its vehicle's, and where the vehicle last had it (the camera comes there after it). */
   private camLevel: Level | undefined;
   private readonly camLevelAt = new Vector3();
@@ -656,7 +655,7 @@ export class Driving {
     if (!this.camReady) {
       this.cam.copy(want);
       this.camLevel = v.level;
-      this.camAtDoor = false;
+      this.camPlace = 'hall';
       this.camReady = true;
     } else {
       // the exact way of a camera that follows a point moving evenly through the frame: the same at any frame rate, and behind a steady car at a steady distance
@@ -674,8 +673,8 @@ export class Driving {
     const inside = !!underground?.holds(p.x, p.y, p.z);
     const ceiling = inside ? underground!.ceilingAt(tx, tz, ty) : undefined;
     // through a level way the camera follows under the ceiling of the hall until it is out of the door, too: not over the roof
-    const door = ceiling === undefined && (inside || this.camAtDoor) ? underground?.doorLimit(p, this.cam, this.camAtDoor) : undefined;
-    this.camAtDoor = door !== undefined;
+    const door = ceiling === undefined && (inside || this.camPlace === 'door') ? underground?.doorLimit(p, this.cam, this.camPlace) : undefined;
+    this.camPlace = ceiling !== undefined ? 'hall' : door !== undefined ? 'door' : undefined;
     // never below the terrain (or a bridge deck) under the camera;
     // in a tunnel: under its roof, and the walls (in the camera obstacles) stop it below
     const tube = v.level === 'tunnel' ? this.world.roads.tubeAt(p.x, p.z, p.y + 0.5) : undefined;
