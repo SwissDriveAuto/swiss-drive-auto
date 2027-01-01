@@ -113,6 +113,8 @@ export function makeGameLoad(host: GameLoadHost) {
   let atParam: StartPoint | LastPlace | undefined = typeof options.start === 'function' ? undefined : options.start;
   /** The flying body stays this far above the terrain, m (feet; the eyes are a body height higher). */
   const FLY_CLEARANCE = 0.3;
+/** So far below the ground, m, there is no garage, also where a hill stands over its way in. */
+const DEEPER_THAN_GARAGES = 60;
   /** Haze of a world package (exponential squared fog density, per m): about 40 % at 10 km. */
   const WORLD_FOG = 7e-5;
 
@@ -255,8 +257,8 @@ export function makeGameLoad(host: GameLoadHost) {
         if (tube) return tube.deck + FLY_CLEARANCE;
         // in a garage its floor
         const below = y !== undefined && g !== undefined && y < g + FLY_CLEARANCE + 1 ? game.worldPkg?.garages?.groundAt(x, z, y, g) : undefined;
-        // (their own height with no floor near: the rock beside or below its halls, and nobody flies there)
-        if (below !== undefined && below < g! && (below !== y || game.worldPkg!.garages!.holds(x, y, z))) return below + FLY_CLEARANCE;
+        // (their own height: there is no floor near, they are in the rock. Deeper than any garage, they come up at once)
+        if (below !== undefined && below < g! && (below !== y || y > g! - DEEPER_THAN_GARAGES)) return below + FLY_CLEARANCE;
         return g === undefined ? undefined : g + FLY_CLEARANCE;
       };
     }
