@@ -340,10 +340,9 @@ export const CARD_VERTEX = /* glsl */ `
     float fir = vtTree.w < 0.0 ? 1.0 : 0.0;
     float r = vtTree2.x / 6.28318530718;
     float d = max(distance(vtTree.xz, vtTreeEye.xz), 1.0);
-    float density = vtTreeDensity(d);
-    float grow = clamp((density - vtTree2.y) / max(density * 0.2, 1e-4), 0.0, 1.0);
-    // faded in where the 3D trees dither out, and with the cell (its new ranks only; out while it is replaced)
-    float fade = (1.0 - vtTreeSolid(d)) * (vtTree2.y < vtCell.y ? 1.0 : abs(vtCell.x));
+    float grow = vtTreeGrowth(d, vtTree2.y);
+    // it goes where a 3D tree stands whole, and comes with the cell (its new ranks only; out while it is replaced)
+    float fade = vtTreeCard(d) * (vtTree2.y < vtCell.y ? 1.0 : abs(vtCell.x));
     vec3 axes = vtTreeAxes(r) * (abs(vtTree.w) * grow * vtTreeScale(d) * mix(1.0, vtTree2.z, vtTreeLow));
     vec4 frame = fir > 0.5 ? ${frame(FRAMES.conifer)} : ${frame(FRAMES.broadleaf)};
     vec3 base = vtTree.xyz - vec3(0.0, 0.3, 0.0);

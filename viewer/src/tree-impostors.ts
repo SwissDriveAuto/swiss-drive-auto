@@ -356,8 +356,7 @@ const VERTEX_BODY = /* glsl */ `
     float vtK = abs(vtTree.w);
     float vtR = vtTree2.x / 6.28318530718;
     float vtD = max(distance(vtTree.xz, vtTreeEye.xz), 1.0);
-    float vtDensity = vtTreeDensity(vtD);
-    float vtGrow = clamp((vtDensity - vtTree2.y) / max(vtDensity * 0.2, 1e-4), 0.0, 1.0);
+    float vtGrow = vtTreeGrowth(vtD, vtTree2.y);
     vec3 vtAxes = vtTreeAxes(vtR) * (vtK * vtGrow * vtTreeScale(vtD) * mix(1.0, vtTree2.z, vtTreeLow));
     // card frames: side height, crown centre height, crown radius (CARD in tree-impostors.ts)
     vec3 vtFrame = vtSpecies > 0.5 ? vec3(${CARD.conifer.height.toFixed(2)}, ${CARD.conifer.crownY.toFixed(2)}, ${CARD.conifer.crownR.toFixed(2)}) : vec3(${CARD.broadleaf.height.toFixed(2)}, ${CARD.broadleaf.crownY.toFixed(2)}, ${CARD.broadleaf.crownR.toFixed(2)});
@@ -377,8 +376,8 @@ const VERTEX_BODY = /* glsl */ `
     #else
       vtTint = vtTreeTint(vtR);
     #endif
-    // faded in where the 3D trees dither out, and with the cell (its new ranks only; out while it is replaced)
-    vtFade = (1.0 - vtTreeSolid(vtD)) * (vtTree2.y < vtCell.y ? 1.0 : abs(vtCell.x));
+    // it goes where a 3D tree stands whole, and comes with the cell (its new ranks only; out while it is replaced)
+    vtFade = vtTreeCard(vtD) * (vtTree2.y < vtCell.y ? 1.0 : abs(vtCell.x));
   }`;
 
 const FRAGMENT_HEAD = /* glsl */ `

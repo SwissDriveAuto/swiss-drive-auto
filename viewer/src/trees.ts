@@ -110,7 +110,7 @@ import { byte, cellular, fbm, hash, tilingTexture } from './procedural.ts';
 import type { Point3Like } from './tiles.ts';
 import { still } from './still.ts';
 import { FAR, LOD_DISTANCE, NearTrees, type NearLook, type NearUniforms } from './tree-near.ts';
-import { BAND, calm, FACING_LIGHT, FRAGMENT_BODY, FRAGMENT_HEAD, SCREEN_BODY, SHADOW_BODY, VERTEX_BODY, VERTEX_HEAD, type TreeUniforms } from './tree-shaders.ts';
+import { BAND, EARLY, GROWTH, SMALL, calm, FACING_LIGHT, FRAGMENT_BODY, FRAGMENT_HEAD, SCREEN_BODY, SHADOW_BODY, VERTEX_BODY, VERTEX_HEAD, type TreeUniforms } from './tree-shaders.ts';
 
 export { BAND, DENSITY_GLSL, type TreeUniforms } from './tree-shaders.ts';
 
@@ -274,13 +274,25 @@ const smoothstep = (e0: number, e1: number, x: number): number => {
   return t * t * (3 - 2 * t);
 };
 
-/** Share of the trees shown at distance d (the shaders compute the same, `DENSITY_GLSL`). */
-export function treeDensity(d: number, b: TreeBudget): number {
+/** How many trees have begun to grow at distance d, as a share of all: more than 1 where the last of them have grown for a while. */
+function begun(d: number, b: TreeBudget): number {
   const dd = Math.max(d, 1);
-  const near = Math.min(1, (b.full / Math.min(dd, b.radius)) ** 2);
+  const near = (b.full / Math.min(dd, b.radius)) ** 2 * (EARLY + (1 - EARLY) * past(dd, b));
   if (!b.impostors) return dd >= b.solid ? 0 : near * smoothstep(b.solid, b.solid * BAND, dd);
   const far = dd <= b.radius ? near : near * (b.radius / dd) ** IMPOSTOR_FALLOFF;
   return far * smoothstep(b.impostors, b.impostors * 0.8, dd);
+}
+
+/** 0 up to the radius of the budget, 1 from twice as far. */
+const past = (d: number, b: TreeBudget): number => Math.min(1, Math.max(0, d / b.radius - 1));
+
+/** Share of the trees shown at distance d, also those that have only begun to grow. */
+export const treeDensity = (d: number, b: TreeBudget): number => Math.min(1, begun(d, b));
+
+/** How much of its size the tree of a rank has at distance d (the shaders compute the same, `DENSITY_GLSL`). */
+export function treeGrowth(d: number, rank: number, b: TreeBudget): number {
+  const grown = (1 - rank / Math.max(begun(d, b), 1e-6)) / (GROWTH[0] + (GROWTH[1] - GROWTH[0]) * past(d, b));
+  return Math.min(1, Math.max(0, (1 - rank) / SMALL)) * Math.min(1, Math.max(0, grown));
 }
 
 /** The smallest rank band holding every rank below r: plant blocks of 2^k points. */
