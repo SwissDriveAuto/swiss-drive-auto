@@ -101,6 +101,10 @@ describe('dxf buildings', () => {
     await fails('cut', text.slice(0, text.length / 2), /ends before its end|no DXF group code/);
     await fails('no-end', text.replace(/ {2}0\r\nEOF\r\n$/, ''), /ends before its end/);
     await fails('other', '<html>\nnot found\n</html>\n', /line 1 is no DXF group code/);
+    const end = text.lastIndexOf('  0\r\nSEQEND');
+    await fails('open-last', text.slice(0, end) + text.slice(text.indexOf('  0\r\nENDSEC', end)), /a building has no end/);
+    const first = text.indexOf('  0\r\nSEQEND');
+    await fails('open-first', text.slice(0, first) + text.slice(text.indexOf('  0\r\nPOLYLINE', first)), /a building has no end/);
     await fails('corner', text.replace(' 71\r\n1\r\n', ' 71\r\n99\r\n'), /corners that are not in the file/);
   });
 });

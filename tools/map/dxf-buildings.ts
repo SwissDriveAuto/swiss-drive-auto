@@ -140,8 +140,10 @@ function idOf(b: CityBuilding): string {
 export async function* readDxfBuildings(file: string, area: Rect, wanted: (p: [number, number]) => boolean = () => true): AsyncGenerator<CityBuilding> {
   const ids = new Map<string, number>();
   let mesh: { kind: string; points: P3[]; faces: [number, number, number][] } | undefined;
+  const open = (): Error => new Error(`${file}: a building has no end (SEQEND): download it again`);
   for await (const { type, values } of entities(file)) {
     const number = (code: number): number => Number(values.get(code) ?? 0);
+    if (mesh && type !== 'VERTEX' && type !== 'SEQEND') throw open();
     if (type === 'POLYLINE') mesh = number(70) & 64 ? { kind: values.get(8) ?? '', points: [], faces: [] } : undefined;
     else if (type === 'VERTEX' && mesh) {
       if (number(70) & 64) mesh.points.push([number(10), number(20), number(30)]);
@@ -168,4 +170,5 @@ export async function* readDxfBuildings(file: string, area: Rect, wanted: (p: [n
       yield b;
     }
   }
+  if (mesh) throw open();
 }
