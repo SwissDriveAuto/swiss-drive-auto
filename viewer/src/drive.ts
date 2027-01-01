@@ -158,7 +158,10 @@ export class Driving {
       obstacles: world.obstacles,
       ...(this.roofs ? { roofs: this.roofs } : {}),
       pathHold: (ox: number, oz: number, x: number, y: number, z: number, body: PathBody, dt: number) => world.roads.pathHold(ox, oz, x, y, z, body, dt),
-      pathWheel: (x: number, y: number, z: number, wx: number, wz: number) => world.roads.pathWheel(x, y, z, wx, wz),
+      pathWheel: (x: number, y: number, z: number, wx: number, wz: number) => {
+        const deck = world.roads.pathWheel(x, y, z, wx, wz);
+        return deck === undefined ? undefined : this.raised(deck, wx, wz, y);
+      },
       railPush: (x: number, y: number, z: number, radius: number, dx: number, dz: number) => world.roads.railPush(x, y, z, radius, dx, dz) ?? world.barriers?.push(x, y, z, radius, dx, dz) ?? this.extraWalls?.(x, y, z, radius) ?? world.underground?.push(x, y, z, radius) ?? this.tunnelWall(x, y, z, radius),
     };
     this.car = new Vehicle(env);
@@ -279,8 +282,13 @@ export class Driving {
   /** The road's driving surface (blended into the terrain beside it), the terrain, or a bridge deck within reach above the wheels. */
   groundAt(x: number, z: number, nearY: number, level?: Level, airborne?: boolean): number | undefined {
     let g = this.world.roads.groundAt(x, z, nearY, this.world.terrainHeightAt(x, z), undefined, level, airborne);
-    const extra = this.extraGround?.(x, z, nearY);
     if (this.world.underground) g = this.world.underground.groundAt(x, z, nearY, g);
+    return this.raised(g, x, z, nearY);
+  }
+
+  /** The ground `g` with what lies on it: a ramp of a race, or the hills that players put there. */
+  private raised(g: number | undefined, x: number, z: number, nearY: number): number | undefined {
+    const extra = this.extraGround?.(x, z, nearY);
     // (a race never has one)
     if (this.hills.length && g !== undefined && !this.vehicle.raceRules) for (const h of this.hills) if (!h.roof && this.hillRide.carries(h)) g += hillRise(h, x, z, g);
     return extra === undefined ? g : g === undefined ? extra : Math.max(g, extra);

@@ -291,6 +291,27 @@ describe('the railings of the bridges of paths', () => {
         }
   });
 
+  it('leave a wheel on the road at the end of a bridge that turns back higher beside it', () => {
+    const up = DECK + 1.2;
+    const points = [0, DECK, 0, 0, DECK, 4, 2.6, up, 4, 2.6, up, -12];
+    const roads = new RoadNetwork([{ ...line(1.2, [[0, 0], [0, 4], [2.6, 4], [2.6, -12]]), points, profile: [0, DECK, 0, 4, DECK, 0, 6.6, up, 0, 22.6, up, 0] }, land(3, [[0, 0], [0, -20]])]);
+    assert.ok(roads.pathDeckAt(0, DECK, 0.5) !== undefined, 'the middle of the vehicle is on the bridge');
+    for (const x of [-0.78, 0.78]) assert.equal(roads.pathWheel(0, DECK, 0.5, x, -0.8), undefined);
+  });
+
+  it('let a vehicle drive up a ramp of a race that stands on a narrow bridge', () => {
+    for (const width of [0.4, 2.2]) {
+      const d = driving('car', bridge(width), ditch, true);
+      const rise = (x: number, z: number) => (Math.abs(x) <= 1 && z < 8 && z > -2 ? DECK + (8 - z) * 0.14 : undefined);
+      d.extraGround = rise;
+      start(d, 0, 14, 0, 30);
+      let top = 0;
+      d.onStep = () => void (top = Math.max(top, d.vehicle.position.y));
+      run(d, 1.6, full);
+      assert.ok(top > DECK + 1, `${width} m: ${top}`);
+    }
+  });
+
   it('hold in a flat zigzag of short pieces', () => {
     const roads = new RoadNetwork([line(1.2, [[-6, 0], [0, 0], [0.8, 0.6], [1.6, 0], [2.4, 0.6], [3.2, 0], [9, 0]])]);
     const body = { yaw: 0, radius: 0.7, reach: 0.3 };
