@@ -37,6 +37,10 @@ describe('missing buildings', () => {
     assert.deepEqual(await missingSheets([{ ...across, maxE: r.maxE - 200 }], [], [], gpkg), [{ sheet: SHEET, outlines: 5 }]);
   });
 
+  it('takes an area that reaches beyond the south of all sheets', async () => {
+    assert.deepEqual(await missingSheets([{ minE: 2720000, minN: 1061000, maxE: 2721000, maxN: 1062000 }, across], [], [], gpkg), [{ sheet: SHEET, outlines: 12 }, { sheet: '1167-13', outlines: 3 }]);
+  });
+
   it('counts no building of another country, and asks for the border only when it is needed', async () => {
     let asked = 0;
     const nation = async () => (asked++, rectToPolygon({ ...r, maxE: r.maxE + 75 }));

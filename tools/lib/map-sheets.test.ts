@@ -20,4 +20,8 @@ test('the sheets of a rectangle and around a sheet', () => {
   assert.deepEqual(sheetsIn({ ...r, maxE: r.maxE + 1, minN: r.minN - 1 }), ['1264-21', '1264-22', '1264-23', '1264-24']);
   assert.deepEqual(sheetsAround('1264-21'), ['1244-34', '1244-43', '1244-44', '1264-12', '1264-22', '1264-14', '1264-23', '1264-24']);
   assert.deepEqual(sheetsAround('9999-99'), []);
+  // the numbers end at N 1062000, and there is no sheet south of it
+  const south = { minE: 2720000, maxE: 2720500, minN: 1061000, maxN: 1063000 };
+  assert.deepEqual(sheetsIn(south), ['1393-43']);
+  assert.deepEqual(sheetsIn({ ...south, maxN: 1062000 }), []);
 });
