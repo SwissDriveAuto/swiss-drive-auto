@@ -32,6 +32,8 @@ export interface JumpWaitHost {
   open(label: string): JumpScreen;
   /** Holds the player's input; returns the release. */
   holdInput(): () => void;
+  /** This jump (`current`) is over and its hold released; not called for one that another replaced. */
+  ended?(jump: object): void;
 }
 
 export class JumpWait {
@@ -68,6 +70,11 @@ export class JumpWait {
     return !!this.release && !!this.jump && !this.jump.screen;
   }
 
+  /** The jump that waits, another object for each. */
+  get current(): object | undefined {
+    return this.jump;
+  }
+
   /** A jump waits for its world. */
   get waiting(): boolean {
     return !!this.jump;
@@ -87,12 +94,14 @@ export class JumpWait {
 
   /** Ends the wait now (the game is disposed, VR begins). */
   end(): void {
-    const screen = this.jump?.screen;
+    const { jump } = this;
+    const screen = jump?.screen;
     const waiters = this.waiters;
     this.jump = undefined;
     this.waiters = [];
     this.release?.();
     this.release = undefined;
+    if (jump) this.host.ended?.(jump);
     const go = () => waiters.forEach((w) => w());
     const fading = screen && close(screen);
     if (!fading) return go();
