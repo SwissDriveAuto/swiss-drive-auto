@@ -80,6 +80,8 @@ const LAND_REACH = 0.5;
 const MIN_COVER = 2;
 /** Roads that overlap at least this far apart cross over each other, m; less is a seam between them. */
 const CROSS_GAP = 1;
+/** Who is this near to the height of a road is on it, not on one over or under it, m. */
+export const SAME_LEVEL = 1.5;
 /** The walls stop what is within this far outside them (beyond, it is in the rock: the terrain's business), m. */
 const WALL_BAND = 1.5;
 
@@ -1167,16 +1169,36 @@ export class RoadNetwork {
     const hits: { hit: RoadHit; y: number }[] = [];
     // the roads end at the edge of a junction: from its middle the one is looked for whose end touches it
     const junction = this.junctionAt(x, z, (y) => y <= above);
-    const touches = (h: RoadHit, y: number) => junction !== undefined && Math.abs(y - junction) < CROSS_GAP && this.junctionAt(h.x + (x - h.x) * 0.05, h.z + (z - h.z) * 0.05, (j) => Math.abs(j - junction) >= CROSS_GAP) !== undefined;
     this.forEachNear(x, z, junction === undefined ? 0 : this.cell, (s) => {
       if (!isDrivable(s)) return;
       const hit = RoadNetwork.project(s, x, z);
       const y = this.heightOn(s, hit.t);
-      if (y > above && (hit.distance <= this.drawnHalf(s, hit.t) || touches(hit, y))) hits.push({ hit, y });
+      if (y > above && (hit.distance <= this.drawnHalf(s, hit.t) || this.touches(hit, y, x, z, junction))) hits.push({ hit, y });
     });
     const top = Math.max(...hits.map((h) => h.y));
     const best = hits.filter((h) => h.y > top - CROSS_GAP).sort((a, b) => a.hit.distance - b.hit.distance)[0];
     return best && RoadNetwork.turned(best.hit, preferYaw);
+  }
+
+  /** Whether the road of `h`, at height `y` there, ends at the junction that is over (x, z) at the height `junction`. */
+  private touches(h: RoadHit, y: number, x: number, z: number, junction: number | undefined): boolean {
+    return junction !== undefined && Math.abs(y - junction) < CROSS_GAP && this.junctionAt(h.x + (x - h.x) * 0.05, h.z + (z - h.z) * 0.05, (j) => Math.abs(j - junction) >= CROSS_GAP) !== undefined;
+  }
+
+  /**
+   * The nearest drivable road that (x, z) lies on, as wide as it is drawn, at about height `y`, or undefined; not one in a
+   * tunnel. In the middle of a junction the nearest one that ends there. Its `yaw` as with `nearest`.
+   */
+  levelRoadAt(x: number, z: number, y: number, preferYaw?: number): RoadHit | undefined {
+    let best: RoadHit | undefined;
+    const junction = this.junctionAt(x, z, (j) => Math.abs(j - y) > SAME_LEVEL);
+    this.forEachNear(x, z, junction === undefined ? 0 : this.cell, (s) => {
+      if (s.tunnel || !isDrivable(s)) return;
+      const hit = RoadNetwork.project(s, x, z);
+      const h = this.heightOn(s, hit.t);
+      if (Math.abs(h - y) <= SAME_LEVEL && (hit.distance <= this.drawnHalf(s, hit.t) || this.touches(hit, h, x, z, junction)) && (!best || hit.distance < best.distance)) best = hit;
+    });
+    return best && RoadNetwork.turned(best, preferYaw);
   }
 
   /** `hit` with its heading turned to the side of the road closest to `preferYaw`. */

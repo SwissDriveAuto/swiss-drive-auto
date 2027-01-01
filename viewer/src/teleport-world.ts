@@ -52,8 +52,10 @@ export function teleportWorld(d: TeleportWorldDeps): Pick<TeleportHost, 'ready' 
     bound: (x, z) => highest(d.streamer?.heightBound(x, z), d.terrainAt(x, z)),
     queries: {
       road(x, z, reach, yaw) {
-        const hit = d.roads()?.nearest(x, z, reach, yaw);
-        return hit && inLane(hit);
+        const roads = d.roads();
+        const hit = roads?.nearest(x, z, reach, yaw);
+        // (with its height: another road can cross over or under the lane, nearer to it than the middle of this one)
+        return hit && { ...inLane(hit), y: roads!.heightOn(hit.segment, hit.t) };
       },
       deck(x, z, above, yaw) {
         const roads = d.roads();

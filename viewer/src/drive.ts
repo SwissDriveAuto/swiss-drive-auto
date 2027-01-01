@@ -13,7 +13,7 @@ import { barView, Bike, BIKE, BIKE_CHASE } from './bike.ts';
 import { BikeModel, type BikeDesign } from './bike-model.ts';
 import { CarModel, type CarDesign } from './car.ts';
 import type { CollisionWorld } from './collider.ts';
-import { isDrivable, RoadNetwork, type Level, type RoadHit } from './roadnet.ts';
+import { isDrivable, RoadNetwork, SAME_LEVEL, type Level, type RoadHit } from './roadnet.ts';
 import type { BikeLook } from './settings.ts';
 import type { HeadlightPose } from './headlights.ts';
 import { domeSlope, HillRide, hillRise, JUMP_HILL, type JumpHill } from './jump-hill.ts';
@@ -59,6 +59,8 @@ export interface CameraPose {
 export const ROAD_REACH = 500;
 /** The ground of a newer map may lie this far above or below the saved height of a vehicle; more is another level, m. */
 const GROUND_MOVED = 3;
+/** A vehicle put down this far under the deck of its bridge, m, has wheels past the end of it: it goes along the road, at most so far, until all are on the deck. */
+const OFF_DECK = { under: 0.5, step: 0.5, reach: 4 } as const;
 const CAR_CHASE = { distance: 7.5, height: 2.4, lookHeight: 1.1, follow: 5 };
 /** Low and near: the go-kart is small, and close to the road it feels as fast as it is. */
 const KART_CHASE = { distance: 3.9, height: 1.5, lookHeight: 0.75, follow: 12 };
@@ -311,11 +313,16 @@ export class Driving {
     return v.level === 'tunnel' && !v.grounded ? this.world.roads.tunnelPush(x, z, y, y + 2 * radius, radius) : undefined;
   }
 
-  /** The nearest road to someone at (x, y, z) on `level` (default: from the height), not one of the other level. */
+  /**
+   * The nearest road to someone at (x, y, z) on `level` (default: from the height), not one of the other level. Who stands on
+   * a road gets that one, when the nearest passes over or under it.
+   */
   private roadOf(x: number, z: number, y: number, reach: number, yaw: number, level = this.world.roads.levelAt(x, z, y, this.world.terrainHeightAt(x, z))): RoadHit | undefined {
     const roads = this.world.roads;
     const deck = level === 'tunnel' ? roads.tubeAt(x, z, y, 1.5, true)?.deck : undefined;
-    return roads.nearest(x, z, reach, yaw, deck ?? y, deck !== undefined);
+    const hit = roads.nearest(x, z, reach, yaw, deck ?? y, deck !== undefined);
+    if (!hit || deck !== undefined || Math.abs(roads.heightOn(hit.segment, hit.t) - y) <= SAME_LEVEL) return hit;
+    return roads.levelRoadAt(x, z, y, yaw) ?? hit;
   }
 
   /**
@@ -334,7 +341,30 @@ export class Driving {
     // (from a roof, for example after a crash: back onto it)
     const roof = nearY === undefined ? undefined : this.vehicle.roof.heightAt(x, nearY, z);
     this.vehicle.place(x, z, yaw, (roof ?? y) + 0.3, to);
+    // (never at the start of a race, which knows no height: there every vehicle stands where it always stood, and none a little before another)
+    if (nearY !== undefined && on?.segment.carried) this.ontoDeck(near);
     this.camReady = false;
+  }
+
+  /**
+   * Where a bridge stops (at a building, for example) the front or the rear wheels of a vehicle that is put there are past its
+   * end, and it would stand between the deck, at height `deck`, and the ground below: it goes to the nearest place along
+   * its heading where all wheels are on the deck. Without one it stays.
+   */
+  private ontoDeck(deck: number): void {
+    const v = this.vehicle;
+    if (v.roof.carried || v.position.y > deck - OFF_DECK.under) return;
+    const { yaw, level } = v;
+    const { x, y, z } = v.position;
+    for (let d = OFF_DECK.step; d <= OFF_DECK.reach; d += OFF_DECK.step)
+      for (const along of [-d, d]) {
+        const [px, pz] = [x - Math.sin(yaw) * along, z - Math.cos(yaw) * along];
+        const middle = this.world.roads.deckAt(px, pz, deck);
+        if (middle === undefined || middle < deck - SAME_LEVEL) continue;
+        v.place(px, pz, yaw, deck + 0.3, level);
+        if (v.position.y > middle - OFF_DECK.under) return;
+      }
+    v.place(x, z, yaw, y + 0.3, level);
   }
 
   /** As `placeAt`, but back on the nearest road (keeping the heading) if that spot is inside a building. */
@@ -362,6 +392,7 @@ export class Driving {
     this.vehicle.place(x, z, yaw, y + 0.3, this.world.roads.levelAt(x, z, y, this.world.terrainHeightAt(x, z)));
     this.camReady = false;
     if (Math.abs(this.vehicle.position.y - y) > GROUND_MOVED) this.placeAt(x, z, yaw, y);
+    else if (this.world.roads.deckAt(x, z, y, OFF_DECK.under) !== undefined) this.ontoDeck(y);
     // (the walls of a tunnel may come later than its road: until then all beside the mouths is rock)
     if (this.vehicle.level !== 'tunnel') this.outOfWalls();
   }
@@ -542,6 +573,7 @@ export class Driving {
     const to = s.tunnel ? 'tunnel' : 'open';
     const y = this.groundAt(px, pz, near, to) ?? near;
     this.vehicle.place(px, pz, hit.yaw, y + 0.3, to);
+    if (s.carried) this.ontoDeck(near);
     this.camReady = false;
     return true;
   }
