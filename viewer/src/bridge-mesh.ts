@@ -136,12 +136,19 @@ class Faces {
 }
 
 /** Where an edge begins or ends, and across what: two pieces that share it go on without a gap. */
-const joint = (p: EdgePoint): string => `${p.x} ${p.y} ${p.z} ${p.nx} ${p.nz}`;
+const joint = (p: EdgePoint): string => {
+  let key = joints.get(p);
+  if (key === undefined) joints.set(p, (key = `${p.x} ${p.y} ${p.z} ${p.nx} ${p.nz}`));
+  return key;
+};
+/** (each corner is asked for several times, and writing its numbers takes long) */
+const joints = new WeakMap<EdgePoint, string>();
 
 /** Which ends of a piece from a to b are open: no other piece ends or begins there, and it is not one of those in `on`, where a piece of another batch does. */
 function openEnds(pieces: readonly (readonly [EdgePoint, EdgePoint])[], on: readonly EdgePoint[] = []): (a: EdgePoint, b: EdgePoint) => number {
-  const starts = new Set([...pieces.map(([a]) => joint(a)), ...on.map(joint)]);
-  const ends = new Set([...pieces.map(([, b]) => joint(b)), ...on.map(joint)]);
+  const further = on.map(joint);
+  const starts = new Set([...pieces.map(([a]) => joint(a)), ...further]);
+  const ends = new Set([...pieces.map(([, b]) => joint(b)), ...further]);
   return (a, b) => (ends.has(joint(a)) ? 0 : START) | (starts.has(joint(b)) ? 0 : END);
 }
 
@@ -219,16 +226,34 @@ function strip(faces: Faces, p: ReturnType<typeof across>, q: ReturnType<typeof 
   faces.flat([p.m, p.r, q.r, q.m], h, colour);
 }
 
+/** Whether two corners are in one place. */
+const meet = (p: EdgePoint, q: EdgePoint): boolean => p === q || (p.x === q.x && p.y === q.y && p.z === q.z);
+
+/** The slabs of one segment in stretches without a hole, with where each begins along its stretch and how long it is in its middle, m. */
+function stretches(slabs: Deck['slabs']) {
+  const out: { slabs: { slab: Deck['slabs'][number]; start: number; length: number }[]; length: number }[] = [];
+  slabs.forEach((slab, i) => {
+    const [a, b, c, d] = slab;
+    const length = Math.max(0.01, Math.hypot(d.x + c.x - a.x - b.x, d.z + c.z - a.z - b.z) / 2);
+    const before = slabs[i - 1];
+    if (!before || !meet(before[3], a) || !meet(before[2], b)) out.push({ slabs: [], length: 0 });
+    const stretch = out.at(-1)!;
+    stretch.slabs.push({ slab, start: stretch.length, length });
+    stretch.length += length;
+  });
+  return out;
+}
+
 /** The railings of bridges of paths, each from end to end: its pieces one after the other, without those that are only a point. */
 function railRuns(paths: readonly PathDeck[]): { a: EdgePoint; b: EdgePoint; length: number; wood: boolean }[][] {
-  const pieces = paths.flatMap((p) => p.rails.map(({ a, b }) => ({ a, b, length: Math.hypot(b.x - a.x, b.z - a.z), wood: p.width < STEEL_FROM })));
-  const from = new Map(pieces.map((p) => [joint(p.a), p]));
-  const ends = new Set(pieces.map((p) => joint(p.b)));
+  const pieces = paths.flatMap((p) => p.rails.map(({ a, b }) => ({ a, b, start: joint(a), end: joint(b), length: Math.hypot(b.x - a.x, b.z - a.z), wood: p.width < STEEL_FROM })));
+  const from = new Map(pieces.map((p) => [p.start, p]));
+  const ends = new Set(pieces.map((p) => p.end));
   const left = new Set(pieces);
   // (those that begin nowhere, in a ring, come last)
-  return [...pieces.filter((p) => !ends.has(joint(p.a))), ...pieces].map((first) => {
+  return [...pieces.filter((p) => !ends.has(p.start)), ...pieces].map((first) => {
     const run = [];
-    for (let p: typeof first | undefined = first; p && left.delete(p); p = from.get(joint(p.b))) if (p.length > 0.01) run.push(p);
+    for (let p: typeof first | undefined = first; p && left.delete(p); p = from.get(p.end)) if (p.length > 0.01) run.push(p);
     return run;
   }).filter((run) => run.length);
 }
@@ -253,37 +278,52 @@ export function pathBridgeMeshes(paths: readonly PathDeck[], detail: boolean) {
     const to = turned && from === a ? { ...b, nx: a.nx, nz: a.nz } : b;
     faces.beam(from, to, inner, outer, ...rest);
   };
-  for (const { slabs, width } of paths) {
+  for (const { slabs, width } of paths) for (const stretch of stretches(slabs)) {
     const { beam: under } = width < STEEL_FROM ? WOODEN : STEEL;
-    for (const slab of slabs) {
+    const total = stretch.length;
+    let at = 0;
+    /** Draws the part of the deck from `s0` to `s1` m along it, over the slabs that it crosses. */
+    const part = (s0: number, s1: number, h: number, colour: readonly [number, number, number]) => {
+      // (the parts come in order)
+      while (at < stretch.slabs.length - 1 && stretch.slabs[at]!.start + stretch.slabs[at]!.length <= s0) at++;
+      for (let k = at; k < stretch.slabs.length && stretch.slabs[k]!.start < s1; k++) {
+        const { slab, start, length } = stretch.slabs[k]!;
+        const [t, u] = [Math.max(0, (s0 - start) / length), Math.min(1, (s1 - start) / length)];
+        if ((u - t) * length > 1e-3) strip(planks, across(slab, t), across(slab, u), h, colour);
+      }
+    };
+    if (detail) {
+      const count = Math.max(1, Math.round(total / PLANK));
+      const pitch = total / count;
+      const gap = Math.min(GAP, 0.4 * pitch);
+      for (let i = 0; i < count; i++) {
+        part(i * pitch + gap / 2, (i + 1) * pitch - gap / 2, PLANK_TOP, PLANKS[(i * 7 + (i >> 2) * 3) % PLANKS.length]!);
+        // (each gap is a strip of its own: one face under all planks would stand out of them where the deck is twisted in a bend)
+        if (i < count - 1) part((i + 1) * pitch - gap / 2, (i + 1) * pitch + gap / 2, PLANK_TOP - 0.004, PLANK_GAP);
+      }
+    }
+    /** The two corners of the deck `s` m along it. */
+    const cornersAt = (s: number) => {
+      const { slab: [a, b, c, d], start, length } = stretch.slabs.find((p) => s <= p.start + p.length) ?? stretch.slabs.at(-1)!;
+      const t = Math.min(1, (s - start) / length);
+      return [between(a, d, t), between(b, c, t)] as const;
+    };
+    const sill = Math.min(total / 2, SILL_LENGTH);
+    for (const { slab, length } of stretch.slabs) {
       const [a, b, c, d] = slab;
       // (an edge that is one point, in a sharp bend, is no end)
       const ends = left(a, d) | right(b, c);
-      const length = Math.hypot((d.x + c.x - a.x - b.x) / 2, (d.z + c.z - a.z - b.z) / 2);
-      if (detail) {
-        const count = Math.max(1, Math.round(length / PLANK));
-        const half = Math.max(0.3, 0.5 - GAP / 2 * count / length);
-        let from = across(slab, (0.5 - half) / count);
-        for (let i = 0; i < count; i++) {
-          const to = across(slab, (i + 0.5 + half) / count);
-          strip(planks, from, to, PLANK_TOP, PLANKS[(i * 7 + (i >> 2) * 3) % PLANKS.length]!);
-          if (i === count - 1) break;
-          // (each gap is a strip of its own: one face under all planks would stand out of them where the deck is twisted in a bend)
-          from = across(slab, (i + 1.5 - half) / count);
-          strip(planks, to, from, PLANK_TOP - 0.004, PLANK_GAP);
-        }
-      } else planks.flat(slab, PLANK_TOP, PLANKS[0]!);
+      if (!detail) planks.flat(slab, PLANK_TOP, PLANKS[0]!);
       faces.flat(slab, -0.05, PLANK_UNDERSIDE);
       // (a little short of the face of the block at an end)
-      const short = Math.min(0.2, 0.1 / Math.max(length, 0.01));
+      const short = Math.min(0.2, 0.1 / length);
       for (const [p, q] of [[a, d], [b, c]] as const) {
         // the ends of the planks, and the beam below them
         beam(p, q, -0.03, 0.03, -0.05, PLANK_TOP, PLANKS[2]!, INNER | OUTER | TOP | BOTTOM | ends);
         beam(ends & START ? between(p, q, short) : p, ends & END ? between(p, q, 1 - short) : q, -0.2, -0.04, -0.36, -0.05, under, INNER | OUTER | BOTTOM);
       }
-      const t = Math.min(0.5, SILL_LENGTH / Math.max(length, 0.01));
-      if (ends & START) faces.block(a, b, between(a, d, t), between(b, c, t), -SILL, -0.03, DECK);
-      if (ends & END) faces.block(d, c, between(a, d, 1 - t), between(b, c, 1 - t), -SILL, -0.03, DECK);
+      if (ends & START) faces.block(a, b, ...cornersAt(sill), -SILL, -0.03, DECK);
+      if (ends & END) faces.block(d, c, ...cornersAt(total - sill), -SILL, -0.03, DECK);
     }
   }
   const bare = faces.count;

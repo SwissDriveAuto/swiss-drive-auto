@@ -181,6 +181,19 @@ describe('bridge edges', () => {
       }
     });
 
+    it('keep whole planks and a whole block at their ends where the cross-fall changes much', () => {
+      // (the strip of the package has pieces of about 7 cm here)
+      const roads = new RoadNetwork([narrow({ points: [0, 10, 0, 0, 10, 1.5], profile: [0, 10, 0, 1.5, 10, 0.4] })]);
+      const [planks, rest] = pathBridgeMeshes(roads.pathDecks(''), true).map((m) => m.geometry.getAttribute('position'));
+      const gaps = new Set<number>();
+      const color = pathBridgeMeshes(roads.pathDecks(''), true)[0]!.geometry.getAttribute('color');
+      for (let i = 0; i < planks!.count; i += 4) if (color.getX(i) < 0.1) gaps.add(Math.round(planks!.getZ(i) * 10));
+      assert.equal(gaps.size, 5, 'six planks');
+      let foot = 0;
+      for (let i = 0; i < rest!.count; i++) if (rest!.getZ(i) < 0.7 && rest!.getY(i) < 9.3) foot = Math.max(foot, rest!.getZ(i));
+      assert.ok(Math.abs(foot - 0.4) < 0.01, `a block of ${foot} m`);
+    });
+
     it('have no two posts close together where a short piece of the railing lies between two others', () => {
       // (a knot of the profile 18 cm before a corner of the line)
       const roads = new RoadNetwork([narrow({ points: [0, 10, -6, 0, 10, 0, 0.1, 10, 6], profile: [0, 10, 0, 5.82, 10, 0.001, 12, 10, 0] })]);
