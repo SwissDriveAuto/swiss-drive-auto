@@ -411,3 +411,14 @@ test('a round ramp with a hall on each side: one sees out only through its hole,
     assert.ok(s.garages.push(x, s.g.height - s.g.floors[1 - i]!.depth, z, 0.8) === undefined, `the door of floor ${1 - i}`);
   });
 });
+
+test('who starts far below a garage, before the ground was loaded, belongs on the ground and not in the rock', () => {
+  for (const made of [TWO_SIDES, LEVELS, MARKET]) {
+    const s = scene(made);
+    for (const [x, y] of spots(s.g)) {
+      const [wx, wz] = s.toWorld(x, y);
+      const top = s.terrain(wx, wz);
+      for (const deep of [30, 270]) assert.equal(s.garages.groundAt(wx, wz, top - deep, top), top, `${deep} m under ${x}, ${y}`);
+    }
+  }
+});

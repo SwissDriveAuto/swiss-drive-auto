@@ -454,8 +454,9 @@ export class Garages implements Underground {
     const surface = open ? undefined : top;
     const floor = s.built!.floors.groundAt(x, z, y + REACH, y + REACH - s.box.minY + 1);
     if (surface !== undefined && surface <= y + REACH) return floor === undefined ? surface : Math.max(surface, floor);
-    // (a wheel behind a wall, in the rock: as high as the others; also under an opening, never up to the street)
-    return floor ?? (top !== undefined && y < top - BELOW ? y : top);
+    // (a wheel behind a wall, in the rock: as high as the others; also under an opening, never up to the street. Who is deeper
+    // than the whole garage was never in it: the ground over them counts, as everywhere)
+    return floor ?? (top !== undefined && y < top - BELOW && y > s.box.minY - REACH ? y : top);
   }
 
   ceilingAt(x: number, z: number, y: number): number | undefined {

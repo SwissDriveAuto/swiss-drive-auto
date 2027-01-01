@@ -60,6 +60,7 @@ Copy the new folder `viewer/public/textures/` next to the sounds and models, and
 
 ### Better and corrected
 
+- **Nobody starts under the map any more** when the page loaded in a tab behind another one, or the ground came late: they get their height as soon as the ground is there. Above an underground garage they rose only slowly out of the rock.
 - **Underground garages:** buildings, walls and solid objects that stand over a hall stop nobody in it any more. At the door between a round ramp and a hall, a wheel no longer falls through a hairline gap, and at a ramp that is open all around it no longer jumps to the height of the street.
 
 ## 0.5.0 — 2026-12-31

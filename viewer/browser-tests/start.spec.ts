@@ -17,6 +17,28 @@ test.describe('start', () => {
     expect(p.fly).toBe(true);
   });
 
+  test('a page that loaded in a tab behind another one starts over the ground too, not under the map', async ({ game }) => {
+    // such a tab draws nothing, and the waits for the picture run out (here the clock runs 20 times as fast until it is looked at)
+    await game.page.addInitScript(() => {
+      const w = window as any;
+      const [frame, now] = [w.requestAnimationFrame.bind(w), performance.now.bind(performance)];
+      const waiting: FrameRequestCallback[] = [];
+      let ahead: number | undefined;
+      performance.now = () => now() + (ahead ?? now() * 19);
+      w.requestAnimationFrame = (f: FrameRequestCallback) => (ahead === undefined ? waiting.push(f) : frame(() => f(performance.now())));
+      w.lookAtTab = () => {
+        ahead = now() * 19;
+        for (const f of waiting) w.requestAnimationFrame(f);
+      };
+    });
+    await game.page.goto(game.address({ x: 300, y: -200, up: 50, heading: 90 }));
+    await game.page.waitForFunction(() => 'vt' in window);
+    await game.vt((vt) => vt.ready);
+    expect(await game.vt((vt) => vt.village.terrainHeightAt(300, 200)), 'no ground yet').toBeUndefined();
+    await game.page.evaluate(() => (window as any).lookAtTab());
+    await game.until('50 m above the ground', (vt) => Math.abs(vt.walker.position.y - vt.village.terrainHeightAt(300, 200) - 50) < 1 && Math.hypot(vt.walker.position.x - 300, vt.walker.position.z - 200) < 1);
+  });
+
   test('without a map: the sample house, and the map, driving and editing keys say what is missing', async ({ game }) => {
     await game.openHouse();
     expect(await game.vt((vt) => vt.floors.length)).toBeGreaterThan(1);
