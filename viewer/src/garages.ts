@@ -17,7 +17,7 @@ import type { OpeningBox } from '../../tools/map/tunnels.ts';
 import type { Vec2 } from '../../tools/house/types.ts';
 import { Collider, type CollisionWorld } from './collider.ts';
 import { nearestEye, type Eye } from './eyes.ts';
-import { frameOf, insideRings, MAX_EDGES, openingsOf, ringOf, type Garage } from './garage.ts';
+import { frameOf, hasLevelWay, insideRings, MAX_EDGES, MAX_WALLS, openingsOf, outlinesOf, ringOf, ROOF, type Garage } from './garage.ts';
 import { garageGeometry, garageMaterial, garageMesh, type GarageGeometry } from './garage-mesh.ts';
 import { goneWalls, type GoneWalls } from './gone-walls.ts';
 import type { NightUniforms } from './headlights.ts';
@@ -40,6 +40,9 @@ const IN_HOLE = 0.3;
 /** An opening comes or goes only when nobody is on it, up to this far beside it (a car is long) and over it, m. */
 const NEAR_HOLE = 3;
 const OVER_HOLE = 3;
+/** Halls that a shader tests, for one garage with a level way in, and how far below a floor they count, m. */
+const MAX_HALLS = 4;
+const UNDER_FLOOR = 0.3;
 /** Nothing grows this near to an opening, m. */
 const ROOTS = 1.5;
 
@@ -71,7 +74,11 @@ interface Slot {
   box: { minX: number; maxX: number; minZ: number; maxZ: number; minY: number };
   /** The openings in world x/z, and the box around them. */
   openings: Vec2[][];
+  /** Where the ground is looked at again: when it changes there, the rooms are built again. */
+  edge: Vec2[];
   hole: { minX: number; maxX: number; minZ: number; maxZ: number };
+  /** Of a garage with a level way in: its halls in world x/z, with the heights of the floor and of the roof. The ground of the map can be lower than that roof. */
+  halls: { ring: Vec2[]; outline: number; box: Area; low: number; roof: number }[];
   material: MeshBasicMaterial;
   built?: Built;
   age: number;
@@ -121,6 +128,7 @@ export class Garages implements Underground {
   private readonly origin: { e0: number; n0: number };
   private readonly terrainAt: (x: number, z: number) => number | undefined;
   private open: (Slot | undefined)[] = [];
+  readonly rooms = { vtHall: { value: Array.from({ length: MAX_HALLS }, () => new Vector4()) }, vtHallN: { value: 0 }, vtHallWall: { value: Array.from({ length: MAX_WALLS }, () => new Vector4()) } };
   readonly uniforms = { vtHole: { value: Array.from({ length: MAX_EDGES }, () => new Vector4()) }, vtHoleN: { value: 0 }, vtHoleBox: { value: new Vector4(1, 1, -1, -1) }, vtHoleRoom: { value: new Vector4(0, 0, 1, 0) }, vtHoleSize: { value: new Vector4(-1, -1, 0, 0) } };
   private readonly ray = new Ray();
   private readonly low = new Vector3();
@@ -143,9 +151,18 @@ export class Garages implements Underground {
       const edges = openings.flat().length;
       if (edges > MAX_EDGES) throw new Error(`garage ${garage.id}: its openings have ${edges} edges, at most ${MAX_EDGES} are possible`);
       const box = boundsOf([...openings.flat(), ...garage.floors.flatMap((f) => world(ringOf(f.outline)))]);
+      const level = hasLevelWay(garage);
+      const outlines = outlinesOf(garage);
+      // (a level way in follows the ground also between its corners)
+      const middles = level ? openings.flatMap((ring) => ring.map(([x, z], i): Vec2 => [(x + ring[(i + 1) % ring.length]![0]) / 2, (z + ring[(i + 1) % ring.length]![1]) / 2])) : [];
       const lamps = garage.floors.flatMap((f) => (f.lamps ?? []).map((y) => [y, garage.height - f.depth + f.clear] as const));
       return {
-        garage, openings, material: garageMaterial(lamps, this.night), age: 0, hole: boundsOf(openings.flat()),
+        halls: level ? garage.floors.map((f, i) => {
+          const outline = outlines.of[i]!;
+          const ring = world(outlines.rings[outline]!);
+          return { ring, outline, box: boundsOf(ring), low: garage.height - f.depth, roof: garage.height - f.depth + f.clear + ROOF };
+        }) : [],
+        garage, openings, edge: [...openings.flat(), ...middles], material: garageMaterial(lamps, this.night), age: 0, hole: boundsOf(openings.flat()),
         x: (box.minX + box.maxX) / 2, z: (box.minZ + box.maxZ) / 2,
         box: { ...box, minY: garage.height - Math.max(...garage.floors.map((f) => f.depth)) - 1 },
       };
@@ -233,7 +250,10 @@ export class Garages implements Underground {
   private busy(s: Slot, inside: boolean): boolean {
     return (this.people?.() ?? []).some(({ x, y, z }) => {
       if (!within(s.box, x, z, NEAR_HOLE) || y < s.box.minY - 1) return false;
-      const open = within(s.hole, x, z, NEAR_HOLE) && [[0, 0], [NEAR_HOLE, 0], [-NEAR_HOLE, 0], [0, NEAR_HOLE], [0, -NEAR_HOLE]].some(([dx, dz]) => insideRings(s.openings, x + dx!, z + dz!));
+      const near = [[0, 0], [NEAR_HOLE, 0], [-NEAR_HOLE, 0], [0, NEAR_HOLE], [0, -NEAR_HOLE]] as const;
+      const open = within(s.hole, x, z, NEAR_HOLE) && near.some(([dx, dz]) => insideRings(s.openings, x + dx, z + dz));
+      // (a level way in and its hall come where people stand on the ground, not under it, and they stand on its roof)
+      if (s.halls.length && y < s.garage.height + OVER_HOLE && (open || near.some(([dx, dz]) => this.roofOver(s, x + dx, z + dz) !== undefined))) return true;
       if (this.under(s, x, y, z)) return inside;
       return open && y < s.garage.height + OVER_HOLE;
     });
@@ -250,7 +270,7 @@ export class Garages implements Underground {
 
   private groundOf(s: Slot): number[] | undefined {
     const out: number[] = [];
-    for (const [x, z] of s.openings.flat()) {
+    for (const [x, z] of s.edge) {
       const h = this.terrainAt(x, z);
       if (h === undefined) return undefined;
       out.push(h);
@@ -306,9 +326,28 @@ export class Garages implements Underground {
     else u.vtHoleBox.value.set(1, 1, -1, -1);
     // the sides of the terrain's tiles hang down deep: not in the rooms
     const room = s && this.roomOf(s);
+    const top = s ? this.aimHalls(s) : undefined;
     if (!room) return void u.vtHoleSize.value.set(-1, -1, 0, 0);
     u.vtHoleRoom.value.set(room[0], room[1], room[2], room[3]);
-    u.vtHoleSize.value.set(room[4], room[5], room[6] + room[9] + 0.2, 0);
+    u.vtHoleSize.value.set(room[4], room[5], top ?? room[6] + room[9] + 0.2, 0);
+  }
+
+  /** At the side of a hill, the ground beside a hall is as low as its floor: there the outline of each hall counts, not one box. Gives the highest roof. */
+  private aimHalls({ halls }: Slot): number | undefined {
+    const { vtHall, vtHallN, vtHallWall } = this.rooms;
+    const rings = halls.filter((h, i) => halls.findIndex((o) => o.outline === h.outline) === i).map((h) => h.ring);
+    // (too many corners: the box. The check of the standard refuses them)
+    const fits = halls.length && rings.flat().length <= MAX_WALLS;
+    vtHallN.value = fits ? halls.length : 0;
+    if (!fits) return undefined;
+    let n = 0;
+    const starts = rings.map((ring) => {
+      const first = n;
+      ring.forEach(([x, z], k) => vtHallWall.value[n++]!.set(x, z, ...ring[(k + 1) % ring.length]!));
+      return first;
+    });
+    halls.forEach(({ ring, outline, low, roof }, i) => vtHall.value[i]!.set(low - UNDER_FLOOR, roof, starts[outline]!, starts[outline]! + ring.length));
+    return Math.max(...halls.map((h) => h.roof));
   }
 
   // ---------------------------------------------------------------- the ground of the map
@@ -319,7 +358,7 @@ export class Garages implements Underground {
     const previousKey = material.customProgramCacheKey;
     material.onBeforeCompile = (shader, renderer) => {
       previous.call(material, shader, renderer);
-      Object.assign(shader.uniforms, this.uniforms);
+      Object.assign(shader.uniforms, this.uniforms, this.rooms);
       shader.vertexShader = shader.vertexShader
         .replace('#include <common>', '#include <common>\nvarying vec3 vtHoleP;')
         .replace('#include <project_vertex>', '#include <project_vertex>\nvtHoleP = (modelMatrix * vec4(transformed, 1.0)).xyz;');
@@ -335,7 +374,7 @@ export class Garages implements Underground {
     const previousKey = material.customProgramCacheKey;
     material.onBeforeCompile = (shader, renderer) => {
       previous.call(material, shader, renderer);
-      Object.assign(shader.uniforms, this.uniforms);
+      Object.assign(shader.uniforms, this.uniforms, this.rooms);
       shader.fragmentShader = shader.fragmentShader.replace('void main() {', `${ROOM_GLSL}\nvoid main() {\n  if (vtInRoom(vtWorldPos)) discard;`);
     };
     material.customProgramCacheKey = () => `${previousKey.call(material)}|vt-garage-room`;
@@ -344,13 +383,22 @@ export class Garages implements Underground {
 
   /** Whether the terrain is open at (x, z): it is not drawn and does not carry there. */
   hidesTerrain(x: number, z: number): boolean {
-    for (const s of this.slots) if (within(s.hole, x, z) && insideRings(s.openings, x, z) && this.built(s)) return true;
+    for (const s of this.slots) if (((within(s.hole, x, z) && insideRings(s.openings, x, z)) || this.roofOver(s, x, z) !== undefined) && this.built(s)) return true;
     return false;
+  }
+
+  /** The roof of a hall at a place where the ground of the map is lower than it (at the side of a hill): the ground is not there then. */
+  private roofOver(s: Slot, x: number, z: number): number | undefined {
+    const here = s.halls.filter((h) => within(h.box, x, z) && insideRings([h.ring], x, z));
+    const ground = here.length ? this.terrainAt(x, z) : undefined;
+    if (ground === undefined || !here.some((h) => ground < h.roof && ground > h.low - BELOW)) return undefined;
+    return Math.max(...here.map((h) => h.roof));
   }
 
   /** Whether nothing may grow or stand at (x, z): in an opening or close to it. */
   blocked(x: number, z: number): boolean {
     for (const s of this.slots) {
+      if (this.roofOver(s, x, z) !== undefined) return true;
       if (!within(s.hole, x, z, ROOTS)) continue;
       for (const [dx, dz] of [[0, 0], [ROOTS, 0], [-ROOTS, 0], [0, ROOTS], [0, -ROOTS]] as const) if (insideRings(s.openings, x + dx, z + dz)) return true;
     }
@@ -402,7 +450,7 @@ export class Garages implements Underground {
     const s = this.at(x, z);
     if (!s) return top;
     // (a bridge over the opening stays)
-    const open = within(s.hole, x, z) && insideRings(s.openings, x, z) && (top === undefined || top < (this.terrainAt(x, z) ?? top) + 1);
+    const open = ((within(s.hole, x, z) && insideRings(s.openings, x, z)) || this.roofOver(s, x, z) !== undefined) && (top === undefined || top < (this.terrainAt(x, z) ?? top) + 1);
     const surface = open ? undefined : top;
     const floor = s.built!.floors.groundAt(x, z, y + REACH, y + REACH - s.box.minY + 1);
     if (surface !== undefined && surface <= y + REACH) return floor === undefined ? surface : Math.max(surface, floor);
@@ -427,7 +475,9 @@ export class Garages implements Underground {
   /** Whether this place is below the ground, or down in an opening. */
   private under(s: Slot, x: number, y: number, z: number): boolean {
     // (the ground of the map sinks into a ramp that is really there)
-    return y < (within(s.hole, x, z) && insideRings(s.openings, x, z) ? s.garage.height - IN_HOLE : (this.terrainAt(x, z) ?? -Infinity) - BELOW);
+    if (within(s.hole, x, z) && insideRings(s.openings, x, z)) return y < s.garage.height - IN_HOLE;
+    const roof = this.roofOver(s, x, z);
+    return y < (roof === undefined ? (this.terrainAt(x, z) ?? -Infinity) - BELOW : roof - IN_HOLE);
   }
 
   push(x: number, y: number, z: number, radius: number): { x: number; z: number } | undefined {
@@ -490,10 +540,30 @@ export class Garages implements Underground {
 const ROOM_GLSL = /* glsl */ `
 uniform vec4 vtHoleRoom;
 uniform vec4 vtHoleSize;
+uniform vec4 vtHall[${MAX_HALLS}];
+uniform int vtHallN;
+uniform vec4 vtHallWall[${MAX_WALLS}];
+// (at the side of a hill the ground beside a hall is as low as its floor)
+bool vtInHalls(vec3 at) {
+  for (int k = 0; k < ${MAX_HALLS}; k++) {
+    if (k >= vtHallN) break;
+    vec4 hall = vtHall[k];
+    if (at.y < hall.x || at.y > hall.y) continue;
+    bool inside = false;
+    for (int i = 0; i < ${MAX_WALLS}; i++) {
+      if (i < int(hall.z)) continue;
+      if (i >= int(hall.w)) break;
+      vec4 e = vtHallWall[i];
+      if ((e.y > at.z) != (e.w > at.z) && at.x < (e.z - e.x) * (at.z - e.y) / (e.w - e.y) + e.x) inside = !inside;
+    }
+    if (inside) return true;
+  }
+  return false;
+}
 bool vtInRoom(vec3 at) {
   if (at.y > vtHoleSize.z) return false;
   vec2 q = at.xz - vtHoleRoom.xy;
-  return abs(dot(q, vtHoleRoom.zw)) < vtHoleSize.x && abs(q.y * vtHoleRoom.z - q.x * vtHoleRoom.w) < vtHoleSize.y;
+  return abs(dot(q, vtHoleRoom.zw)) < vtHoleSize.x && abs(q.y * vtHoleRoom.z - q.x * vtHoleRoom.w) < vtHoleSize.y && (vtHallN == 0 || vtInHalls(at));
 }`;
 
 const HOLE_GLSL = /* glsl */ `
