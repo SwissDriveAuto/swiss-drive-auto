@@ -379,7 +379,7 @@ export interface Way {
   carried: boolean;
 }
 
-/** The pieces of the ways at a part, each as a rectangle `side` m wider than the way. */
+/** The pieces of the ways at a part, each as a rectangle `side` m wider than the way, and longer at its ends for the bends. */
 function lanesAt(part: OpenPart, ways: readonly Way[], side: number): Pick<Lane, 'ring'>[] {
   const box = pointsBox(part.outline[0]!.flatMap((p) => [...p, 0]));
   const roof = Math.max(...part.faces.flat().map((p) => p[2]));
@@ -390,7 +390,7 @@ function lanesAt(part: OpenPart, ways: readonly Way[], side: number): Pick<Lane,
       const [a, b]: [P3, P3] = [[p[i]!, p[i + 1]!, p[i + 2]!], [p[i + 3]!, p[i + 4]!, p[i + 5]!]];
       if (Math.max(a[0], b[0]) + w < box.minE || Math.min(a[0], b[0]) - w > box.maxE || Math.max(a[1], b[1]) + w < box.minN || Math.min(a[1], b[1]) - w > box.maxN) continue;
       if (carried && Math.min(a[2], b[2]) > roof) continue;
-      if (Math.hypot(b[0] - a[0], b[1] - a[1]) > 0.01) out.push({ ring: laneRing(a, b, w, 0) });
+      if (Math.hypot(b[0] - a[0], b[1] - a[1]) > 0.01) out.push({ ring: laneRing(a, b, w, w) });
     }
   }
   return out;
