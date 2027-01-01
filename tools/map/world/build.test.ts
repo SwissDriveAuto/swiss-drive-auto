@@ -626,7 +626,7 @@ describe('world build', () => {
     const plain = await build('world-homes', homes);
     const open = await build('world-open-roof', [...homes, roof(c.e - 20, c.n + 30, c.e + 10, c.n + 40, h + 5)]);
     assert.equal(plain.line, undefined);
-    assert.match(open.line!, /^open roofs: 1 on 1 buildings, with \d+ posts; 0 with posts close to a road, 0 with one post where there was room, 0 with posts on a road, 0 held by the house alone$/);
+    assert.match(open.line!, /^open roofs: 1 on 1 buildings, with \d+ posts; 0 with posts close to a road, 0 with one post where there was room, 0 with posts in water or through another roof, 0 with posts on a road, 0 held by the house alone$/);
     const of = (r: typeof plain, id: string) => r.entries.find((b) => b.id === id)!;
     for (const id of ['home', 'beyond']) assert.deepEqual([of(open, id).walls[1], of(open, id).roofs[1]], [of(plain, id).walls[1], of(plain, id).roofs[1]]);
     const walls = of(open, 'roof').walls[1];

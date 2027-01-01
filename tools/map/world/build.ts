@@ -932,7 +932,7 @@ async function buildPackage(opts: WorldBuildOptions): Promise<WorldBuildResult> 
   if (layers.has('buildings')) {
     const tiles = plan.cells.flatMap((c) => (state.jobs[`buildings:${c.id}`]?.result.openRoofs as OpenRoofCounts | undefined) ?? []);
     const n = (k: keyof OpenRoofCounts) => tiles.reduce((s, r) => s + r[k], 0);
-    if (tiles.length) log(`open roofs: ${n('parts')} on ${n('buildings')} buildings, with ${n('posts')} posts; ${n('near')} with posts close to a road, ${n('one')} with one post where there was room, ${n('on')} with posts on a road, ${n('house')} held by the house alone`);
+    if (tiles.length) log(`open roofs: ${n('parts')} on ${n('buildings')} buildings, with ${n('posts')} posts; ${n('near')} with posts close to a road, ${n('one')} with one post where there was room, ${n('over')} with posts in water or through another roof, ${n('on')} with posts on a road, ${n('house')} held by the house alone`);
   }
   const pitched = layers.has('objects') ? pitchesLine(plan.cells.flatMap((c) => (state.jobs[`objects:${c.id}`]?.result.pitches as PitchCounts | undefined) ?? [])) : undefined;
   if (pitched) log(pitched);

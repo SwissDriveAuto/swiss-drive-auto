@@ -11,13 +11,18 @@
 import { boundingRect, pad, pointsBox, rectsOverlap, type Polygon, type Rect } from '../lib/geometry.ts';
 import { cross3, normalize3, sub3, type Vec3 } from '../house/geometry.ts';
 import { Mesh } from '../house/mesh.ts';
+import type { Polyline3 } from './geopackage.ts';
 import { buildingRect, type CityBuilding, type SurfaceType } from './citygml.ts';
 import { featuresInRect, parseGpkg } from './geopackage.ts';
+import { sample, type Grid } from './raster.ts';
+import { fitTerrainToRoads, profileAt, type RoadNetwork } from './road-network.ts';
 import { readRoads } from './road-rows.ts';
 import { shiftCarriageways, SHIFT_REACH } from './road-shift.ts';
 import { FOOT, laneRing, onLane, POST, POST_SIDE, posts, postSides, within, type Lane } from './roof-posts.ts';
 import { centreStreets } from './street-shift.ts';
-import { toWorld, type Origin } from './terrain.ts';
+import { TerrainPosts, toWorld, type Origin } from './terrain.ts';
+import { LAND_COVER, STREAM_WIDTH } from './world/ground.ts';
+import { clipRing } from './world/navmap.ts';
 
 type P2 = readonly [number, number];
 /** E, N, H. */
@@ -34,6 +39,10 @@ export const WIDE_EAVES = 4;
 const KNOWN = 0.3;
 /** The corner of wide eaves lies further from the floor than their sides: an open part has at least this much beyond `EAVES`, m². */
 const BEYOND = 1;
+/** A plan of more squares than this (700 x 700 m) is not made: the sections of such a roof are looked at one by one, and one that is still larger stays as it is. */
+const MOST = 8e6;
+/** Sections of a roof this far from each other have nothing to do with each other, m. */
+const APART = 10;
 /** A floor this near touches the roof, m. */
 const TOUCH = 0.6;
 /** A house holds a roof that touches it up to this far over the top of the house, m. */
@@ -70,6 +79,8 @@ export interface OpenPart {
   far: (e: number, n: number) => number;
   /** Whether a place lies in it. */
   has: (e: number, n: number) => boolean;
+  /** Whether another roof lies between it and the ground. */
+  roofBelow: (e: number, n: number) => boolean;
   /** Places for a single post, the best first: far from the house, or from the edges of a roof without one. */
   places: () => P2[];
 }
@@ -194,11 +205,13 @@ class Plan {
           came = to - k;
           k = to;
         } while (k !== start);
-        rings.push(simplified(ring.map((v): [number, number] => [this.e0 + (v % wide) * CELL, this.n0 + Math.floor(v / wide) * CELL])));
+        rings.push(ring.map((v): [number, number] => [this.e0 + (v % wide) * CELL, this.n0 + Math.floor(v / wide) * CELL]));
       }
     }
     const size = (r: readonly P2[]): number => Math.abs(r.reduce((s, p, i) => s + (p[0] - r[0]![0]) * (r[(i + 1) % r.length]![1] - r[0]![1]) - (r[(i + 1) % r.length]![0] - r[0]![0]) * (p[1] - r[0]![1]), 0));
-    return rings.filter((r) => r.length > 2).sort((a, b) => size(b) - size(a));
+    const plain = rings.map(simplified).filter((r) => r.length > 2).sort((a, b) => size(b) - size(a));
+    // (a long roof thinner than `SMOOTH` keeps its outline as it is)
+    return plain.length || cells.size * CELL * CELL < BEYOND ? plain : rings;
   }
 }
 
@@ -285,13 +298,46 @@ function inPart([a, b, c]: [P3, P3, P3], has: (e: number, n: number) => boolean)
 
 const topOf = (b: CityBuilding): number => Math.max(-Infinity, ...b.surfaces.filter((s) => s.type === 'roof').flatMap((s) => s.polygons.flatMap(([r]) => r!.filter((_, i) => i % 3 === 2))));
 
+const has = (b: CityBuilding, type: SurfaceType): boolean => b.surfaces.some((s) => s.type === type);
+const boxOf = (faces: readonly Triangle[]): Rect => pointsBox(faces.flat(2));
+const planSize = (r: Rect, margin: number): number => ((r.maxE - r.minE + 2 * margin) / CELL) * ((r.maxN - r.minN + 2 * margin) / CELL);
+
+/** The faces of a roof in groups whose boxes lie more than `APART` from each other. */
+function sections(faces: readonly Triangle[]): Triangle[][] {
+  let out: { box: Rect; faces: Triangle[] }[] = [];
+  for (const t of faces) {
+    let all = { box: boxOf([t]), faces: [t] };
+    // (a box that grew can meet one that it did not meet before)
+    for (let met = true; met; ) {
+      const beside = out.filter((o) => rectsOverlap(pad(all.box, APART), o.box));
+      met = beside.length > 0;
+      if (!met) break;
+      out = out.filter((o) => !beside.includes(o));
+      const boxes = [...beside.map((o) => o.box), all.box];
+      all = {
+        box: { minE: Math.min(...boxes.map((x) => x.minE)), minN: Math.min(...boxes.map((x) => x.minN)), maxE: Math.max(...boxes.map((x) => x.maxE)), maxN: Math.max(...boxes.map((x) => x.maxN)) },
+        faces: [...beside.flatMap((o) => o.faces), ...all.faces],
+      };
+    }
+    out.push(all);
+  }
+  return out.map((o) => o.faces);
+}
+
 /** The open parts of a building's roof. `near`: the buildings around it (it can be one of them); `outlines`: those of swissTLM3D for open buildings. */
 export function openParts(b: CityBuilding, near: readonly CityBuilding[] = [], outlines: readonly Polygon[] = []): OpenPart[] {
-  const has = (x: CityBuilding, type: SurfaceType): boolean => x.surfaces.some((s) => s.type === type);
   if (!has(b, 'roof') || has(b, 'other') || (has(b, 'wall') && !has(b, 'ground'))) return [];
   const faces = trianglesOf(b, 'roof');
-  const box = pointsBox(faces.flat(2));
-  const plan = new Plan(box, EAVES);
+  const fits = (of: readonly Triangle[]): boolean => planSize(boxOf(of), EAVES) <= MOST;
+  return (fits(faces) ? [faces] : sections(faces).filter(fits)).flatMap((of) => openPartsOf(b, of, near, outlines));
+}
+
+/** The foot of a building's walls, Infinity for one without walls. */
+const footOf = (b: CityBuilding): number => b.surfaces.filter((s) => s.type === 'wall').reduce((low, s) => s.polygons.reduce((l, [r]) => r!.reduce((m, v, i) => (i % 3 === 2 ? Math.min(m, v) : m), l), low), Infinity);
+
+/** The open parts of some faces of a building's roof. */
+function openPartsOf(b: CityBuilding, faces: readonly Triangle[], near: readonly CityBuilding[], outlines: readonly Polygon[]): OpenPart[] {
+  const plan = new Plan(boxOf(faces), EAVES);
   const size = plan.w * plan.h;
   // the lowest roof over each square
   const low = new Float64Array(size).fill(Infinity);
@@ -304,6 +350,8 @@ export function openParts(b: CityBuilding, near: readonly CityBuilding[] = [], o
   });
   // the floors: 1 of a house that is high enough to hold the roof, 2 of a lower one
   const floor = new Uint8Array(size);
+  // where another roof lies under this one
+  const below = new Uint8Array(size);
   const lowest = Math.min(...faces.flat().map((p) => p[2]));
   for (const t of trianglesOf(b, 'ground')) for (const i of plan.under(t)) floor[i] = 1;
   const all = plan.e0 + plan.w * CELL;
@@ -311,11 +359,11 @@ export function openParts(b: CityBuilding, near: readonly CityBuilding[] = [], o
   for (const o of near) {
     if (o.id === b.id || !rectsOverlap(buildingRect(o), around)) continue;
     const holds = topOf(o) > lowest - REACH;
-    // (a building without a floor in the data has one where it has walls and a roof)
-    for (const t of trianglesOf(o, has(o, 'ground') ? 'ground' : 'roof')) {
-      if (!has(o, 'wall')) break;
-      for (const i of plan.under(t)) if (floor[i] !== 1 && planeAt(t, ...plan.middleOf(i))! < Math.min(low[i]!, 1e9) + (has(o, 'ground') ? 0 : REACH)) floor[i] = holds ? 1 : 2;
-    }
+    // (a building without a floor in the data has one at the foot of its walls, below its roof)
+    const foot = has(o, 'ground') ? undefined : footOf(o);
+    if (foot !== Infinity)
+      for (const t of trianglesOf(o, foot === undefined ? 'ground' : 'roof')) for (const i of plan.under(t)) if (floor[i] !== 1 && (foot ?? planeAt(t, ...plan.middleOf(i))!) < Math.min(low[i]!, 1e9)) floor[i] = holds ? 1 : 2;
+    for (const t of trianglesOf(o, 'roof')) for (const i of plan.under(t)) if (planeAt(t, ...plan.middleOf(i))! < low[i]! - DEPTH) below[i] = 1;
   }
   const open = new Set<number>();
   for (let i = 0; i < size; i++) if (face[i]! >= 0 && !floor[i]) open.add(i);
@@ -362,6 +410,7 @@ export function openParts(b: CityBuilding, near: readonly CityBuilding[] = [], o
       },
       far: (e, n) => toHouse[plan.at(e, n)] ?? Infinity,
       has: (e, n) => cells.has(plan.at(e, n)),
+      roofBelow: (e, n) => below[plan.at(e, n)] === 1,
       places: () => {
         const from = toTouch ?? plan.distances((i) => !cells.has(i));
         return [...cells].sort((a, b) => from[b]! - from[a]!).map((i) => plan.middleOf(i));
@@ -399,20 +448,27 @@ function lanesAt(part: OpenPart, ways: readonly Way[], side: number): Pick<Lane,
 /**
  * Where the posts of an open part stand, by the first of these rules that gives a place: at the free corners, along the
  * free edges and inside, with room beside the ways; the same close to the ways; one post as far from the house, or from
- * the edges, as the ways allow; on a way (a roof that covers nothing else and that no house holds). None: the house
- * alone holds a part that lies over a way.
+ * the edges, as the ways allow; all this in water or through another roof, which the rules before avoid; on a way (a
+ * roof that covers nothing else and that no house holds). None: the house alone holds a part that lies over a way.
  */
-export function postsOf(part: OpenPart, ways: readonly Way[]): { at: P2[]; rule: 'free' | 'near' | 'one' | 'on' | 'house' } {
-  const close = lanesAt(part, ways, POST);
+export function postsOf(part: OpenPart, ways: readonly Way[], water: readonly Polygon[] = []): { at: P2[]; rule: 'free' | 'near' | 'one' | 'over' | 'on' | 'house' } {
+  const [room, close] = [lanesAt(part, ways, POST_SIDE), lanesAt(part, ways, POST)];
   const least = Math.min(LEAST[1], Math.max(LEAST[0], Math.sqrt(part.area) / 2));
+  const box = pad(boundingRect([part.outline]), 1);
+  // (only what lies at the part: a lake has thousands of corners)
+  const wet = water.map((w) => w.map((r) => clipRing(r.map(([e, n]): [number, number] => [e, n]), box)).filter((r, i) => !i || r.length > 2)).filter(([r]) => r!.length > 2);
+  const corners = ([e, n]: P2): P2[] => [-POST, POST].flatMap((x) => [-POST, POST].map((y): P2 => [e + x, n + y]));
   // (the whole post under the roof)
-  const under = ([e, n]: P2): boolean => [-POST, POST].every((x) => [-POST, POST].every((y) => part.has(e + x, n + y)));
-  for (const [rule, clear] of [['free', lanesAt(part, ways, POST_SIDE)], ['near', close]] as const) {
-    const at = posts(part.outline, clear, { free: (p) => under(p) && part.free(p), least });
-    if (at.length) return { at, rule };
+  const under = (p: P2): boolean => corners(p).every((c) => part.has(...c));
+  const clear = (p: P2): boolean => !corners(p).some((c) => part.roofBelow(...c) || wet.some((w) => within(c, w)));
+  for (const fits of [clear, () => true]) {
+    for (const [rule, lanes] of [['free', room], ['near', close]] as const) {
+      const at = posts(part.outline, lanes, { free: (p) => under(p) && part.free(p) && fits(p), least });
+      if (at.length) return { at, rule: fits === clear ? rule : 'over' };
+    }
+    const one = part.places().find((p) => !onLane(p, close) && fits(p));
+    if (one) return { at: [one], rule: fits === clear ? 'one' : 'over' };
   }
-  const one = part.places().find((p) => !onLane(p, close));
-  if (one) return { at: [one], rule: 'one' };
   if (part.held) return { at: [], rule: 'house' };
   const at = posts(part.outline, [], { free: under, least });
   return { at: at.length ? at : part.places().slice(0, 1), rule: 'on' };
@@ -464,13 +520,46 @@ const TRACK = 3.4;
 export interface OpenRoofSources {
   outlines: { polygon: Polygon; rect: Rect }[];
   ways: Way[];
+  /** Lakes, rivers and streams. */
+  water: { polygon: Polygon; rect: Rect }[];
+}
+
+/** The lakes and rivers of swissTLM3D in an area, and the lines of its streams on the surface. */
+export function readWater(gpkg: string, rect: Rect): { areas: Polygon[]; streams: Polyline3[] } {
+  const read = (table: string, columns: readonly string[]) => featuresInRect(gpkg, table, columns, rect, 'geom', { optional: true }).filter((r) => r.geom instanceof Uint8Array);
+  return {
+    areas: read('tlm_bb_bodenbedeckung', ['objektart']).filter((r) => LAND_COVER[r.objektart as string] === 'water').flatMap((r) => parseGpkg(r.geom as Uint8Array).polygons),
+    streams: read('tlm_gewaesser_fliessgewaesser', ['objektart', 'verlauf']).filter((r) => r.objektart === 'Fliessgewaesser' && r.verlauf === 'Oberirdisch').flatMap((r) => parseGpkg(r.geom as Uint8Array).lines),
+  };
+}
+
+/** The roads and bridges of the road network as they are drawn: a bridge with its shoulders, at its own height. */
+export const waysOf = (net: RoadNetwork): Way[] => net.lines.filter((l) => !l.tunnel).map((l) => ({ points: l.pts.flatMap(([e, n], i) => [e, n, profileAt(l.profile, l.cum[i]!).h]), width: l.carried ? 2 * l.ext : l.width, carried: l.carried }));
+
+/** The height of the terrain at a place, NaN where there is none: with the road network as the terrain tiles have it, with its cuttings. */
+export function groundOf(grid: Grid, rect: Rect, spacing: number, net?: RoadNetwork): (e: number, n: number) => number {
+  const raw = (e: number, n: number): number => sample(grid, e, n);
+  if (!net) return raw;
+  const posts = new TerrainPosts(rect, spacing, grid);
+  // (it has 0 where there are no heights)
+  for (let j = 0, k = 0; j <= posts.ny; j++) for (let i = 0; i <= posts.nx; i++, k++) if (!Number.isFinite(raw(...posts.post(i, j)))) posts.heights[k] = Number.NaN;
+  fitTerrainToRoads(posts, net);
+  return (e, n) => {
+    const h = posts.heightAt(e, n);
+    return Number.isFinite(h) ? h : raw(e, n);
+  };
 }
 
 /** Reads the outlines of open buildings, and the roads, paths and railways where they are drawn. */
 export function readOpenRoofSources(gpkg: string, rect: Rect): OpenRoofSources {
   const read = (table: string, columns: readonly string[]) => featuresInRect(gpkg, table, columns, rect, 'geom', { optional: true }).flatMap((row) => (row.geom instanceof Uint8Array ? [{ row, shape: parseGpkg(row.geom) }] : []));
   const roads = shiftCarriageways(centreStreets(readRoads(gpkg, pad(rect, SHIFT_REACH)).lines)).filter((l) => rectsOverlap(pointsBox(l.points), rect));
+  const water = readWater(gpkg, rect);
+  const streams = water.streams.flatMap((l) => Array.from({ length: l.length / 3 - 1 }, (_, i): [P2, P2] => [[l[i * 3]!, l[i * 3 + 1]!], [l[i * 3 + 3]!, l[i * 3 + 4]!]]))
+    .filter(([a, b]) => Math.hypot(b[0] - a[0], b[1] - a[1]) > 0.01)
+    .map(([a, b]): Polygon => [laneRing(a, b, STREAM_WIDTH / 2, STREAM_WIDTH / 2).map(([e, n]) => [e, n])]);
   return {
+    water: [...water.areas, ...streams].map((polygon) => ({ polygon, rect: boundingRect([polygon]) })),
     outlines: read('tlm_bauten_gebaeude_footprint', ['objektart']).flatMap(({ row, shape }) => (OPEN_KINDS.has(row.objektart as string) ? shape.polygons.map((polygon) => ({ polygon, rect: boundingRect([polygon]) })) : [])),
     ways: [
       ...roads.map(({ points, width, carried }): Way => ({ points, width, carried })),
@@ -481,17 +570,18 @@ export function readOpenRoofSources(gpkg: string, rect: Rect): OpenRoofSources {
 
 /** How many open parts a tile has, those by the rule that gave their posts (`postsOf`), and the posts. */
 export type OpenRoofCounts = Record<'buildings' | 'parts' | 'posts' | ReturnType<typeof postsOf>['rule'], number>;
-export const noOpenRoofs = (): OpenRoofCounts => ({ buildings: 0, parts: 0, posts: 0, free: 0, near: 0, one: 0, on: 0, house: 0 });
+export const noOpenRoofs = (): OpenRoofCounts => ({ buildings: 0, parts: 0, posts: 0, free: 0, near: 0, one: 0, over: 0, on: 0, house: 0 });
 
 /** The supports of a building's open parts as one mesh in the world frame, or undefined when it has none. `ground(e, n)`: the height of the terrain. */
 export function openRoofSupport(b: CityBuilding, near: readonly CityBuilding[], from: OpenRoofSources, ground: (e: number, n: number) => number, origin: Origin, counts = noOpenRoofs()): Mesh | undefined {
   const box = buildingRect(b);
   const parts = openParts(b, near, from.outlines.filter((o) => rectsOverlap(o.rect, box)).map((o) => o.polygon));
   if (!parts.length) return undefined;
+  const water = from.water.filter((w) => rectsOverlap(w.rect, box)).map((w) => w.polygon);
   const mesh = new Mesh();
   counts.buildings++;
   for (const part of parts) {
-    const { at, rule } = postsOf(part, from.ways);
+    const { at, rule } = postsOf(part, from.ways, water);
     counts.parts++;
     counts[rule]++;
     counts.posts += at.length;

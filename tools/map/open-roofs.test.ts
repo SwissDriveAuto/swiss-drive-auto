@@ -21,7 +21,7 @@ function house(id: string, [e0, n0, e1, n1]: Box, high: number, roof: Box = [e0,
 }
 const outline = ([e0, n0, e1, n1]: Box): [number, number][][] => [[[E + e0, N + n0], [E + e1, N + n0], [E + e1, N + n1], [E + e0, N + n1], [E + e0, N + n0]]];
 const way = (points: [number, number][], width: number, more: Partial<Way> & { h?: number } = {}): Way => ({ points: points.flatMap(([e, n]) => [E + e, N + n, H + (more.h ?? 0)]), width, carried: more.carried ?? false });
-const nothing: OpenRoofSources = { outlines: [], ways: [] };
+const nothing: OpenRoofSources = { outlines: [], ways: [], water: [] };
 /** The posts of all parts, from the corner of the data. */
 const at = (b: CityBuilding, { near = [], open = [], ways = [] }: { near?: CityBuilding[]; open?: Box[]; ways?: Way[] } = {}) =>
   openParts(b, near, open.map(outline)).map((p) => { const r = postsOf(p, ways); return { rule: r.rule, at: r.at.map(([e, n]): [number, number] => [e - E, n - N]) }; });

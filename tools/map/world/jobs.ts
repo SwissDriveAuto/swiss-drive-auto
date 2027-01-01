@@ -42,7 +42,7 @@ import { fromHex, paintBuilding } from '../colours.ts';
 import { ROOF_PATTERN_AVERAGE, type Rgb } from '../facade-style.ts';
 import { churchOf, churchRect, outlineName, outlinesOf, readChurchOutlines } from '../churches.ts';
 import { addFacades, plainWalls } from '../facades.ts';
-import { EAVES, noOpenRoofs, openRoofSupport, readOpenRoofSources, type OpenRoofSources } from '../open-roofs.ts';
+import { EAVES, groundOf, noOpenRoofs, openRoofSupport, readOpenRoofSources, readWater, waysOf, type OpenRoofSources } from '../open-roofs.ts';
 import { buildingRect, readBuildings, type CityBuilding } from '../citygml.ts';
 import { srgbToLinear } from '../../house/gltf.ts';
 import { encodeJpeg } from '../imagery.ts';
@@ -69,7 +69,7 @@ import { pavedGround, TLM_PAVED } from '../../osm-additions/airports.ts';
 import { readCarParkLanes, readCarParks } from '../../osm-additions/car-parks.ts';
 import { ADDITIONS_MARGIN, readAirports, readAreas, readBarriers, readFlowerBeds, readObjects, readParkingStreets, readParkPaths, readPitches, readPitchFences, readPlaygrounds, readPlayItems, readRoadAttributes, readTracks, type MappedAirport, type RoadAttributes } from '../../osm-additions/format.ts';
 import { featuresInRect, parseGpkg, parseGpkgLines, type Polyline3 } from '../geopackage.ts';
-import { groundTile, LAND_COVER } from './ground.ts';
+import { groundTile } from './ground.ts';
 import { PARK_REACH, placeParks, type ParkCounts } from './park-objects.ts';
 import { builtShareFrom, type BuiltShare } from '../pavements.ts';
 import { AirportBuildings, BUILDINGS_REACH } from './airport-buildings.ts';
@@ -955,9 +955,10 @@ async function openRoofsIn(def: Extract<JobDef, { kind: 'buildings' }>, ctx: Job
   const counts = noOpenRoofs();
   const { heights } = worker(ctx);
   const reach = pad(def.rect, OPEN_ROOFS_REACH);
-  const from: OpenRoofSources = ctx.roadsFile ? readOpenRoofSources(await roadsOfBuild(ctx, ctx.roadsFile, true), reach) : { outlines: [], ways: [] };
-  // with the road network, the roads as wide as they are drawn
-  if (def.shards?.length) for (const l of (await loadShards(def.shards)).lines) if (!l.tunnel && !l.carried) from.ways.push({ points: l.pts.flatMap(([e, n]) => [e, n, 0]), width: l.width, carried: false });
+  const from: OpenRoofSources = ctx.roadsFile ? readOpenRoofSources(await roadsOfBuild(ctx, ctx.roadsFile, true), reach) : { outlines: [], ways: [], water: [] };
+  // with the road network, the roads and bridges as wide as they are drawn
+  const net = def.shards?.length ? await loadShards(def.shards) : undefined;
+  if (net) from.ways.push(...waysOf(net));
   const boxes = new Map(built.map((x) => [x.b, buildingRect(x.b)]));
   const beside = [...built.map((x) => x.b)];
   for (const c of def.around) if ([...boxes.values()].some((r) => rectsOverlap(pad(r, EAVES), pad(c.rect, OPEN_ROOFS_REACH)))) for (const b of await readParts(c.parts)) {
@@ -971,10 +972,10 @@ async function openRoofsIn(def: Extract<JobDef, { kind: 'buildings' }>, ctx: Job
     return out;
   };
   for (const b of beside) for (const k of cellsOfRect(boxes.get(b)!)) (cells.get(k) ?? cells.set(k, []).get(k)!).push(b);
-  const grid = heights.covers(reach) ? (await heights.read(reach, POST_TERRAIN)).grid : undefined;
+  const ground = heights.covers(reach) ? groundOf((await heights.read(reach, POST_TERRAIN)).grid, reach, POST_TERRAIN, net) : () => Number.NaN;
   for (const { node, b } of built) {
     const near = new Set(cellsOfRect(pad(boxes.get(b)!, EAVES)).flatMap((k) => cells.get(k) ?? []));
-    const mesh = openRoofSupport(b, [...near], from, (e, n) => (grid ? sample(grid, e, n) : Number.NaN), ctx.origin, counts);
+    const mesh = openRoofSupport(b, [...near], from, ground, ctx.origin, counts);
     if (mesh) supports.set(node, mesh);
   }
   return { supports, counts };
@@ -1217,12 +1218,13 @@ async function objectsJob(def: Extract<JobDef, { kind: 'objects' }>, ctx: JobCon
     if (paths.length || beds.length || playgrounds.length || items.length) {
       const tlm = gpkg ?? (ctx.roadsFile ? await roadsOfBuild(ctx, ctx.roadsFile) : undefined);
       const shapes = (table: string, columns: string[] = []) => (tlm ? featuresInRect(tlm, table, columns, around, 'geom', { optional: true }) : []).flatMap((r) => (r.geom instanceof Uint8Array ? [{ row: r as Record<string, unknown>, ...parseGpkg(r.geom) }] : []));
+      const water = tlm ? readWater(tlm, around) : { areas: [], streams: [] };
       const placed = placeParks({
         rect: def.rect, origin: ctx.origin, paths, beds, playgrounds, items,
         lines: (await loadShards(def.around)).lines,
         buildings: shapes('tlm_bauten_gebaeude_footprint').flatMap((g) => g.polygons),
-        water: shapes('tlm_bb_bodenbedeckung', ['objektart']).filter((g) => LAND_COVER[g.row.objektart as string] === 'water').flatMap((g) => g.polygons),
-        streams: shapes('tlm_gewaesser_fliessgewaesser', ['objektart', 'verlauf']).filter((g) => g.row.objektart === 'Fliessgewaesser' && g.row.verlauf === 'Oberirdisch').flatMap((g) => g.lines.map((l) => sourceLine(l).pts)),
+        water: water.areas,
+        streams: water.streams.map((l) => sourceLine(l).pts),
         courts: [...pitches.map((p) => [p.ring]), ...tracks.map((t) => t.polygon)],
         standing: [...shapes('tlm_bb_einzelbaum').flatMap((g) => g.points.map(([e, n]) => [e!, n!] as const)), ...each((f) => readObjects(f, around), (o) => `${o.kind} ${o.osm} ${o.e} ${o.n}`).map((o) => [o.e, o.n] as const)],
       });
