@@ -335,7 +335,7 @@ export class Bike implements DriveVehicle {
     let vr = this.vx * rx + this.vz * rz;
     const surface = (this.surface = this.surfaceHere());
     const s = this.raceRules ? RACE_SURFACES[surface] : onSlope(OPEN_SURFACES[surface], BIKE_SURFACES[surface], steepness(this.groundPitch, this.groundTilt));
-    const throttle = this.slide.step(this, Math.max(-1, Math.min(1, input.throttle)), vf, dt);
+    const throttle = this.slide.step(this, Math.max(-1, Math.min(1, input.throttle)), vf, dt, slides(this));
     const steerIn = Math.max(-1, Math.min(1, input.steer));
     const lean = Math.max(-1, Math.min(1, input.lean ?? 0));
     const top = s.topSpeed * this.topSpeedScale;

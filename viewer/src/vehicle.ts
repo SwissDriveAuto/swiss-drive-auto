@@ -324,7 +324,7 @@ export class Vehicle implements DriveVehicle {
     let vr = this.vx * rx + this.vz * rz;
     const surface = (this.surface = this.surfaceHere());
     const s = this.raceRules ? S.raceSurfaces[surface] : onSlope(S.openSurfaces[surface], S.surfaces[surface], steepness(this.pitch, this.roll));
-    const throttle = this.slide.step(this, Math.max(-1, Math.min(1, input.throttle)), vf, dt);
+    const throttle = this.slide.step(this, Math.max(-1, Math.min(1, input.throttle)), vf, dt, slides(this));
     this.airTime = this.grounded ? 0 : this.airTime + dt;
 
     // steering: the lock shrinks with speed; the wheels turn at a limited rate

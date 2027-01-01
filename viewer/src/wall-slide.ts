@@ -60,8 +60,15 @@ export class WallSlide {
     this.chosen = false;
   }
 
-  /** Before a step of `dt` s with the speed `vf` ahead: turns the nose along the wall, and returns what the engine gets of `throttle`. */
-  step(v: Body, throttle: number, vf: number, dt: number): number {
+  /**
+   * Before a step of `dt` s with the speed `vf` ahead: turns the nose along the wall, and returns what the engine gets of `throttle`.
+   * `on`: it slides at all; who ends a race at a wall drives on freely at once.
+   */
+  step(v: Body, throttle: number, vf: number, dt: number, on: boolean): number {
+    if (!on) {
+      this.reset();
+      return throttle;
+    }
     if (this.turns > 0) {
       this.turns -= dt;
       // (who goes back has the wall behind: the tail turns along it)

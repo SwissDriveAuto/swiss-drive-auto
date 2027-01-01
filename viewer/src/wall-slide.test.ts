@@ -71,6 +71,25 @@ function drive(v: DriveVehicle, seconds: number, input: VehicleInput, each?: () 
   }
 }
 
+describe('the end of a race at a wall', () => {
+  for (const kind of KINDS)
+    it(`the ${kind} drives on as if nothing was left of the hit`, () => {
+      const v = racer(kind, WALLS['a rail']!);
+      towards(v, 15, 120);
+      const fast = kmh(v);
+      for (let i = 0; i < 120 && kmh(v) > fast - 10; i++) v.update(1 / 60, full);
+      assert.ok(kmh(v) <= fast - 10, 'it hit the rail');
+      v.raceRules = false;
+      // far from the rail: only what the vehicle still carries with it counts
+      v.position.z += 50;
+      const { yaw } = v;
+      const before = kmh(v);
+      drive(v, 0.5, full);
+      assert.ok(kmh(v) >= before - 1, `${before} → ${kmh(v)} km/h`);
+      assert.ok(Math.abs(v.yaw - yaw) < 0.005, `turned ${v.yaw - yaw}`);
+    });
+});
+
 describe('a hit in a race', () => {
   for (const [name, wall] of Object.entries(WALLS))
     for (const kind of KINDS)
