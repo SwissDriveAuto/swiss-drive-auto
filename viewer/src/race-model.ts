@@ -36,9 +36,9 @@ export const RACE_FORMAT = formatId('race');
  * Version 1 is the rules of engine API 0.1.5: the car and the motorbike at 300 km/h (the go-kart, which came later, at its 130), trunks always collide, every building stands.
  * Tracks, paths, squares and car parks became as fast as roads within version 1: only times on courses over them got faster (CHANGELOG.md).
  * Arcade runs keep to it (no parked cars and lamps, as before those existed); realistic runs are a class of their own.
- * Version 2 keeps parked cars and lamps off rail ballast in realistic races.
+ * Within version 1 too, realistic races lost the parked cars and lamps on rail ballast: the build ids of a run can tell that (`rails`, race-build.ts).
  */
-export const RACE_RULES_VERSION = 2;
+export const RACE_RULES_VERSION = 1;
 export const RACE_VERSION = 1;
 
 /** A checkpoint's colour, a warning to the driver: orange before a hard bend, red before a hairpin or a U-turn; none is the usual yellow. */

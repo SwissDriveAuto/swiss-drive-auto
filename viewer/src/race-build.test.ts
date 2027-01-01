@@ -91,6 +91,14 @@ describe('the build of a run', () => {
     assert.deepEqual(withoutObjects.build, build, 'loaded rails keep their own id');
   });
 
+  it('marks no time on a map from before the rail ids, in a realistic race too', () => {
+    const r = new RunBuildRecorder();
+    r.add(0, 0, STAMP.origin, map, true, true);
+    r.add(50, 0, STAMP.origin, map, true, false);
+    assert.equal(r.build!['2592-1200']!.rails, undefined);
+    assert.equal(compareBuilds(r.build, mapBuild(map), realistic), 'same');
+  });
+
   it('takes broken entries of a manifest as not there', () => {
     const good = map[0]!;
     const { area: _, ...noArea } = good;

@@ -6,7 +6,7 @@ The engine's public API is what `viewer/src/engine.ts` exports (the package's `.
 
 ### What a host must do
 
-Copy the new folder `viewer/public/textures/` next to the sounds and models, and, only if it builds a whole `Options` object itself, add the new fields (the point "`Options` has the new fields" below). Maps that are built already, objects, races and times stay as they are; a map from OpenStreetMap shows its new roofs, looks, yards and tracks after a new import and build. `RACE_RULES_VERSION` is now 2 because rail ballast can remove solid obstacles in realistic races. A host that ranks times keeps version 1 runs on their own board. To record rail ids for an existing map, run `npm run blocks -- race-build --yes` and publish its updated manifests again. Saved times and ghosts stay readable. A race can now have a shorter way over the roofs; all its gates must be passed as before.
+Copy the new folder `viewer/public/textures/` next to the sounds and models, and, only if it builds a whole `Options` object itself, add the new fields (the point "`Options` has the new fields" below). Maps that are built already, objects, races and times stay as they are; a map from OpenStreetMap shows its new roofs, looks, yards and tracks after a new import and build. `RACE_RULES_VERSION` stays 1, and old times and ghosts stay as they are. In realistic races no car is parked and no lamp stands on rail ballast any more; the race build of a map has a new id for that, `rails`. The next build of a map writes it by itself; until then nothing is missing and no time is marked. A race can now have a shorter way over the roofs; all its gates must be passed as before.
 
 ### New for players
 
