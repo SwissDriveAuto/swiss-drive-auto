@@ -123,6 +123,14 @@ describe('a hit in a race', () => {
       assert.ok(v.position.z > z + 0.8, 'reverse works at once');
     });
 
+    it(`the ${kind} slides along a wall that it backs into`, () => {
+      const v = racer(kind, WALLS['a rail']!);
+      v.place(0, 3, rad(140));
+      drive(v, 4, { ...full, throttle: -1 });
+      assert.ok(kmh(v) > 6, `${kmh(v).toFixed(1)} km/h`);
+      assert.ok(v.position.z > 0.4, 'not through it');
+    });
+
     it(`the ${kind} comes past a tree that it hits with its side`, () => {
       const v = racer(kind, trunk);
       v.place(0.35, 8, 0);

@@ -61,7 +61,8 @@ export class WallSlide {
   step(v: Body, throttle: number, vf: number, dt: number): number {
     if (this.turns > 0) {
       this.turns -= dt;
-      this.turnAlong(v, dt);
+      // (who goes back has the wall behind: the tail turns along it)
+      this.turnAlong(v, vf < -0.5 || (throttle < 0 && vf < 0.5) ? -1 : 1, dt);
     } else this.side = 0;
     if (!this.owed) return throttle;
     this.owed = Math.max(0, this.owed - SLIDE.payBack * dt);
@@ -86,14 +87,15 @@ export class WallSlide {
     this.turns = SLIDE.turns;
   }
 
-  private turnAlong(v: Body, dt: number): void {
+  /** `way`: 1 ahead, −1 back. */
+  private turnAlong(v: Body, way: 1 | -1, dt: number): void {
     const { nx, nz } = this;
-    const [fx, fz] = [-Math.sin(v.yaw), -Math.cos(v.yaw)];
+    const [fx, fz] = [-Math.sin(v.yaw) * way, -Math.cos(v.yaw) * way];
     const into = -(fx * nx + fz * nz);
-    // (the tail at the wall, or already along it)
+    // (away from the wall, or already along it)
     if (into <= 0) return;
     const slow = Math.hypot(v.vx, v.vz) < SLIDE.speed;
-    if (slow && into > SLIDE.square && Math.abs(v.steer) > 0.05) this.side = -Math.sign(v.steer);
+    if (slow && into > SLIDE.square && Math.abs(v.steer) > 0.05) this.side = -Math.sign(v.steer) * way;
     else if (!slow || !this.side) {
       // the shorter way along the wall (straight ahead there is none: the driver says)
       const shorter = fz * nx - fx * nz;
