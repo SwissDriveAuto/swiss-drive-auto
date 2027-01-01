@@ -302,6 +302,26 @@ test('the camera does not stay at the door of a garage when the car drives along
   }
 });
 
+test('the camera does not stay in the hill when the wall beside the door pulls it out of the hall', () => {
+  // (also at a low frame rate: a fast fall back to its height over the vehicle)
+  for (const dt of [1 / 60, 1 / 8]) {
+    const s = scene(HILL_HALLS, (x) => (x < 31 ? -2 : -10.15));
+    moveOut(s, 20, 35, 12);
+    const back = s.d.car.yaw;
+    const eyes: Vector3[] = [];
+    // along the wall, the camera turned towards the garage all the time, and then the car stands
+    for (let n = 0; n < 700; n++) {
+      stand(s, 35, Math.min(19, 12 + n * 0.07), Math.min(Math.PI / 2, n * 0.05));
+      const c = s.d.camera(dt, back - s.d.car.yaw);
+      eyes.push(new Vector3(c.x, c.y, c.z));
+    }
+    const deep = eyes.filter((e) => !s.garages.hidesTerrain(e.x, e.z) && s.garages.ceilingAt(e.x, e.z, e.y) === undefined && e.y < s.terrain(e.x, e.z));
+    assert.ok(deep.length <= 1, `${deep.length} frames in the hill, the last one ${(s.terrain(deep.at(-1)?.x ?? 0, deep.at(-1)?.z ?? 0) - (deep.at(-1)?.y ?? 0)).toFixed(1)} m`);
+    const jumps = eyes.slice(1).filter((e, i) => e.distanceTo(eyes[i]!) > 1);
+    assert.ok(jumps.length <= 1, `the camera jumps ${jumps.length} times`);
+  }
+});
+
 test('the chase camera is still in the hall after a look from the bonnet, but not after a teleport', () => {
   for (const ground of GROUNDS.map((g) => g[1])) for (const long of [false, true]) {
     const s = scene(shortWay(12), ground);
@@ -342,7 +362,9 @@ test('the camera at a door looks at the walls of its own garage, not at those of
   };
   const alone = drive(false);
   assert.ok(alone.length > 200);
-  assert.deepEqual(drive(true), alone);
+  // (until the hold ends, at the post)
+  const held = Math.floor((34.2 - 20) / 0.07);
+  assert.deepEqual(drive(true).slice(0, held), alone.slice(0, held));
   // both close while the car is out and the camera is in the hall: the door is gone
   const closed = drive(true, true);
   assert.ok(closed.every((e, i) => i === 0 || e.distanceTo(closed[i - 1]!) < 0.5) && closed.at(-20)!.distanceTo(alone.at(-20)!) > 0.2);

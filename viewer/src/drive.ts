@@ -132,6 +132,8 @@ export class Driving {
   private camReady = false;
   /** Where the chase camera was in the frame before, for the door of a garage. */
   private camPlace: CameraPlace = 'hall';
+  /** The door that the chase camera was taken from: while it is over that hall it stays over the ground there, and does not fall into the hall. */
+  private camOver: AtDoor | undefined;
   /** The level of the chase camera over or in a tunnel: its vehicle's, and where the vehicle last had it (the camera comes there after it). */
   private camLevel: Level | undefined;
   private readonly camLevelAt = new Vector3();
@@ -606,6 +608,7 @@ export class Driving {
   private cutCamera(): void {
     this.camReady = false;
     this.camPlace = 'hall';
+    this.camOver = undefined;
   }
 
   /** Whether the vehicle is in a garage, the ceiling over it, and the door of a level way that a chase camera at `eye` is at; `camPlace` is then that of this frame. */
@@ -691,6 +694,7 @@ export class Driving {
     const underground = this.world.underground;
     // through a level way the camera follows under the ceiling of the hall until it is out of the door, too: not over the roof
     const { inside, ceiling, door } = this.placeCamera(this.cam, CHASE.lookHeight);
+    if (inside || (this.camOver && !underground?.overHall(this.camOver, this.cam))) this.camOver = undefined;
     // never below the terrain (or a bridge deck) under the camera;
     // in a tunnel: under its roof, and the walls (in the camera obstacles) stop it below
     const tube = v.level === 'tunnel' ? this.world.roads.tubeAt(p.x, p.z, p.y + 0.5) : undefined;
@@ -704,7 +708,7 @@ export class Driving {
     } else {
       const { x, z } = this.cam;
       // (in a hall behind its vehicle: over the floor, not over the roof)
-      const y = door ? p.y : this.cam.y;
+      const y = door ? p.y : this.camOver ? Math.max(this.cam.y, this.world.terrainHeightAt(x, z) ?? -Infinity) : this.cam.y;
       // over a tunnel that the vehicle has left (or not reached) the camera is still on the level the vehicle had there
       const behind = this.world.roads.tubeAt(x, z, y, 1.5, true);
       const g = this.groundAt(x, z, behind && !this.camLevel ? p.y : y, this.camLevel, this.camLevel === 'tunnel');
@@ -722,14 +726,22 @@ export class Driving {
       const free = inside ? seen(this.cam) : Math.min(seen(this.cam), this.freeWay(from, this.cam));
       const far = free < 1 ? Math.max(free * 0.6, free - 0.4 / Math.max(1, distance)) : 1;
       const eye = from.clone().lerp(this.cam, far);
+      // (a vehicle that is out of the garage: not in the hill beside the door)
+      const beside = (to: Vector3): boolean => !!door && !inside && below.besideDoor(door, to);
       // far enough from the walls, or the picture begins behind one, but not behind a pillar: else nearer to the vehicle
       const spot = new Vector3();
       for (const part of [1, 0.8, 0.6, 0.4]) {
         spot.copy(from).lerp(this.cam, far * part);
-        if (below.keepOff(spot, CAMERA_WALL, door) && seen(spot) === 1) {
+        if (below.keepOff(spot, CAMERA_WALL, door) && seen(spot) === 1 && !beside(spot)) {
           eye.copy(spot);
           break;
         }
+      }
+      if (beside(eye)) {
+        // the wall beside the door is between them: no longer held, the same frame again
+        this.camPlace = undefined;
+        this.camOver = door;
+        return this.camera(0, orbitYaw, orbitPitch);
       }
       return lookFrom(eye, tx, ty, tz, 0);
     }

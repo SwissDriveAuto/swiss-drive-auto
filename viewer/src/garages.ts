@@ -139,6 +139,10 @@ export interface Underground {
    * out too, or beside the door; and it gets into the hall only through the door, not through the wall beside it.
    */
   atDoor(at: Vector3, eye: Vector3, was: CameraPlace): AtDoor | undefined;
+  /** Whether a camera that the walls have moved to `eye` is beside the door: not in the hall, nor in the way, nor at the posts of the door. */
+  besideDoor(at: AtDoor, eye: Vector3): boolean;
+  /** Whether a place is in or over the hall behind that door. */
+  overHall(at: AtDoor, p: Vector3): boolean;
 }
 
 const boundsOf = (points: readonly Vec2[]) => ({
@@ -147,6 +151,10 @@ const boundsOf = (points: readonly Vec2[]) => ({
 type Area = Pick<Slot['box'], 'minX' | 'maxX' | 'minZ' | 'maxZ'>;
 const meet = (a: Area, b: Area): boolean => a.minX < b.maxX && b.minX < a.maxX && a.minZ < b.maxZ && b.minZ < a.maxZ;
 const within = (b: { minX: number; maxX: number; minZ: number; maxZ: number }, x: number, z: number, by = 0): boolean => x >= b.minX - by && x <= b.maxX + by && z >= b.minZ - by && z <= b.maxZ + by;
+
+/** How far a place is before the plane of a door, m, and whether it is not beside the way (`more`: by at most so much). */
+const outOf = (d: Door, p: Vector3): number => (p.x - d.x) * d.ux + (p.z - d.z) * d.uz;
+const inWay = (d: Door, p: Vector3, more = 0): boolean => Math.abs((p.z - d.z) * d.ux - (p.x - d.x) * d.uz) <= d.half + more;
 
 export class Garages implements Underground {
   readonly root = new Group();
@@ -629,17 +637,28 @@ export class Garages implements Underground {
     to.set(at.x, y, at.z);
   }
 
+  /** Where a camera swings around the post of a door, but not in the hill beside it. */
+  private atPost(d: Door, p: Vector3): boolean {
+    return inWay(d, p, BEFORE_DOOR) && (this.terrainAt(p.x, p.z) ?? -Infinity) < d.ceiling;
+  }
+
+  besideDoor(at: AtDoor, eye: Vector3): boolean {
+    const { door } = at;
+    const before = outOf(door, eye);
+    return before > 0 ? !inWay(door, eye) && !(before < BEFORE_DOOR && this.atPost(door, eye)) : !this.overHall(at, eye);
+  }
+
+  overHall({ door }: AtDoor, p: Vector3): boolean {
+    return insideRings([door.hall], p.x, p.z);
+  }
+
   atDoor(at: Vector3, eye: Vector3, was: CameraPlace): AtDoor | undefined {
     for (const s of this.slots) for (const d of s.doors) {
       const stays = typeof was === 'object' && was.door === d;
-      const out = (p: Vector3): number => (p.x - d.x) * d.ux + (p.z - d.z) * d.uz;
-      const inWay = (p: Vector3, more = 0): boolean => Math.abs((p.z - d.z) * d.ux - (p.x - d.x) * d.uz) <= d.half + more;
-      // (a camera that swings around the post of the door, but not in the hill beside it)
-      const atPost = (p: Vector3): boolean => stays && inWay(p, BEFORE_DOOR) && (this.terrainAt(p.x, p.z) ?? -Infinity) < d.ceiling;
       // (a little of the hall too: no gap between its ceiling and the way)
-      if (!stays && !(inWay(at) && out(at) > -0.5 && out(at) <= d.length && at.y > d.low - BELOW && at.y < d.ceiling)) continue;
-      const before = out(eye);
-      if (before >= BEFORE_DOOR || !(before > 0 ? inWay(eye) || atPost(eye) : was && insideRings([d.hall], eye.x, eye.z))) continue;
+      if (!stays && !(inWay(d, at) && outOf(d, at) > -0.5 && outOf(d, at) <= d.length && at.y > d.low - BELOW && at.y < d.ceiling)) continue;
+      const before = outOf(d, eye);
+      if (before >= BEFORE_DOOR || !(before > 0 ? inWay(d, eye) || (stays && this.atPost(d, eye)) : was && insideRings([d.hall], eye.x, eye.z))) continue;
       const room = Math.max(0, before / BEFORE_DOOR);
       return { door: d, slot: s, highest: d.ceiling - UNDER_CEILING + (UNDER_CEILING * room) / (1 - room) };
     }
