@@ -815,7 +815,7 @@ float vtWorn(bool asphalt, bool wall) {
   float broad = clamp(vtPhotoAt(${photoLayer('stains')}, asphalt ? vtOn.yx * 0.083 + 0.4 : vtOn.xy * (wall ? vec2(0.19, 0.035) : vec2(0.11)) + 0.17).x - 1.0, -0.6, 0.4);
   if (asphalt) return fine.x * (1.0 + 0.3 * broad);
   // (its relief in a light from above)
-  float tone = (1.0 + 0.6 * (fine.x - 1.0) - 0.3 * fine.z) * (1.0 + 0.28 * broad);
+  float tone = (1.0 + 0.6 * (fine.x - 1.0) - 0.3 * fine.z) * (1.0 + 0.2 * broad);
   if (wall) {
     vec2 size = vec2(${PANEL.width.toFixed(2)}, ${PANEL.height.toFixed(2)});
     vec2 panel = vtOn.xy / size;
@@ -843,7 +843,7 @@ const BODY = /* glsl */ `
     if (wall) col *= 1.0 - 0.3 * exp(-4.0 * vtOn.z);
     if (vtK > 2.5 && vtK < 3.5) diffuseColor.rgb = col * 1.5;
     else {
-      float lamp = vtG.z < 0.0 ? 0.10 + 0.62 * vtLamps(vtG.xy, vtAt.y) : vtG.z;
+      float lamp = vtG.z < 0.0 ? 0.13 + 0.62 * vtLamps(vtG.xy, vtAt.y) : vtG.z;
       vec3 toEye = cameraPosition - vtAt;
       vec3 n = normalize(cross(dFdx(vtAt), dFdy(vtAt)));
       n *= dot(n, toEye) < 0.0 ? -1.0 : 1.0;
