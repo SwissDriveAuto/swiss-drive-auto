@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
+import { Raycaster, Vector3 } from 'three';
 import type { RoadCentreline } from '../../tools/map/types.ts';
 import { bridgeMesh, pathBridgeMesh } from './bridge-mesh.ts';
 import { Driving } from './drive.ts';
@@ -141,15 +142,21 @@ describe('bridge edges', () => {
       assert.equal(Math.max(...under.slabs.flat().map((p) => p.z)), 6, 'a road below leaves the deck whole');
     });
 
-    it('have no face that stands out of the planks where the deck is twisted in a bend', () => {
-      const bend = narrow({ points: [0, 10, -6, 0, 10, 0, 5, 10, 1], profile: [0, 10, 0, 6, 10, 0.15, 11, 10.5, -0.15] });
-      const mesh = pathBridgeMesh(new RoadNetwork([bend]).bridgeTile('')!.paths, true);
-      const [p, c] = [mesh.geometry.getAttribute('position'), mesh.geometry.getAttribute('color')];
-      // the dark strips between the planks are narrow
-      const dark = c.getX(4);
-      let wide = 0;
-      for (let k = 0; k < p.count; k += 4) if (c.getX(k) === dark) wide = Math.max(wide, Math.hypot(p.getX(k + 3) - p.getX(k), p.getZ(k + 3) - p.getZ(k)));
-      assert.ok(wide > 0 && wide < 0.06, `${wide} m`);
+    it('have planks over the strip of road of the package also in a steep bend', () => {
+      const bend = narrow({ points: [0, 10, 0, 0, 12, -3, 3, 14, -3.5], profile: [0, 10, 0, 3, 12, 0, 6.04, 14, 0] });
+      const { slabs } = new RoadNetwork([bend]).bridgeTile('')!.paths[0]!;
+      const mesh = pathBridgeMesh([{ slabs, rails: [], width: 1.2 }], true);
+      const ray = new Raycaster();
+      mesh.updateMatrixWorld();
+      for (const [a, b, c, d] of slabs)
+        // (the package draws the triangles a b c and a c d, 3 cm up)
+        for (const tri of [[a, b, c], [a, c, d]])
+          for (const [u, v, w] of [[0.4, 0.3, 0.3], [0.2, 0.6, 0.2], [0.25, 0.25, 0.5]]) {
+            const at = (k: 'x' | 'y' | 'z') => u! * tri[0]![k] + v! * tri[1]![k] + w! * tri[2]![k];
+            ray.set(new Vector3(at('x'), 30, at('z')), new Vector3(0, -1, 0));
+            const top = ray.intersectObject(mesh)[0]!.point.y - at('y');
+            assert.ok(top > 0.03 && top < 0.04, `${top} m over the line`);
+          }
     });
 
     it('go on without a wall across the deck where two pieces meet', () => {

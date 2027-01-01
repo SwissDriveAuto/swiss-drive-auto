@@ -192,6 +192,27 @@ export function bridgeMesh(bridge: Bridge, detail: boolean) {
   return meshOf(faces, bare, 'bridge', new MeshLambertMaterial({ vertexColors: true, side: DoubleSide }));
 }
 
+/**
+ * Draws the strip of a slab from `t` to `u` along it, as the package draws its strip of road there: in two triangles
+ * with the diagonal from a to c. In a steep bend they are not in one plane, and the road would stand out of straight planks.
+ */
+function strip(faces: Faces, [a, b, c, d]: Deck['slabs'][number], t: number, u: number, h: number, colour: readonly [number, number, number]): void {
+  const across = (k: number) => {
+    const [l, r] = [between(a, d, k), between(b, c, k)];
+    const [lx, lz, dx, dz] = [l.x - a.x, l.z - a.z, c.x - a.x, c.z - a.z];
+    const det = (r.x - l.x) * dz - (r.z - l.z) * dx;
+    const v = Math.abs(det) < 1e-9 ? k : Math.min(1, Math.max(0, (lz * dx - lx * dz) / det));
+    const m = between(l, r, v);
+    const w = ((m.x - a.x) * dx + (m.z - a.z) * dz) / (dx * dx + dz * dz || 1);
+    const y = a.y + (c.y - a.y) * w;
+    return { l, r, m: { ...m, y }, off: Math.abs(y - m.y) };
+  };
+  const [p, q] = [across(t), across(u)];
+  if (Math.max(p.off, q.off) < 0.003) return faces.flat([p.l, p.r, q.r, q.l], h, colour);
+  faces.flat([p.l, p.m, q.m, q.l], h, colour);
+  faces.flat([p.m, p.r, q.r, q.m], h, colour);
+}
+
 /** The bridges of the paths of a road tile, one batch. Offsets and heights as in `bridgeMesh`; the package's own sides are not drawn here (road-material.ts). */
 export function pathBridgeMesh(paths: readonly PathDeck[], detail: boolean) {
   const faces = new Faces();
@@ -208,17 +229,19 @@ export function pathBridgeMesh(paths: readonly PathDeck[], detail: boolean) {
         const half = Math.max(0.3, 0.5 - GAP / 2 * count / length);
         for (let i = 0; i < count; i++) {
           const [t, u] = [(i + 0.5 - half) / count, (i + 0.5 + half) / count];
-          faces.flat([between(a, d, t), between(b, c, t), between(b, c, u), between(a, d, u)], PLANK_TOP, PLANKS[(i * 7 + (i >> 2) * 3) % PLANKS.length]!);
+          strip(faces, slab, t, u, PLANK_TOP, PLANKS[(i * 7 + (i >> 2) * 3) % PLANKS.length]!);
           // (each gap is a strip of its own: one face under all planks would stand out of them where the deck is twisted in a bend)
           const next = (i + 1.5 - half) / count;
-          if (i < count - 1) faces.flat([between(a, d, u), between(b, c, u), between(b, c, next), between(a, d, next)], PLANK_TOP - 0.004, PLANK_GAP);
+          if (i < count - 1) strip(faces, slab, u, next, PLANK_TOP - 0.004, PLANK_GAP);
         }
       } else faces.flat(slab, PLANK_TOP, PLANKS[0]!);
       faces.flat(slab, -0.05, PLANK_UNDERSIDE);
+      // (a little short of the face of the block at an end)
+      const short = Math.min(0.2, 0.1 / Math.max(length, 0.01));
       for (const [p, q] of [[a, d], [b, c]] as const) {
         // the ends of the planks, and the beam below them
         faces.beam(p, q, -0.03, 0.03, -0.05, PLANK_TOP, PLANKS[2]!, INNER | OUTER | TOP | BOTTOM | ends);
-        faces.beam(p, q, -0.2, -0.04, -0.36, -0.05, beam, INNER | OUTER | BOTTOM);
+        faces.beam(ends & START ? between(p, q, short) : p, ends & END ? between(p, q, 1 - short) : q, -0.2, -0.04, -0.36, -0.05, beam, INNER | OUTER | BOTTOM);
       }
       const t = Math.min(0.5, SILL_LENGTH / Math.max(length, 0.01));
       if (ends & START) faces.block(a, b, between(a, d, t), between(b, c, t), -SILL, -0.03, DECK);
