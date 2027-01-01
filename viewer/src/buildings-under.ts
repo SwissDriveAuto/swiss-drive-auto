@@ -1,5 +1,5 @@
 /**
- * Which plain buildings an object of the player's own stands on (pure; viewer/ENGINE.md, "Objects of a plugin"): by the
+ * Which plain buildings and which other objects an object of the player's own stands on (pure; viewer/ENGINE.md, "Objects of a plugin"): by the
  * turned rectangle of its size and what the building's own triangles cover in plan, so a yard is no building.
  */
 import { BOX_STRIDE } from './building-plans.ts';
@@ -64,6 +64,19 @@ export function shareUnder(plan: () => readonly number[], boxes: Float32Array, i
   if (!shared) return undefined;
   const whole = coveredArea(triangles, [minX, minZ, maxX, maxZ]);
   return shared >= UNDER_SHARE * Math.min(whole, g.width * g.length) ? Math.min(1, shared / whole) : undefined;
+}
+
+/** Whether more than half of an object is under another one, both as the turned rectangles of their sizes. */
+export function mostlyUnder(g: ObjectGround, over: ObjectGround): boolean {
+  const a = turnOf(g.heading);
+  const [cos, sin] = [Math.cos(a), Math.sin(a)];
+  const corners = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([i, k]) => {
+    const [x, z] = [(i! * g.width) / 2, (k! * g.length) / 2];
+    return [g.x + x * cos + z * sin, g.z - x * sin + z * cos] as const;
+  });
+  const [xs, zs] = [corners.map(([x]) => x), corners.map(([, z]) => z)];
+  const box = new Float32Array([Math.min(...xs), 0, Math.min(...zs), Math.max(...xs), 0, Math.max(...zs)]);
+  return (shareUnder(() => [0, 1, 2, 0, 2, 3].flatMap((i) => corners[i]!), box, 0, over) ?? 0) > 0.5;
 }
 
 /** What the triangles (x, z of three corners each) cover of a rectangle, m²: each place once, however many lie over each other. */
