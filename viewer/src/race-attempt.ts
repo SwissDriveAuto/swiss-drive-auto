@@ -55,6 +55,8 @@ export interface AttemptHost {
   builds(): readonly RaceBuild[];
   /** Whether the street objects near (x, z) are loaded as that build has them. */
   objectsKnown?(x: number, z: number): boolean;
+  /** Whether the rails that keep obstacles away near (x, z) are loaded. */
+  railsKnown?(x: number, z: number): boolean;
   /** The trees stand now, and the street's objects can. */
   trees(): boolean;
   obstaclesStand(): boolean;
@@ -194,7 +196,7 @@ export class RaceAttempt {
     const events = run.update(this.last.x, this.last.z, t0, p.x, p.z, this.clock, v.yaw, v.speed);
     this.last = { x: p.x, z: p.z, t: this.clock };
     // not after the finish: the step that ends the run can end in the next block
-    if (run.state === 'running') this.build.add(p.x, p.z, host.stamp.origin, host.builds(), host.objectsKnown?.(p.x, p.z));
+    if (run.state === 'running') this.build.add(p.x, p.z, host.stamp.origin, host.builds(), host.objectsKnown?.(p.x, p.z), host.railsKnown?.(p.x, p.z));
     for (const e of events) this.onEvent(e);
   }
 

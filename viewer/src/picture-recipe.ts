@@ -33,18 +33,18 @@ export const PICTURE_BYTES = 64 * 1024 * 1024;
 
 /** The options that change what a picture shows. */
 export const PICTURE_OPTIONS = [
-  'groundLook', 'buildingLook', 'xmasEdition', 'snowing', 'night', 'treeSeason',
+  'groundLook', 'buildingLook', 'xmasEdition', 'snowing', 'evening', 'night', 'treeSeason',
   'parkedCars', 'guardrails', 'roadHumps', 'trains', 'realisticRaces', 'ghostCar', 'showRaceStarts', 'raceStarts', 'raceStartsRange',
   'vehicle', 'carModel', 'bikeModel', 'carPaint', 'bikePaint', 'kartPaint',
-  'quality', 'resolution', 'trees', 'treeDetail', 'grassDetail', 'sky', 'farBuildings', 'shadows', 'antialias',
+  'quality', 'resolution', 'trees', 'treeDetail', 'grassDetail', 'surfaces', 'photoLeaves', 'pavements', 'streetDetails', 'softShade', 'sky', 'photoSky', 'waterMirror', 'farBuildings', 'shadows', 'antialias',
 ] as const satisfies readonly (keyof Options)[];
 export type PictureOption = (typeof PICTURE_OPTIONS)[number];
 
-/** The options that do not: the controls, the sounds, the panels (hidden in a picture), the map and what only the physics know. */
+/** The options that do not: the controls, the sounds, the panels (hidden in a picture), the map, what only the physics know, and the automatic resolution (a picture has all its pixels). */
 export const OTHER_OPTIONS = [
   'mouseLook', 'invertMouseY', 'padLook', 'padMove', 'padSteer', 'moveCurve', 'lookCurve', 'invertY', 'deadZone',
   'showStats', 'helpLevel', 'notes', 'shortNotes', 'showCoords', 'showAddress', 'minimap', 'compass', 'trainSpeed', 'showRemoved',
-  'treeCollisions', 'carTopSpeed', 'bikeTopSpeed', 'hillStrength', 'flySpeed',
+  'treeCollisions', 'carTopSpeed', 'bikeTopSpeed', 'hillStrength', 'flySpeed', 'autoResolution',
   'sound', 'soundVolume', 'carSound', 'bikeSound', 'kartSound',
 ] as const satisfies readonly (keyof Options)[];
 

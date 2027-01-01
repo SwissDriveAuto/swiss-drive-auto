@@ -157,6 +157,8 @@ export async function boot(): Promise<GameHandle> {
     // both stores stay on this computer, so the players' names may be kept in them (features.localPlayers)
     userStore,
     settingsStorage: storage,
+    // (the built-in car shows until this one is loaded)
+    defaults: { carModel: 'ghepardo' },
     // the vehicles that come with the game, and those in the user folder (vehicles-server.ts)
     vehicles: [vehicleFolder('./models/vehicles/'), ...(localServer ? [vehicleFolder('./vehicles/')] : [])],
     // the landmarks that come with the game (`?landmarks=0`: every building plain, to compare)

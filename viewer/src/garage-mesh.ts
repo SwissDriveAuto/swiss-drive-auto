@@ -10,6 +10,7 @@ import {
   type Garage, type GarageFloor, type InnerRamp, type LevelWay, type PlaceRow, type RoundRamp, type Stair, type StraightRamp,
 } from './garage.ts';
 import { HEADLIGHTS_GLSL, nightUniforms, type NightUniforms } from './headlights.ts';
+import { still } from './still.ts';
 
 /** A lamp every so many metres along x, and its length. */
 const LAMP_EVERY = 6;
@@ -764,7 +765,5 @@ export function garageMesh(geometry: BufferGeometry, material: MeshBasicMaterial
   m.name = name;
   // the vehicles inside are in the shade
   m.castShadow = true;
-  m.matrixAutoUpdate = false;
-  m.updateMatrix();
-  return m;
+  return still(m);
 }

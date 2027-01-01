@@ -16,7 +16,7 @@ import { racingHelmet } from './bike-helmet.ts';
 import { at, shell, steeringHead, v3, type Parts } from './bike-parts.ts';
 import { BIKE } from './bike.ts';
 import { curve, loft } from './car.ts';
-import { MODEL_PAINT, PAINT } from './vehicle-paint.ts';
+import { MODEL_PAINT } from './vehicle-paint.ts';
 
 const WHITE = 0xf1f2f4;
 const ALLOY = 0xb9bec6;
@@ -60,19 +60,18 @@ export const MOTOCROSS: BikeDesign = {
   },
 };
 
-function buildBike({ parts: p, phong, lambert, tail, sprung: S, steer, slide, swingarm, front, rear }: BikeBuild): void {
-  const paint = phong(MODEL_PAINT.motocross, 80, 0x999999);
-  paint.name = PAINT;
+function buildBike({ parts: p, paint: painted, metal, phong, lambert, tail, sprung: S, steer, slide, swingarm, front, rear }: BikeBuild): void {
+  const paint = painted(MODEL_PAINT.motocross);
   const white = phong(WHITE, 50, 0x666666);
-  const alloy = phong(ALLOY, 70, 0xbbbbbb);
+  const alloy = metal(ALLOY, 0.4);
   const dark = lambert(DARK);
   const engine = phong(ENGINE, 30, 0x444444);
   const cover = phong(COVER, 70, 0xaaaaaa);
-  const gold = phong(GOLD, 90, 0xffffff);
+  const gold = metal(GOLD, 0.3);
   const tyre = lambert(TYRE);
   const seat = lambert(SEAT);
   const pipe = phong(PIPE, 60, 0x999999);
-  const chrome = phong(0xd5d8dc, 100, 0xffffff);
+  const chrome = metal(0xd5d8dc, 0.15);
 
   // ---------------------------------------------------------------- wheels
   for (const [g, isFront] of [

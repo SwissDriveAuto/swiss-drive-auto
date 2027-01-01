@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { it, type TestContext } from 'node:test';
 import { loadGameSettings, makeGameSettings, type GameSettingsHost } from './game-settings.ts';
 import type { Seat } from './game-seat.ts';
-import { VEHICLE_CHOICES, type Options } from './settings.ts';
+import { saveSettings, VEHICLE_CHOICES, type Options } from './settings.ts';
 import type { VehicleKind } from './vehicle.ts';
 
 const PICTURE = { night: true, xmasEdition: true, trees: false, quality: 0 } as const satisfies Partial<Options>;
@@ -19,7 +19,7 @@ function game(t: TestContext, kept: [string, string][] = []) {
   const root = { traverse: () => undefined };
   const driving = { night: false, model: { root }, bikeModel: { root, xmas: false }, kartModel: { root, xmas: false }, car: {}, bike: {}, setCarLook: () => false, setBikeLook: () => false };
   const ghost = { night: false, bike: { xmas: false }, kart: { xmas: false }, setBikeLook: () => undefined };
-  const graphics = { quality: 'medium', setQuality: (q: string) => void (graphics.quality = q), setShadows() {}, setSky() {}, setSnow() {}, setLook() {} };
+  const graphics = { quality: 'medium', setQuality: (q: string) => void (graphics.quality = q), setShadows() {}, setSky() {}, setSkyPhoto() {}, setWaterMirror() {}, setSurfaces() {}, setSnow() {}, setLook() {} };
   const events: { options: Options }[] = [];
   const seats = [{ driving }] as unknown as Seat[];
   const applied = makeGameSettings({
@@ -46,6 +46,22 @@ it('settings applied while a picture is open: plugins and the storage get the pl
   const text = [...saved.values()].join();
   assert.ok(text.includes('compass'), text);
   for (const k of Object.keys(PICTURE)) assert.ok(!text.includes(k), `${k} in ${text}`);
+});
+
+it('the defaults of the host win over those of the engine, and what the player saved over both', (t) => {
+  game(t);
+  const saved = new Map<string, string>();
+  const storage = { getItem: (k: string) => saved.get(k) ?? null, setItem: (k: string, v: string) => void saved.set(k, v), removeItem: (k: string) => void saved.delete(k) } as unknown as Storage;
+  const load = (defaults?: Partial<Options>) => loadGameSettings({ storage, visit: {}, coarsePointer: false, ...(defaults ? { defaults } : {}) });
+  assert.equal(load().own().carModel, 'coupe');
+  const prefs = load({ carModel: 'of-the-host' });
+  assert.deepEqual([prefs.own().carModel, prefs.defaults.carModel, prefs.own().bikeModel], ['of-the-host', 'of-the-host', 'motocross']);
+  // only what differs from the host's own defaults is saved: a player who takes the engine's car keeps it
+  saveSettings(storage, { ...prefs.settings, options: { ...prefs.settings.options, compass: false } }, prefs.defaults);
+  assert.ok(![...saved.values()].join().includes('carModel'));
+  assert.equal(load({ carModel: 'a-newer-one' }).own().carModel, 'a-newer-one');
+  saveSettings(storage, { ...prefs.settings, options: { ...prefs.settings.options, carModel: 'coupe' } }, prefs.defaults);
+  assert.equal(load({ carModel: 'of-the-host' }).own().carModel, 'coupe');
 });
 
 it('a vehicle that is read for a picture does not put its night and its hats on the vehicles of the player', (t) => {

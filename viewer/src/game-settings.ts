@@ -3,7 +3,8 @@
  * buildings, the vehicles, the help, the sound), and the keys that change one setting and remember it. The settings
  * themselves are in settings.ts, their page in settings-page.ts.
  */
-import type { WebGLRenderer } from 'three';
+import type { Object3D, WebGLRenderer } from 'three';
+import { AutoResolution } from './auto-resolution.ts';
 import type { SweepItem } from './benchmark-report.ts';
 import type { ActionId, Bindings } from './bindings.ts';
 import { readKeyboardLayout } from './control-text.ts';
@@ -18,6 +19,7 @@ import type { PadOptions } from './gamepad.ts';
 import { DEFAULT_QUALITY, deviceQuality, nextQuality, QUALITIES, type Quality } from './graphics.ts';
 import type { Hud } from './hud.ts';
 import { MOUSE_SENSITIVITY } from './input.ts';
+import { lookOf } from './light-looks.ts';
 import type { Graphics } from './lighting.ts';
 import { t, type EngineKey } from './locale.ts';
 import { obstacleRules, type ObstacleMode } from './obstacles.ts';
@@ -51,9 +53,9 @@ export interface GameSettings {
   options(): Options;
 }
 
-/** Reads the saved settings (before the renderer: its antialiasing, resolution and quality). */
-export function loadGameSettings({ storage, visit, coarsePointer }: { storage: Storage | undefined; visit: Pick<VisitOptions, 'settings' | 'quality'>; coarsePointer: boolean }): GameSettings {
-  const defaults = defaultOptions(deviceQuality({ coarsePointer, width: window.screen.width, height: window.screen.height }), coarsePointer);
+/** Reads the saved settings (before the renderer: its antialiasing, resolution and quality). `defaults`: those of the host, over the device's. */
+export function loadGameSettings({ storage, visit, coarsePointer, defaults: ofHost = {} }: { storage: Storage | undefined; visit: Pick<VisitOptions, 'settings' | 'quality'>; coarsePointer: boolean; defaults?: Partial<Options> }): GameSettings {
+  const defaults: Readonly<Options> = { ...defaultOptions(deviceQuality({ coarsePointer, width: window.screen.width, height: window.screen.height }), coarsePointer), ...ofHost };
   const stored = loadSettings(storage, defaults);
   // e.g. a saved binding that keeps a key a newer default wanted (settings.ts)
   if (stored.warnings.length) console.warn(`[viewer] saved settings: ${stored.warnings.join('; ')}`);
@@ -80,6 +82,14 @@ export const nextVehicle = (kind: VehicleKind): VehicleKind => VEHICLE_CHOICES[(
 
 export const padOptions = (o: Options): Partial<PadOptions> => ({ deadZone: o.deadZone, moveCurve: o.moveCurve, lookCurve: o.lookCurve, invertY: o.invertY, lookSpeed: o.padLook, moveSpeed: o.padMove, steerSensitivity: o.padSteer });
 
+/** How many pixels are drawn: the resolution setting, the automatic one while it is on with the share it draws, and the benchmark's. */
+export interface DrawnPixels {
+  resolution: number;
+  auto: AutoResolution | undefined;
+  share: number;
+  sweepScale: number;
+}
+
 export interface GameSettingsHost {
   /** An element of the game's page, by its id. */
   $<T extends HTMLElement = HTMLElement>(id: string): T;
@@ -96,7 +106,7 @@ export interface GameSettingsHost {
   storage: Storage | undefined;
   prefs: GameSettings;
   /** The render resolution now. */
-  drawn: { resolution: number };
+  drawn: DrawnPixels;
   /** The pixel ratio to draw with: the screen's and the render resolution. */
   pixelRatio(): number;
   /** What the benchmark's sweep has switched off now. */
@@ -243,19 +253,28 @@ export function makeGameSettings(host: GameSettingsHost) {
     w.farBuildings = o.farBuildings;
     w.treeDetail = o.treeDetail;
     w.grassDetail = o.grassDetail;
+    w.pavements = o.pavements;
+    w.softShade = o.softShade;
+    w.photoLeaves = o.photoLeaves;
+    w.streetDetails = o.streetDetails;
     w.treeSeason = treeSeason(o);
   }
 
   function useLight(o: Options): void {
     graphics.setShadows(o.shadows);
     graphics.setSky(o.sky);
+    graphics.setSurfaces(o.surfaces);
+    graphics.setSkyPhoto(o.photoSky);
+    graphics.setWaterMirror(o.waterMirror);
     graphics.setSnow(o.xmasEdition ? 1 : 0);
-    graphics.setLook(o.snowing ? 'snowing' : 'sunny', o.night);
+    graphics.setLook(...lookOf(o));
   }
 
   function useResolution(o: Options): void {
-    if (o.resolution === drawn.resolution) return;
+    if (o.resolution === drawn.resolution && o.autoResolution === !!drawn.auto) return;
     drawn.resolution = o.resolution;
+    drawn.auto = o.autoResolution ? new AutoResolution() : undefined;
+    drawn.share = 1;
     // three.js refuses resizing while presenting and restores its old ratio afterwards: the session's end applies it
     if (renderer.xr.isPresenting) return;
     renderer.setPixelRatio(pixelRatio());
@@ -363,19 +382,31 @@ export function makeGameSettings(host: GameSettingsHost) {
     for (const seat of game.seats) {
       const { driving } = seat;
       if (!driving) continue;
-      const own = optionsOf(seat, o);
-      if (driving.setCarLook(vehicles.car(own.carModel))) graphics.adopt(driving.model.root, { lamps: 'vehicle' });
-      if (driving.setBikeLook(vehicles.bike(own.bikeModel) ?? builtInBike(own.bikeModel))) graphics.adopt(driving.bikeModel.root, { lamps: 'vehicle' });
-      driving.night = o.night;
-      driving.bikeModel.xmas = driving.kartModel.xmas = o.xmasEdition;
-      for (const [{ root }, key] of [[driving.model, 'carPaint'], [driving.bikeModel, 'bikePaint'], [driving.kartModel, 'kartPaint']] as const) paintVehicle(root, paintOf(key, own, vehicles.paint(key, own)));
-      if (driving.active) tellVehicleProblem(driving.kind, own);
+      giveLooks(driving, optionsOf(seat, o));
+      if (driving.active) tellVehicleProblem(driving.kind, optionsOf(seat, o));
     }
     if (game.races) {
       game.races.scene.ghost.setBikeLook(builtInBike(o.bikeModel));
       game.races.scene.ghost.night = o.night;
       game.races.scene.ghost.bike.xmas = game.races.scene.ghost.kart.xmas = o.xmasEdition;
     }
+  }
+
+  /** The looks that the settings `o` of the one who drives them ask for, on their vehicles. */
+  function giveLooks(driving: Driving, o: Options): void {
+    if (driving.setCarLook(vehicles.car(o.carModel))) graphics.adopt(driving.model.root, { lamps: 'vehicle' });
+    if (driving.setBikeLook(vehicles.bike(o.bikeModel) ?? builtInBike(o.bikeModel))) graphics.adopt(driving.bikeModel.root, { lamps: 'vehicle' });
+    driving.night = o.night;
+    driving.bikeModel.xmas = driving.kartModel.xmas = o.xmasEdition;
+    for (const [{ root }, key] of [[driving.model, 'carPaint'], [driving.bikeModel, 'bikePaint'], [driving.kartModel, 'kartPaint']] as const) paintVehicle(root, paintOf(key, o, vehicles.paint(key, o)));
+  }
+
+  /** The vehicles of `seat` that are not in use yet get their looks, once the files of these are read; resolves with the one that the person chose. */
+  async function dressVehicles(seat: Seat, driving: Driving): Promise<Object3D> {
+    const own = (): Options => optionsOf(seat, prefs.own());
+    await Promise.all([vehicles.available('car', own().carModel), vehicles.available('bike', own().bikeModel)]);
+    giveLooks(driving, own());
+    return { car: driving.model, bike: driving.bikeModel, kart: driving.kartModel }[chosenVehicle(own())].root;
   }
 
   /** Says once, while driving, that the chosen vehicle cannot be shown; false when there is nothing to say. */
@@ -520,6 +551,7 @@ export function makeGameSettings(host: GameSettingsHost) {
     showTrainLine,
     usePhysics,
     useVehicleLooks,
+    dressVehicles,
     useControls,
     useVehicleOptions,
     tellVehicleProblem,

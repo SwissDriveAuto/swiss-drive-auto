@@ -151,7 +151,7 @@ export type JobDef =
   | { kind: 'address'; grid: { originE: number; originN: number; size: number } }
   | { kind: 'objects'; id: string; rect: Rect; shard: string; /** The shards of the tile and those around it. */ around: string[]; additions: { file: string; date: string }[] }
   | { kind: 'walls'; id: string; rect: Rect; /** The shards of the tile and those around it. */ shards: string[]; /** The OpenStreetMap additions with the barriers. */ additions?: string[] }
-  | { kind: 'ground'; id: string; rect: Rect; size: number; trees: boolean; /** Town streets get pavements by the rule. */ pavements: boolean; boxes: string[]; /** The shards of the road tiles over it: their decks have no pavement on the ground below. */ shards: string[]; /** The OpenStreetMap additions here. */ additions?: string[]; /** The public parks in it. */ parks?: Polygon[]; /** It has vineyards. */ vines?: boolean };
+  | { kind: 'ground'; id: string; rect: Rect; size: number; trees: boolean; /** Town streets get pavements by the rule. */ pavements: boolean; boxes: string[]; /** The shards of the road tiles over it: their decks have no pavement on the ground below. */ shards: string[]; /** The OpenStreetMap additions here. */ additions?: string[]; /** The public parks in it. */ parks?: Polygon[]; /** It has vineyards. */ vines?: boolean; /** The ground around the houses of a town is paved, not of gravel. */ forecourts?: boolean };
 
 /** The grid of the building and road tiles (to sort buildings into them). */
 export interface LayerGrid {
@@ -1524,7 +1524,7 @@ async function groundJob(def: Extract<JobDef, { kind: 'ground' }>, ctx: JobConte
     return Math.max(...es) > near.minE && Math.min(...es) < near.maxE && Math.max(...ns) > near.minN && Math.min(...ns) < near.maxN;
   });
   const areas = [...new Map((def.additions ?? []).flatMap((f) => readAreas(f, pad(def.rect, 20))).map((a) => [`${a.kind} ${a.osm}`, a])).values()];
-  const { tile, stats } = groundTile(def.rect, def.size, { ...(areas.length ? { areas } : {}), ...(gpkg ? { gpkg } : {}), ...(def.parks ? { parks: def.parks } : {}), ...(def.vines && gpkg ? { vineyards: (worker(ctx).vineyards ??= new Vineyards(gpkg, ctx.survey?.file)).in(def.rect), ...(ctx.survey ? { walls: readSurveyWalls(ctx.survey.file, pad(def.rect, FROM_WALL)) } : {}) } : {}), buildings: inside, trees: def.trees, ...(widths ? { widths } : {}), ...(lanes ? { lanes } : {}), ...(def.pavements && gpkg ? { pavements: { built: builtShareOf(ctx, gpkg), decks } } : {}), ...(survey ? { survey } : {}) });
+  const { tile, stats } = groundTile(def.rect, def.size, { ...(areas.length ? { areas } : {}), ...(gpkg ? { gpkg } : {}), ...(def.parks ? { parks: def.parks } : {}), ...(def.vines && gpkg ? { vineyards: (worker(ctx).vineyards ??= new Vineyards(gpkg, ctx.survey?.file)).in(def.rect), ...(ctx.survey ? { walls: readSurveyWalls(ctx.survey.file, pad(def.rect, FROM_WALL)) } : {}) } : {}), buildings: inside, trees: def.trees, ...(def.forecourts && gpkg ? { built: builtShareOf(ctx, gpkg) } : {}), ...(widths ? { widths } : {}), ...(lanes ? { lanes } : {}), ...(def.pavements && gpkg ? { pavements: { built: builtShareOf(ctx, gpkg), decks } } : {}), ...(survey ? { survey } : {}) });
   const data = gzipSync(encodeGround(tile), { level: 9 });
   const file = `ground/${def.id}.bin`;
   await put(path.join(ctx.out, file), data);

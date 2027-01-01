@@ -14,7 +14,7 @@ import { FOREARM, UPPER_ARM } from './rider.ts';
 import { bake } from './model-bake.ts';
 import { roadRider } from './bike-naked.ts';
 import type { CarDesign } from './car.ts';
-import { mirrorSky } from './sky-mirror.ts';
+import { fileMaterial, metalMaterial, paintMaterial } from './vehicle-look.ts';
 import { PAINT } from './vehicle-paint.ts';
 
 /** A vehicle that can be shown. */
@@ -83,26 +83,19 @@ const BRAKING = 0xff2a2a;
  * The game's own materials in the file's colours: they are cheaper than the loader's, mirror the sky, and the night
  * lights them as those of the built-in vehicles. New ones each time, since a model disposes its own.
  */
-function gameMaterials(tail: (off: number, braking: number) => MeshBasicMaterial): (m: MeshStandardMaterial) => Material {
+function gameMaterials(tail: (off: number, braking: number) => MeshBasicMaterial, foot?: number): (m: MeshStandardMaterial) => Material {
   const made = new Map<MeshStandardMaterial, Material>();
   const make = (m: MeshStandardMaterial): Material => {
     const colour = m.color.getHex();
     if (m.name === 'taillight') return tail(colour, BRAKING);
     const common = { name: m.name, color: m.color as Color, map: m.map, side: m.side, transparent: m.transparent, opacity: m.opacity, alphaTest: m.alphaTest, vertexColors: m.vertexColors };
     if (m.name === 'headlight') return new MeshBasicMaterial(common);
-    if (m.name === PAINT) {
-      const paint = new MeshPhongMaterial({ ...common, specular: 0x8a8a8a, shininess: 70 });
-      mirrorSky(paint, 0.05, 0.75);
-      return paint;
-    }
-    if (m.name === 'glass') {
-      const glass = new MeshPhongMaterial({ ...common, specular: 0xa8c4d8, shininess: 120 });
-      mirrorSky(glass, 0.12, 0.75);
-      return glass;
-    }
+    const known = fileMaterial(m, foot);
+    if (known) return known;
     // smooth things shine, the others are dull
     const smooth = 1 - m.roughness;
     if (smooth < 0.4) return new MeshLambertMaterial(common);
+    if (smooth >= 0.7 && !m.map && !m.transparent) return m.metalness > 0.5 ? metalMaterial(common, m.roughness) : paintMaterial(common, 0, foot);
     return new MeshPhongMaterial({ ...common, specular: new MeshPhongMaterial().specular.setScalar(0.1 + 0.9 * (smooth - 0.4) / 0.6), shininess: 30 + 70 * smooth });
   };
   return (m) => {
@@ -122,13 +115,15 @@ function carDesign({ parts, radius }: VehicleParts, pieces: readonly Piece[]): C
     paint: paintOfPieces(pieces),
     build(b) {
       const material = gameMaterials(b.tail);
+      // (a wheel turns around its own middle, whose height says nothing about the ground)
+      const ofWheel = gameMaterials(b.tail, 0);
       const groups = new Map<string, Group>([['body', b.body]]);
       for (const name of ['wheel-front-left', 'wheel-front-right', 'wheel-rear-left', 'wheel-rear-right']) {
         const front = name.includes('front');
         const { x, y, z } = inGame(parts[name]!.at);
         groups.set(name, b.wheel(x, y, z, front, front ? radius.front : radius.rear));
       }
-      for (const p of pieces) b.add(groups.get(p.part)!, p.geometry, material(p.material));
+      for (const p of pieces) b.add(groups.get(p.part)!, p.geometry, (p.part === 'body' ? material : ofWheel)(p.material));
     },
   };
 }
@@ -166,7 +161,7 @@ function bikeDesign({ parts, radius }: VehicleParts, pieces: readonly Piece[]): 
     kneeOut: 0.3,
     toeDown: 0.15,
     build(b) {
-      const material = gameMaterials(b.tail);
+      const material = gameMaterials(b.tail, 0);
       const place: Record<string, { group: Group; origin: Vector3 }> = {
         body: { group: b.sprung, origin: new Vector3() },
         'wheel-front': { group: b.front, origin: axle },

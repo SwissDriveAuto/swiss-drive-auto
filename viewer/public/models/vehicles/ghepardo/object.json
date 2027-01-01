@@ -1,0 +1,29 @@
+{
+  "format": "yourmap-object",
+  "version": 1,
+  "id": "ghepardo",
+  "kind": "vehicle",
+  "vehicle": "car",
+  "name": "Ghepardo",
+  "size": { "width": 2.03, "length": 4.18, "height": 1.1 },
+  "author": "Eric Chadwick (DGG), Unity Fan; changed by Swiss Drive Auto",
+  "licence": "CC-BY-4.0",
+  "sources": [
+    {
+      "use": "model",
+      "title": "Car Concept (glTF sample assets)",
+      "author": "© 2024 Darmstadt Graphics Group GmbH (Eric Chadwick)",
+      "url": "https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/CarConcept",
+      "licence": "CC-BY-4.0"
+    },
+    {
+      "use": "model",
+      "title": "FREE Concept Car 004 - public domain (CC0)",
+      "author": "Unity Fan",
+      "url": "https://sketchfab.com/3d-models/free-concept-car-004-public-domain-cc0-4cba124633eb494eadc3bb0c4660ad7e",
+      "licence": "CC0-1.0"
+    }
+  ],
+  "real": false,
+  "collision": "none"
+}

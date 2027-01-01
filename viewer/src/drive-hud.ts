@@ -9,6 +9,7 @@ import { Vector3, type PerspectiveCamera } from 'three';
 import type { Driving } from './drive.ts';
 import { newPlace, placeGuide, type GuideFrame } from './guide.ts';
 import type { Minimap } from './minimap.ts';
+import { hide, writeText } from './page-writes.ts';
 import { toneCss, type GateLook } from './race-model.ts';
 
 /** The next gate the guide points at: where it is, its width (m) and how it looks. */
@@ -64,27 +65,26 @@ export class DriveHud {
   }
 
   set visible(on: boolean) {
-    this.root.hidden = !on;
+    hide(this.root, !on);
     this.minimap.visible = on && this.showMap;
     this.state.classList.toggle('driving', on);
   }
 
   /** The speed of a train that the player goes with, m/s, where that of a vehicle stands; undefined: none. Not for who drives. */
   set rideSpeed(v: number | undefined) {
-    this.root.hidden = v === undefined;
+    hide(this.root, v === undefined);
     if (v === undefined) return;
-    const text = Math.round(Math.abs(v) * 3.6).toString();
-    if (this.speed.textContent !== text) this.speed.textContent = text;
-    if (this.run.textContent) this.run.textContent = '';
-    this.guide.hidden = true;
+    writeText(this.speed, Math.round(Math.abs(v) * 3.6).toString());
+    writeText(this.run, '');
+    hide(this.guide, true);
   }
 
   update(d: Driving, now: number, camera: PerspectiveCamera): void {
     const v = d.vehicle;
-    this.speed.textContent = Math.round(Math.abs(v.speed) * 3.6).toString();
+    writeText(this.speed, Math.round(Math.abs(v.speed) * 3.6).toString());
     const target = this.race?.text ? this.race.target : undefined;
-    this.run.textContent = this.race?.text ?? '';
-    this.guide.hidden = !target;
+    writeText(this.run, this.race?.text ?? '');
+    hide(this.guide, !target);
     const look = target?.look ?? 'checkpoint';
     if (target) this.placeGuide(d, target, look, camera);
     this.minimap.visible = this.showMap;

@@ -345,7 +345,14 @@ test('trees stand around two cameras: each cell once, for the one that needs it 
   };
   const b = TREE_BUDGETS.low;
   const both = (...xs: number[]) => (now: number): TreeView => ({ eyes: xs.map((x) => ({ x, z: 100, ahead: { x, z: 100 } })), now, covered: true });
-  const drawn = (layer: TreeLayer) => layer.root.children.filter((m) => m.visible).map((m) => `${m.name} ${((m as Mesh).geometry as InstancedBufferGeometry).instanceCount}`).sort();
+  const shown = (layer: TreeLayer) => layer.root.children.filter((m) => m.visible).map((m) => [m.name, ((m as Mesh).geometry as InstancedBufferGeometry).instanceCount] as const);
+  /** The trees that the cells draw, and those around the cameras, which are drawn together. */
+  const drawn = (layer: TreeLayer) => shown(layer).filter(([name]) => name.startsWith('trees/')).map(([name, n]) => `${name} ${n}`).sort();
+  const around = (...layers: TreeLayer[]) => {
+    const sum: Record<string, number> = {};
+    for (const [name, n] of layers.flatMap(shown)) if (name.startsWith('trees-near/')) sum[name] = (sum[name] ?? 0) + n;
+    return sum;
+  };
   const trunks = (layer: TreeLayer, x: number) => {
     const out: string[] = [];
     layer.trunksNear(x, 100, 20, (...t) => out.push(t.join(' ')));
@@ -358,10 +365,12 @@ test('trees stand around two cameras: each cell once, for the one that needs it 
   };
   const [one, other, two] = [stand(50), stand(5050), stand(50, 5050)];
   assert.deepEqual(drawn(two), [...drawn(one), ...drawn(other)].sort(), 'far apart: what each of them has alone');
+  assert.ok(Object.values(around(one)).every((n) => n > 10));
+  assert.deepEqual(around(two), around(one, other));
   assert.ok(trunks(one, 50).length > 3);
   assert.deepEqual([trunks(two, 50), trunks(two, 5050)], [trunks(one, 50), trunks(other, 5050)]);
   assert.deepEqual(trunks(one, 5050), []);
-  assert.deepEqual(drawn(stand(50, 50)), drawn(one), 'at one place: nothing twice');
+  assert.deepEqual([drawn(stand(50, 50)), around(stand(50, 50))], [drawn(one), around(one)], 'at one place: nothing twice');
   // near each other: every cell as the nearer of them needs it
   const near = stand(50, 650);
   const count = (layer: TreeLayer, name: string) => layer.root.children.filter((m) => m.visible && m.name.startsWith(name)).reduce((n, m) => n + ((m as Mesh).geometry as InstancedBufferGeometry).instanceCount, 0);

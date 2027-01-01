@@ -144,121 +144,240 @@ function cell(out: Uint16Array | Uint32Array, o: number, s: number, i: number, j
   return o;
 }
 
-function skirt(out: Uint16Array | Uint32Array, o: number, n: number): number {
+/** The strips of the skirt, from one post of the edge to the next (`used`: only from those that are drawn). */
+function skirt(out: Uint16Array | Uint32Array, o: number, n: number, used?: Uint8Array): number {
   const s = n + 1;
-  const border = skirtBorder(n);
+  // each with its vertex at the skirt's foot
+  const border = skirtBorder(n).flatMap(([i, j], k): [number, number][] => (used && !used[j * s + i] ? [] : [[j * s + i, s * s + k]]));
   for (let k = 0; k < border.length; k++) {
-    const next = (k + 1) % border.length;
-    const a = border[k]![1] * s + border[k]![0];
-    const b = border[next]![1] * s + border[next]![0];
+    const [a, footA] = border[k]!;
+    const [b, footB] = border[(k + 1) % border.length]!;
     out[o++] = a;
     out[o++] = b;
-    out[o++] = s * s + k;
+    out[o++] = footA;
     out[o++] = b;
-    out[o++] = s * s + next;
-    out[o++] = s * s + k;
+    out[o++] = footB;
+    out[o++] = footA;
   }
   return o;
 }
 
 /**
- * The sides, in cells, of the square patches a terrain tile can be drawn in
- * with fewer triangles, the largest first; each divides the one before it.
+ * How far a terrain tile may be drawn off its heights without each of its posts, so that it can be drawn with few
+ * triangles (`thinTerrainIndices`).
+ *
+ * The tile lies in a square whose side is a power of two, cut into two right triangles; each can be cut again from its
+ * right angle to the middle of its long side, down to half a cell (a right-triangulated irregular network, as Evans,
+ * Kirkpatrick and Townsend describe it). The post in the middle of a long side belongs to the one or two triangles on
+ * that side. Its number is the most that they lie off the heights anywhere, with everything their halves are off, so a
+ * post is never left out while one that is cut later is needed, and the triangles meet without a gap.
  */
-export const THIN_PATCHES = [50, 10] as const;
-
-/** Per patch of one side (row by row): how far its simple shape lies above and below the posts at most, m. */
-export interface PatchErrors {
+export interface ThinPosts {
+  /** Cells along the side of that square. */
   side: number;
-  above: Float32Array;
-  below: Float32Array;
+  heights: ArrayLike<number>;
+  /** Per post of the square, row by row: how far its triangles lie over and under the heights at most (`code`). */
+  above: Uint8Array;
+  below: Uint8Array;
 }
 
-/**
- * A patch in its simple shape is a fan from its middle post to every post
- * along its edge: the edge stays as it is, so patches of any shape meet
- * without a gap. Returns how far that shape is from the full grid inside,
- * for every patch of the tile and every side of `THIN_PATCHES` that fits the
- * tile: at the posts, and at the middle of every cell, where the grid's
- * diagonal can lie apart from all four posts' plane (a ridge across it).
- */
-export function terrainPatchErrors(heights: ArrayLike<number>, n: number): PatchErrors[] {
-  const s = n + 1;
-  return THIN_PATCHES.filter((side) => n % side === 0).map((side) => {
-    const m = n / side;
-    const h = side / 2;
-    const above = new Float32Array(m * m);
-    const below = new Float32Array(m * m);
-    for (let q = 0; q < m; q++)
-      for (let p = 0; p < m; p++) {
-        const mid = (q * side + h) * s + p * side + h;
-        const c = heights[mid]!;
-        const post = (a: number, b: number): number => heights[mid + b * s + a]!;
-        /** The fan's height at (a, b) posts from the middle (not the middle itself). */
-        const fan = (a: number, b: number): number => {
-          const r = Math.max(Math.abs(a), Math.abs(b));
-          // the ray from the middle through the point meets the edge between two posts
-          const wide = Math.abs(a) === r;
-          const along = ((wide ? b : a) / r) * h;
-          const k = Math.min(h - 1, Math.floor(along));
-          const at = (w: number): number => (wide ? post(Math.sign(a) * h, w) : post(w, Math.sign(b) * h));
-          const edge = at(k) + (along - k) * (at(k + 1) - at(k));
-          return c + (r / h) * (edge - c);
-        };
-        let up = 0;
-        let down = 0;
-        const measure = (d: number): void => {
-          if (d > up) up = d;
-          else if (-d > down) down = -d;
-        };
-        for (let b = 1 - h; b < h; b++)
-          for (let a = 1 - h; a < h; a++) if (a || b) measure(fan(a, b) - post(a, b));
-        // the grid splits each cell along its diagonal from the north-east to the south-west post
-        for (let b = -h; b < h; b++) for (let a = -h; a < h; a++) measure(fan(a + 0.5, b + 0.5) - (post(a + 1, b) + post(a, b + 1)) / 2);
-        above[q * m + p] = up;
-        below[q * m + p] = down;
-      }
-    return { side, above, below };
-  });
+/** Lengths in a byte, eight steps to each doubling, from half a millimetre on: rounded up here, down in `most`. */
+const bits = new DataView(new ArrayBuffer(4));
+const CODE_FROM = (127 - 11) << 3;
+const bitsOf = (metres: number): number => (bits.setFloat32(0, metres), bits.getUint32(0));
+/** The highest code of what may be off by `metres` (−1: nothing may be left out). */
+const most = (metres: number): number => (metres < 0 ? -1 : Math.max(0, (bitsOf(metres) >>> 20) - CODE_FROM));
+function codes(metres: Float32Array): Uint8Array {
+  const raw = new Uint32Array(metres.buffer, metres.byteOffset, metres.length);
+  const out = new Uint8Array(metres.length);
+  // (what is less than a micrometre off is rounding)
+  for (let i = 0; i < raw.length; i++) if (metres[i]! > 1e-6) out[i] = Math.min(255, Math.max(1, (raw[i]! >>> 20) - CODE_FROM + (raw[i]! & 0xfffff ? 1 : 0)));
+  return out;
 }
 
-/**
- * The triangles of a terrain tile like `terrainIndices`, with every patch
- * drawn as a simple fan where that lies at most `above` over and `below`
- * under the posts (m): far fewer triangles over flat land.
- */
-export function thinTerrainIndices(n: number, errors: readonly PatchErrors[], above: number, below: number): Uint16Array | Uint32Array {
-  const s = n + 1;
-  const out = indexArray(n, n * n * 6 + 4 * n * 6);
-  let o = 0;
-  const draw = (level: number, i0: number, j0: number, side: number): void => {
-    const e = errors[level];
-    if (!e) {
-      for (let j = j0; j < j0 + side; j++) for (let i = i0; i < i0 + side; i++) o = cell(out, o, s, i, j);
-      return;
+/** More than any triangle is off, m: such a post is never left out. */
+const ALWAYS = 1e9;
+
+/** Per side of the square the triangles from the largest to those of one cell: the two ends of the long side of each (x, y, x, y). */
+const triangleTables = new Map<number, { ends: Uint16Array; built: number }>();
+function* trianglesOf(side: number, slice: number): Generator<undefined, Uint16Array, void> {
+  const count = Math.max(0, side * side * 2 - 2);
+  let table = triangleTables.get(side);
+  if (!table) {
+    const ends = new Uint16Array(count * 4);
+    if (count) ends.set([side, side, 0, 0, 0, 0, side, side]);
+    table = { ends, built: Math.min(2, count) };
+    triangleTables.set(side, table);
+  }
+  const { ends } = table;
+  while (table.built < count) {
+    const end = Math.min(table.built + slice, count);
+    for (let i = table.built; i < end; i++) {
+      // Read the path from the low bits up. The bit below the leading 1 chooses this child.
+      const id = i + 2;
+      const child = 1 << (30 - Math.clz32(id));
+      const p = ((child | (id & (child - 1))) - 2) * 4;
+      const ax = ends[p]!;
+      const ay = ends[p + 1]!;
+      const bx = ends[p + 2]!;
+      const by = ends[p + 3]!;
+      const mx = (ax + bx) >> 1;
+      const my = (ay + by) >> 1;
+      const cx = mx + my - ay;
+      const cy = my + ax - mx;
+      const left = id & child;
+      ends[i * 4] = left ? cx : bx;
+      ends[i * 4 + 1] = left ? cy : by;
+      ends[i * 4 + 2] = left ? ax : cx;
+      ends[i * 4 + 3] = left ? ay : cy;
     }
-    for (let j = j0; j < j0 + side; j += e.side)
-      for (let i = i0; i < i0 + side; i += e.side) {
-        const k = (j / e.side) * (n / e.side) + i / e.side;
-        if (e.above[k]! > above || e.below[k]! > below) {
-          draw(level + 1, i, j, e.side);
-          continue;
-        }
-        const mid = (j + e.side / 2) * s + i + e.side / 2;
-        const corner = j * s + i;
-        for (let w = 0; w < e.side; w++) {
-          // north, east, south, west edge, counter-clockwise seen from above
-          const edges = [corner + w + 1, corner + w, corner + (w + 1) * s + e.side, corner + w * s + e.side, corner + e.side * s + w, corner + e.side * s + w + 1, corner + w * s, corner + (w + 1) * s];
-          for (let k2 = 0; k2 < 8; k2 += 2) {
-            out[o++] = mid;
-            out[o++] = edges[k2]!;
-            out[o++] = edges[k2 + 1]!;
-          }
-        }
-      }
+    // Another tile can pick up here even if this one is unloaded before it resumes.
+    table.built = end;
+    yield;
+  }
+  return ends;
+}
+
+/** How far the middle of a cell lies over the heights where its diagonal runs from the north-west to the south-east, not as in `terrainIndices`. */
+const turned = (h: ArrayLike<number>, s: number, i: number, j: number): number => (h[j * s + i]! + h[(j + 1) * s + i + 1]! - h[j * s + i + 1]! - h[(j + 1) * s + i]!) / 2;
+
+/**
+ * The posts of the edge that a tile always needs, whatever its heights: those with a shorter skirt than the others and
+ * the ones beside them. Between two posts the skirt runs straight, so without them it would hang into the tunnel below.
+ */
+export function shortSkirtPosts({ n, skirt, skirts }: Pick<TerrainTile, 'n' | 'skirt' | 'skirts'>): number[] {
+  if (!skirts) return [];
+  const short = (k: number): boolean => skirts[(k + skirts.length) % skirts.length]! < skirt;
+  return skirtBorder(n).flatMap(([i, j], k) => (short(k - 1) || short(k) || short(k + 1) ? [j * (n + 1) + i] : []));
+}
+
+/** Looks through all triangles of a tile at once. */
+export function thinPosts(heights: ArrayLike<number>, n: number, keep?: readonly number[]): ThinPosts {
+  const steps = thinPostsSteps(heights, n, keep, Infinity);
+  for (;;) {
+    const step = steps.next();
+    if (step.done) return step.value;
+  }
+}
+
+/** Prepare the shared table and then look through a tile, at most `slice` triangles per step. The posts in `keep` are never left out. */
+export function* thinPostsSteps(heights: ArrayLike<number>, n: number, keep: readonly number[] = [], slice = 2000): Generator<undefined, ThinPosts, void> {
+  const s = n + 1;
+  let side = 1;
+  while (side < n) side *= 2;
+  const w = side + 1;
+  const above = new Float32Array(w * w);
+  const below = new Float32Array(w * w);
+  for (const k of keep) {
+    const m = Math.floor(k / s) * w + (k % s);
+    above[m] = below[m] = ALWAYS;
+  }
+  const triangles = yield* trianglesOf(side, slice);
+  const count = triangles.length / 4;
+  /** The first of the smallest ones, whose halves are half a cell each. */
+  const smallest = count - side * side;
+  let up = 0;
+  let down = 0;
+  /** What the half cell whose long side runs from (ax, ay) to (bx, by) is off, if its diagonal is not that of the tile. */
+  const half = (ax: number, ay: number, bx: number, by: number): void => {
+    const i = Math.min(ax, bx);
+    const j = Math.min(ay, by);
+    if (ax < bx !== ay < by || i >= n || j >= n) return;
+    const d = turned(heights, s, i, j);
+    if (d > up) up = d;
+    else if (-d > down) down = -d;
   };
-  draw(0, 0, 0, n);
-  return out.slice(0, skirt(out, o, n));
+  const look = (from: number, to: number): void => {
+    for (let i = from; i >= to; i--) {
+      const ax = triangles[i * 4]!;
+      const ay = triangles[i * 4 + 1]!;
+      const bx = triangles[i * 4 + 2]!;
+      const by = triangles[i * 4 + 3]!;
+      const mx = (ax + bx) >> 1;
+      const my = (ay + by) >> 1;
+      const cx = mx + my - ay;
+      const cy = my + ax - mx;
+      // (all of it beyond the tile)
+      if (Math.min(ax, bx, cx) >= n || Math.min(ay, by, cy) >= n) continue;
+      const m = my * w + mx;
+      if (Math.max(ax, bx, cx) > n || Math.max(ay, by, cy) > n) {
+        // across the edge of the tile: always cut
+        above[m] = below[m] = ALWAYS;
+        continue;
+      }
+      up = 0;
+      down = 0;
+      if (i >= smallest) {
+        half(cx, cy, ax, ay);
+        half(bx, by, cx, cy);
+      } else {
+        const left = ((ay + cy) >> 1) * w + ((ax + cx) >> 1);
+        const right = ((by + cy) >> 1) * w + ((bx + cx) >> 1);
+        up = Math.max(above[left]!, above[right]!);
+        down = Math.max(below[left]!, below[right]!);
+      }
+      const d = (heights[ay * s + ax]! + heights[by * s + bx]!) / 2 - heights[my * s + mx]!;
+      if (d > 0) up += d;
+      else down -= d;
+      if (up > above[m]!) above[m] = up;
+      if (down > below[m]!) below[m] = down;
+    }
+  };
+  for (let i = count - 1; i >= 0; i -= slice) {
+    look(i, Math.max(0, i - slice + 1));
+    yield;
+  }
+  return { side, heights, above: codes(above), below: codes(below) };
+}
+
+/**
+ * The triangles of a terrain tile like `terrainIndices`, but as few as lie at most `above` over and `below` under those
+ * (m) everywhere: far fewer over flat land, and as many as before where the land needs them. The skirt hangs from the
+ * posts of the edge that are left.
+ */
+export function thinTerrainIndices(n: number, posts: ThinPosts, above: number, below: number): Uint16Array | Uint32Array {
+  const s = n + 1;
+  const w = posts.side + 1;
+  const { heights } = posts;
+  const [over, under] = [most(above), most(below)];
+  const out = indexArray(n, n * n * 6 + 4 * n * 6);
+  const used = new Uint8Array(s * s);
+  let o = 0;
+  const draw = (a: number, b: number, c: number): void => {
+    out[o++] = a;
+    out[o++] = b;
+    out[o++] = c;
+    used[a] = used[b] = used[c] = 1;
+  };
+  const cut = (ax: number, ay: number, bx: number, by: number, cx: number, cy: number): void => {
+    if (Math.min(ax, bx, cx) >= n || Math.min(ay, by, cy) >= n) return;
+    if (Math.abs(ax - cx) + Math.abs(ay - cy) > 1) {
+      const mx = (ax + bx) >> 1;
+      const my = (ay + by) >> 1;
+      const m = my * w + mx;
+      if (posts.above[m]! > over || posts.below[m]! > under) {
+        cut(cx, cy, ax, ay, mx, my);
+        cut(bx, by, cx, cy, mx, my);
+        return;
+      }
+    } else if (ax < bx === ay < by) {
+      // half a cell with the other diagonal: where that is too far off, both halves are here, and make the two of the tile
+      const i = Math.min(ax, bx);
+      const j = Math.min(ay, by);
+      const d = turned(heights, s, i, j);
+      if (d > above || -d > below) {
+        const k = j * s + i;
+        if (cx > i) draw(k, k + s, k + 1);
+        else draw(k + 1, k + s, k + s + 1);
+        return;
+      }
+    }
+    draw(ay * s + ax, by * s + bx, cy * s + cx);
+  };
+  const { side } = posts;
+  cut(0, 0, side, side, side, 0);
+  cut(side, side, 0, 0, 0, side);
+  return out.slice(0, skirt(out, o, n, used));
 }
 
 /** Texture coordinates of the vertices (u east, v south, (0, 0) the north-west corner, as the images are stored top row first). */

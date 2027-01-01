@@ -110,7 +110,7 @@ export const SOURCES: readonly (readonly [files: string, ...needs: (Area | TestF
   ['removals.ts', 'races', 'ground', 'objects.spec.ts'],
   // the map
   ['map-screen.ts map-menu.ts map-tiles.ts map-overview.ts navigation.ts place-label.ts places.ts route.ts border-line.ts', 'map', 'panels.spec.ts', 'phone.spec.ts', 'touch.spec.ts', 'races.spec.ts', 'race-edit.spec.ts', 'race-drive.spec.ts', 'objects.spec.ts', 'house-place.spec.ts', 'road-styles.spec.ts', 'zebra-crossings.spec.ts'],
-  ['minimap.ts', 'map.spec.ts', 'boxes.spec.ts', 'look.spec.ts', 'race-drive.spec.ts', 'races.spec.ts', 'objects.spec.ts'],
+  ['minimap.ts minimap-roads.ts', 'map.spec.ts', 'boxes.spec.ts', 'look.spec.ts', 'race-drive.spec.ts', 'races.spec.ts', 'objects.spec.ts'],
   ['teleport*.ts arrive-beside.ts finished-view.ts jump-wait.ts', 'jump.spec.ts', 'map.spec.ts', 'landmarks.spec.ts', 'last-place.spec.ts', 'start.spec.ts', 'race-drive.spec.ts', 'races.spec.ts', 'house-place.spec.ts', 'objects.spec.ts'],
   ['game-map.ts', 'map', 'panels.spec.ts', 'phone.spec.ts', 'touch.spec.ts', 'start.spec.ts', 'races.spec.ts', 'race-edit.spec.ts', 'race-drive.spec.ts', 'objects.spec.ts', 'house-place.spec.ts', 'road-styles.spec.ts', 'zebra-crossings.spec.ts'],
   ['game-teleport.ts', 'jump.spec.ts', 'map.spec.ts', 'landmarks.spec.ts', 'last-place.spec.ts', 'start.spec.ts', 'race-drive.spec.ts', 'races.spec.ts', 'house-place.spec.ts', 'objects.spec.ts'],
@@ -123,6 +123,7 @@ export const SOURCES: readonly (readonly [files: string, ...needs: (Area | TestF
   ['game-settings.ts', 'settings.spec.ts', 'vehicles.spec.ts', 'keys.spec.ts', 'look.spec.ts', 'boxes.spec.ts', 'panels.spec.ts', 'phone.spec.ts', 'touch.spec.ts', 'drive.spec.ts', 'roundabout.spec.ts', 'speed-tables.spec.ts', 'vines.spec.ts', 'race-drive.spec.ts', 'last-place.spec.ts', 'pause.spec.ts'],
   ['benchmark-*.ts game-benchmark.ts', 'settings.spec.ts', 'panels.spec.ts'],
   ['settings-page.ts', 'settings', 'panels'],
+  ['auto-resolution.ts', 'settings', 'look'],
   ['location.ts hud.ts location-hud.ts compass.ts controls-help.ts', 'hud', 'panels', 'phone', 'look'],
   ['game-menu.ts confirm-dialog.ts', 'panels', 'hud', 'phone', 'map', 'settings', 'races'],
   ['box-choice.ts', 'panels', 'races'],
@@ -151,12 +152,18 @@ export const SOURCES: readonly (readonly [files: string, ...needs: (Area | TestF
   ['road-!(editor).ts roadnet.ts paving.ts roundabouts.ts speed-tables.ts bridge*.ts tunnel*.ts walls.ts barrier-material.ts wall-material.ts', 'roads', 'drive', 'races'],
   ['road-editor.ts', 'road-styles.spec.ts', 'zebra-crossings.spec.ts', 'map-menu.spec.ts', 'panels.spec.ts', 'phone.spec.ts', 'races.spec.ts', 'race-edit.spec.ts', 'objects.spec.ts', 'house-place.spec.ts'],
   ['street-!(life|lights).ts obstacles.ts', 'roads', 'objects', 'races'],
-  ['street-life.ts', 'roads', 'objects.spec.ts', 'race-drive.spec.ts', 'races.spec.ts', 'vehicles.spec.ts', 'pause.spec.ts'],
+  ['street-life.ts parked-cars.ts', 'roads', 'objects.spec.ts', 'race-drive.spec.ts', 'races.spec.ts', 'vehicles.spec.ts', 'pause.spec.ts'],
   ['street-lights.ts lamp-light.ts', 'look.spec.ts', 'objects.spec.ts', 'airports.spec.ts', 'settings.spec.ts', 'car-parks.spec.ts'],
+  // (what is drawn on and over the streets of towns, and at the foot of the houses)
+  ['sidewalks.ts', 'roads', 'look'],
+  ['overhead-lines.ts', 'roads', 'look', 'trains.spec.ts'],
+  ['foot-shade.ts', 'roads', 'buildings', 'look'],
   // the ground and what grows or stands on it
-  ['tree-impostors.ts bare-trees.ts trees.ts', 'ground', 'races', 'roads'],
-  ['grass.ts vine*.ts sky-mirror.ts snow-cover.ts snowfall.ts light-looks.ts sun-shadow.ts', 'ground', 'look'],
+  ['tree-*.ts leafy-trees.ts bare-trees.ts trees.ts', 'ground', 'races', 'roads'],
+  ['grass*.ts vine*.ts sky-*.ts snow-cover.ts snowfall.ts light-looks.ts sun-shadow.ts shadow-edge.ts film-tone.ts water-*.ts', 'ground', 'look'],
   ['lighting.ts', 'ground', 'look', 'buildings', 'workshop.spec.ts', 'try-object.spec.ts'],
+  // (the photographs of streets, lawns, walls, roofs, leaves and skies)
+  ['photo-*.ts /viewer/public/textures/*', 'ground', 'roads', 'buildings', 'look'],
   // (the pitches, parks and airports of the map are drawn as placed objects are)
   ['mapped-*.ts airport-*.ts', 'airports.spec.ts', 'parks.spec.ts', 'pitches.spec.ts', 'car-parks.spec.ts', 'speed-tables.spec.ts', 'look.spec.ts', 'objects.spec.ts'],
   // (a vehicle asks them for walls)
@@ -165,7 +172,7 @@ export const SOURCES: readonly (readonly [files: string, ...needs: (Area | TestF
   // (the looks of the buildings and of the ground, and which one is next)
   ['scenery.ts', 'look', 'ground', 'buildings', 'settings', 'keys.spec.ts', 'touch.spec.ts', 'start.spec.ts'],
   // buildings
-  ['facade-*.ts town-lights.ts', 'buildings', 'look'],
+  ['facade-*.ts town-lights.ts shader-tables.ts depth-first.ts', 'buildings', 'look'],
   // (also the houses that a removed tree or a placed house stands beside)
   ['building-plans.ts', 'buildings', 'race-3d.spec.ts', 'house-place.spec.ts'],
   // the house
@@ -173,6 +180,8 @@ export const SOURCES: readonly (readonly [files: string, ...needs: (Area | TestF
   ['game-house.ts', 'house', 'start', 'walk', 'objects', 'map', 'look'],
   ['house-place.ts house-package.ts interior.ts rooms.ts placement.ts footprint.ts /examples/sample-house/*', 'house', 'walk', 'objects.spec.ts', 'landmarks.spec.ts', 'credits.spec.ts', 'jump.spec.ts'],
   ['house-placer.ts', 'house-place.spec.ts', 'try-object.spec.ts', 'workshop.spec.ts'],
+  // (the shaders that are made while the loading screen is up, and those of the vehicles after it)
+  ['early-shaders.ts', 'start', 'drive', 'look'],
   // the whole map: all but the panels and the settings
   // (what is loaded, in which order, and what waits for it; the first note; the start without a map)
   ['game-load.ts', 'start.spec.ts', 'house.spec.ts', 'house-place.spec.ts', 'last-place.spec.ts', 'boxes.spec.ts', 'phone.spec.ts', 'credits.spec.ts', 'jump.spec.ts', 'map.spec.ts', 'objects.spec.ts', 'extra-objects.spec.ts', 'landmarks.spec.ts', 'workshop.spec.ts', 'road-styles.spec.ts', 'race-drive.spec.ts', 'look.spec.ts', 'vines.spec.ts', 'pitches.spec.ts', 'parks.spec.ts', 'airports.spec.ts'],
@@ -182,7 +191,8 @@ export const SOURCES: readonly (readonly [files: string, ...needs: (Area | TestF
   // the look of the map and of the panels over it (`style.css` has all the rest, and runs all tests)
   ['map.css', 'map', 'panels', 'hud', 'races.spec.ts', 'race-edit.spec.ts', 'race-drive.spec.ts', 'players.spec.ts', 'touch.spec.ts', 'objects.spec.ts', 'house-place.spec.ts', 'road-styles.spec.ts', 'zebra-crossings.spec.ts'],
   // small helpers: those who import them bring the areas
-  ['hash.ts procedural.ts', 'look'],
+  ['hash.ts procedural.ts still.ts', 'look'],
+  ['page-writes.ts', 'hud'],
   ['ui-buttons.ts number-field.ts input-hold.ts', 'panels', 'hud', 'touch.spec.ts'],
   ['read-limited.ts sha256.ts', 'objects'],
   // (the letters of a race's name)
@@ -215,7 +225,7 @@ export const JOINING: readonly string[] = ['viewer/src/game.ts', 'viewer/src/gam
 export const HELPERS: readonly (readonly [importer: string, imported: string, names: string])[] = [
   ['viewer/src/removal-tool.ts', 'viewer/src/race-map.ts', 'button, el'],
   ['viewer/src/house-placer.ts', 'viewer/src/race-map.ts', 'button, el, numberField'],
-  ['viewer/src/street-life.ts', 'viewer/src/car.ts', 'curve, loft'],
+  ['viewer/src/parked-cars.ts', 'viewer/src/car.ts', 'curve'],
 ];
 
 /** Only `npm run check` tests these. (Of `tools/`, `neededBy` also leaves out what neither the game nor its tests import.) The municipalities and `knownFields` are for servers: the game does not import them. */

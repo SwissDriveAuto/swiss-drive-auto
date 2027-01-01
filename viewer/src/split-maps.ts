@@ -19,6 +19,7 @@ import type { Navigation } from './navigation.ts';
 import { writePadText } from './pad-picture.ts';
 import { peopleOf, personColour } from './people.ts';
 import { FLY_BUTTON } from './input-source.ts';
+import { hide } from './page-writes.ts';
 import { SplitJump, type SplitJumpHost } from './split-jump.ts';
 import type { Part } from './split-layout.ts';
 import { SplitQuestion } from './split-question.ts';
@@ -447,7 +448,7 @@ export function makeSplitMaps(host: SplitMapsHost) {
     },
     /** Per frame, once everybody is at their new place: the maps over their parts (one part: a free camera or a headset has the whole screen). */
     draw(now: number, shown: readonly Part[]): void {
-      root.hidden = shown.length < 2;
+      hide(root, shown.length < 2);
       if (root.hidden || !halves.length) return;
       if (shown !== parts) {
         parts = shown;

@@ -105,10 +105,16 @@ describe('engine voices', () => {
   });
 });
 
+const hash = (values: Iterable<number>, digits: number) => createHash('sha256').update(Array.from(values, (x) => (Math.round(x * 10 ** digits) + 0).toString()).join()).digest('hex').slice(0, 16);
+
+it('keeps the loop of every built-in engine, however it is worked out', () => {
+  const kept = [[CAR_VOICE, '7ef0f61df2742f53'], [BIKE_VOICE, '26758018f433292b'], [KART_VOICE, 'b1fcfa3f36b95504'], [KART_CALM_VOICE, '44f0fdc6e94baedb']] as const;
+  for (const [voice, was] of kept) assert.equal(hash(engineLoop(voice, 8000), 4), was, voice.name);
+});
+
 describe('the engines of the go-kart', () => {
   const kart = (speed: number, opts: Parameters<typeof vehicle>[1] = {}) => vehicle(speed, { kind: 'kart', ...opts });
   const packs = JSON.parse(readFileSync(new URL('../public/sounds/packs.json', import.meta.url), 'utf8')) as SoundPack[];
-  const hash = (values: Iterable<number>, digits: number) => createHash('sha256').update(Array.from(values, (x) => (Math.round(x * 10 ** digits) + 0).toString()).join()).digest('hex').slice(0, 16);
   /** The last frame after `seconds` at one speed. */
   const hold = (m: SoundModel, seconds: number, speed = 36, input = gas, opts: Parameters<typeof vehicle>[1] = {}) => {
     let f = m.step(0, kart(speed, opts), input);
@@ -127,7 +133,6 @@ describe('the engines of the go-kart', () => {
   });
 
   it('keeps the loud two-stroke as it always was: the same loop, the same frames, the same filters', () => {
-    assert.equal(hash(engineLoop(KART_VOICE, 8000), 4), 'b1fcfa3f36b95504');
     const m = new SoundModel(KART_VOICE);
     const heard: number[] = [];
     for (let i = 0; i < 3600; i++) {

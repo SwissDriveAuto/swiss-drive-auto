@@ -22,6 +22,7 @@ import { garageGeometry, garageMaterial, garageMesh, type GarageGeometry } from 
 import { goneWalls, type GoneWalls } from './gone-walls.ts';
 import type { NightUniforms } from './headlights.ts';
 import type { WorldPart } from './world.ts';
+import { still } from './still.ts';
 
 /** The ground is open and the rooms are drawn this near to a camera, m. */
 export const GARAGE_RADIUS = 700;
@@ -137,6 +138,7 @@ export class Garages implements Underground {
     this.origin = origin;
     this.terrainAt = terrainAt;
     this.root.name = 'garages';
+    still(this.root);
     this.fixed = garages;
     this.night = night;
     this.slots = garages.map((garage) => this.slotOf(garage));

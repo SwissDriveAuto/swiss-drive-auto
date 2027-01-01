@@ -215,9 +215,11 @@ export class TailLight {
     this.braking = braking;
     m.visible = night || !this.nightOnly;
     m.opacity = night ? 1 : this.opacity;
-    if (night && braking) m.color.setRGB(1.6, 0.1, 0.07);
-    else if (night) m.color.setRGB(0.75, 0.02, 0.015);
+    if (night && braking) m.color.setRGB(2.5, 0.09, 0.06);
+    else if (night) m.color.setRGB(1.3, 0.035, 0.025);
     else m.color.copy(braking ? this.colours.braking : this.colours.off);
+    // (a lamp is brighter than what the sun shines on)
+    if (braking && !night) m.color.multiplyScalar(2.2);
   }
 }
 

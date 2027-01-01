@@ -135,7 +135,7 @@ test('the pause hides all boxes and has the free camera; Escape, the key and the
   expect(y - (await game.vt((vt, p) => vt.village.terrainHeightAt(p.x, p.z), { x, z }) as number), 'above the ground').toBeGreaterThan(0.45);
   expect(await game.vt((vt) => vt.driving.speedKmh)).toBe(speed);
   const view = await game.vt((vt) => vt.pause.recipe());
-  expect(view).toMatchObject({ version: 1, player: { mode: 'drive' }, vehicles: [{ kind: 'car', model: 'coupe', driven: true }], options: { treeSeason: 0, night: false, snowing: false } });
+  expect(view).toMatchObject({ version: 1, player: { mode: 'drive' }, vehicles: [{ kind: 'car', model: 'ghepardo', driven: true }], options: { treeSeason: 0, night: false, snowing: false } });
   // keys of the game do nothing
   await game.press('KeyM', 'KeyV', 'Comma', 'F2');
   expect(await game.vt((vt) => [vt.nav.mapOpen, vt.driving.active, vt.settings.open, vt.pause.on])).toEqual([false, true, false, true]);

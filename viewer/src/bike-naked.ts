@@ -18,8 +18,7 @@ import { at, shell, skin, steeringHead, v3 } from './bike-parts.ts';
 import { BIKE } from './bike.ts';
 import { curve, loft } from './car.ts';
 import type { RiderLimbs } from './rider.ts';
-import { mirrorSky } from './sky-mirror.ts';
-import { MODEL_PAINT, PAINT } from './vehicle-paint.ts';
+import { MODEL_PAINT } from './vehicle-paint.ts';
 
 const FRAME = 0x25272b;
 const TYRE = 0x141414;
@@ -118,16 +117,14 @@ function hugger(half: number, from: number, to: number): BufferGeometry {
 }
 
 function buildBike(b: BikeBuild): void {
-  const { parts: p, phong, lambert, glow, tail, sprung: S, steer, slide, swingarm, front, rear } = b;
-  const paint = phong(MODEL_PAINT.naked, 70, 0x8a8a8a);
-  paint.name = PAINT;
-  mirrorSky(paint, 0.05, 0.75);
+  const { parts: p, metal, phong, lambert, glow, tail, sprung: S, steer, slide, swingarm, front, rear } = b;
+  const paint = b.paint(MODEL_PAINT.naked);
   const frame = phong(FRAME, 40, 0x555555);
   const tyre = lambert(TYRE);
   const wheel = phong(WHEEL, 60, 0x888888);
   const engine = phong(ENGINE, 40, 0x666666);
   const cover = phong(COVER, 70, 0xaaaaaa);
-  const steel = phong(STEEL, 100, 0xffffff);
+  const steel = metal(STEEL, 0.2);
   const seat = lambert(SEAT);
   const lamp = glow(0xfff6d8);
   const tailLamp = tail(0xc01414);

@@ -83,10 +83,11 @@ test('a change of season keeps every planted tree, what is drawn, the fades and 
     const trunks: number[][] = [];
     layer.trunksNear(50, 100, 30, (...t) => trunks.push(t));
     const cell = inside.cells.cells.get('c')!;
-    const fades = (layer.root.children as Mesh[]).map((m) => [...m.geometry.getAttribute('vtCell').array.slice(0, 2)]);
-    return { planted: cell.planted, trunks, count: layer.count, fades: fades.length, fade: fades[0], drawn: (layer.root.children as Mesh[]).map((m) => (m.geometry as InstancedBufferGeometry).instanceCount) };
+    const meshes = layer.root.children as Mesh[];
+    const fades = meshes.filter((m) => m.name.startsWith('trees/')).map((m) => [...m.geometry.getAttribute('vtCell').array.slice(0, 2)]);
+    return { planted: cell.planted, trunks, count: layer.count, fades: fades.length, fade: fades[0], drawn: meshes.map((m) => `${m.name} ${(m.geometry as InstancedBufferGeometry).instanceCount}`).sort() };
   };
-  const materials = () => new Set((layer.root.children as Mesh[]).filter((m) => m.userData.species === 'broadleaf').map((m) => (m.material as { name: string }).name));
+  const materials = () => new Set((layer.root.children as Mesh[]).filter((m) => m.name.includes('/broadleaf')).map((m) => (m.material as { name: string }).name));
   layer.setBare(true);
   assert.equal(inside.winter, undefined);
   layer.setBare(false);

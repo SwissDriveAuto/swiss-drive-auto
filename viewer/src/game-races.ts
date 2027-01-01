@@ -198,6 +198,7 @@ export function makeGameRaces(host: GameRacesHost) {
       stamp,
       raceBuilds: () => game.worldPkg?.manifest.raceBuild,
       objectsKnown: (x, z) => game.worldPkg?.objectsKnownAt(x, z) ?? true,
+      railsKnown: (x, z) => game.worldPkg?.railsKnownAt(x, z) ?? true,
       scene,
       world,
       adopt: (root) => graphics.adopt(root, { lamps: 'marks' }),

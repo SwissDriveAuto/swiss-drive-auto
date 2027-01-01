@@ -43,6 +43,8 @@ export interface Options {
   xmasEdition: boolean;
   /** The weather: a closed grey sky and falling snow instead of the sunny day; the look only, grip and speed stay. */
   snowing: boolean;
+  /** The low sun of the evening instead of the late morning's; the look only. The night and falling snow win over it. */
+  evening: boolean;
   /** Night instead of day, with the headlights on; the look only, as the weather. */
   night: boolean;
   /** The leaves of the broadleaf trees in the game look: an index into TREE_SEASONS (0 automatic: winter with the Xmas Edition, else summer). The look only: places, trunks and collisions stay. */
@@ -119,14 +121,30 @@ export interface Options {
   quality: number;
   /** Render resolution, × the screen's (pixel ratio capped at 2): below 1 draws fewer pixels and scales them up. */
   resolution: number;
+  /** Draws fewer pixels than `resolution` says while the game runs slowly, and all of them when there is time (auto-resolution.ts). */
+  autoResolution: boolean;
   /** The game look's trees (3D trees and the cards beyond them). */
   trees: boolean;
   /** How many 3D trees and cards, and how far: a detail level (`DETAIL_OPTIONS`) without off (the `trees` switch is off). */
   treeDetail: number;
   /** The grass at the camera in the game look: a detail level (`DETAIL_OPTIONS`). */
   grassDetail: number;
+  /** Streets, lawns, walls and roofs with photographs of real ones (medium and high; photo-surfaces.ts). */
+  surfaces: boolean;
+  /** Real leaves, needles and bark on the trees near the player (medium and high; leafy-trees.ts). */
+  photoLeaves: boolean;
+  /** Kerbs with raised pavements along the streets of towns (medium and high; sidewalks.ts). */
+  pavements: boolean;
+  /** Road signs, covers in the road and bins in towns (medium and high), and the nearest parked cars in detail (street-details.ts). */
+  streetDetails: boolean;
+  /** The soft shade on the ground at the foot of buildings (medium and high; foot-shade.ts). */
+  softShade: boolean;
   /** The clouds (and their shadows) and the haze of medium and high; off: a clear sky. */
   sky: boolean;
+  /** Real clouds from photographs of the sky, by day (medium and high; sky-photo.ts). */
+  photoSky: boolean;
+  /** Houses, trees and bridges mirrored in the water near the player (medium and high; water-mirror.ts). */
+  waterMirror: boolean;
   /** The distant buildings: simple boxes beyond the detailed ones. */
   farBuildings: boolean;
   /** Sun shadows (medium and high have them; low and lowest never). */
@@ -187,7 +205,7 @@ export function stepFlySpeed(kmh: number, dir: 1 | -1): number {
   return FLY_SPEEDS.findLast((v) => v < kmh - 0.5) ?? FLY_SPEEDS[0]!;
 }
 
-export const DEFAULT_OPTIONS: Readonly<Options> = { mouseLook: 1, invertMouseY: false, padLook: 1, padMove: 1, padSteer: 1, moveCurve: 1.5, lookCurve: 2, invertY: false, deadZone: 0.15, groundLook: 0, buildingLook: 0, xmasEdition: false, snowing: false, night: false, treeSeason: 0, showStats: true, helpLevel: 1, notes: 0, shortNotes: true, showCoords: false, showAddress: true, minimap: true, compass: true, trainSpeed: true, showRemoved: false, treeCollisions: true, parkedCars: 1, guardrails: true, roadHumps: false, trains: true, realisticRaces: false, ghostCar: true, showRaceStarts: true, raceStarts: 0, raceStartsRange: 50, carTopSpeed: RACE_TOP_SPEED_KMH, bikeTopSpeed: RACE_TOP_SPEED_KMH, vehicle: 0, hillStrength: 4, carModel: 'coupe', bikeModel: 'motocross', carPaint: MODEL_COLOUR, bikePaint: MODEL_COLOUR, kartPaint: MODEL_COLOUR, sound: true, soundVolume: 0.6, carSound: 0, bikeSound: 0, kartSound: 0, flySpeed: 144, quality: 3, resolution: 1, trees: true, treeDetail: 0, grassDetail: 0, sky: true, farBuildings: true, shadows: true, antialias: true };
+export const DEFAULT_OPTIONS: Readonly<Options> = { mouseLook: 1, invertMouseY: false, padLook: 1, padMove: 1, padSteer: 1, moveCurve: 1.5, lookCurve: 2, invertY: false, deadZone: 0.15, groundLook: 0, buildingLook: 0, xmasEdition: false, snowing: false, evening: false, night: false, treeSeason: 0, showStats: true, helpLevel: 1, notes: 0, shortNotes: true, showCoords: false, showAddress: true, minimap: true, compass: true, trainSpeed: true, showRemoved: false, treeCollisions: true, parkedCars: 1, guardrails: true, roadHumps: false, trains: true, realisticRaces: false, ghostCar: true, showRaceStarts: true, raceStarts: 0, raceStartsRange: 50, carTopSpeed: RACE_TOP_SPEED_KMH, bikeTopSpeed: RACE_TOP_SPEED_KMH, vehicle: 0, hillStrength: 4, carModel: 'coupe', bikeModel: 'motocross', carPaint: MODEL_COLOUR, bikePaint: MODEL_COLOUR, kartPaint: MODEL_COLOUR, sound: true, soundVolume: 0.6, carSound: 0, bikeSound: 0, kartSound: 0, flySpeed: 144, quality: 3, resolution: 1, autoResolution: false, trees: true, treeDetail: 0, grassDetail: 0, surfaces: true, photoLeaves: true, pavements: true, streetDetails: true, softShade: true, sky: true, photoSky: true, waterMirror: true, farBuildings: true, shadows: true, antialias: true };
 
 /**
  * The defaults of a device: those above, with the quality that this device starts on (graphics.ts `deviceQuality`),
@@ -212,6 +230,7 @@ export const OPTION_RANGES: Readonly<Record<keyof Options, { min: number; max: n
   buildingLook: { min: 0, max: 2, step: 1 },
   xmasEdition: 'boolean',
   snowing: 'boolean',
+  evening: 'boolean',
   night: 'boolean',
   treeSeason: { min: 0, max: TREE_SEASONS.length - 1, step: 1 },
   showStats: 'boolean',
@@ -251,10 +270,18 @@ export const OPTION_RANGES: Readonly<Record<keyof Options, { min: number; max: n
   flySpeed: { min: 20, max: FLY_SPEED_MAX, step: 10 },
   quality: { min: 0, max: 3, step: 1 },
   resolution: { min: 0.25, max: 1, step: 0.05 },
+  autoResolution: 'boolean',
   trees: 'boolean',
   treeDetail: { min: 0, max: DETAIL_OFF - 1, step: 1 },
   grassDetail: { min: 0, max: DETAIL_OFF, step: 1 },
+  surfaces: 'boolean',
+  photoLeaves: 'boolean',
+  pavements: 'boolean',
+  streetDetails: 'boolean',
+  softShade: 'boolean',
   sky: 'boolean',
+  photoSky: 'boolean',
+  waterMirror: 'boolean',
   farBuildings: 'boolean',
   shadows: 'boolean',
   antialias: 'boolean',
@@ -485,7 +512,7 @@ export function saveSettings(storage: SettingsStorage | undefined, s: Settings, 
 }
 
 /** URL parameters for options (they win over the stored settings for this visit; they are not saved). */
-export const URL_OPTIONS: Readonly<Partial<Record<keyof Options, string>>> = { invertY: 'invertY', deadZone: 'deadZone', padLook: 'padLook', padSteer: 'padSteer', mouseLook: 'mouseLook', quality: 'quality', antialias: 'antialias' };
+export const URL_OPTIONS: Readonly<Partial<Record<keyof Options, string>>> = { invertY: 'invertY', deadZone: 'deadZone', padLook: 'padLook', padSteer: 'padSteer', mouseLook: 'mouseLook', quality: 'quality', antialias: 'antialias', evening: 'evening' };
 
 /** The options the URL sets explicitly (`?invertY=1`, `?padLook=0.5`, …); malformed values are ignored. */
 export function urlOptions(params: URLSearchParams): Partial<Options> {

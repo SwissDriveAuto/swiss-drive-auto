@@ -64,6 +64,16 @@ export const GRAPH_FILE = 'nav/graph.json';
 export const PLACES_FILE = 'nav/places.json';
 const BLOCK_FILE = /^blocks\/(\d{4}-\d{4})\/(.+)$/;
 
+/** The area a package-wide layer file comes from, in the current world's frame. */
+export function blockFileArea(m: WorldManifest, file: string): WorldManifest['area'] {
+  const id = BLOCK_FILE.exec(file)?.[1];
+  if (!id) return m.area;
+  const minX = Number(id.slice(0, 4)) * 1000 - m.origin.e0;
+  const maxZ = m.origin.n0 - Number(id.slice(5)) * 1000;
+  const size = m.grid.rootSize;
+  return { minX, maxX: minX + size, minZ: maxZ - size, maxZ };
+}
+
 /** Why a block cannot join a stitch with `start` ('' when it can). */
 export function incompatibility(start: WorldManifest, b: WorldManifest): string {
   if (frameOf(start) !== frameOf(b)) return 'another coordinate system';

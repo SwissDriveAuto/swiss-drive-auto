@@ -1,4 +1,5 @@
 [
+  { "id": "ghepardo", "kind": "car", "name": "Ghepardo" },
   { "id": "marmotta", "kind": "car", "name": "Marmotta" },
   { "id": "lucertola", "kind": "bike", "name": "Lucertola" }
 ]

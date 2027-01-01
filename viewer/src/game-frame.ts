@@ -5,6 +5,7 @@
 import { Vector3, type Scene, type WebGLRenderer } from 'three';
 import type { OpeningBox } from '../../tools/map/tunnels.ts';
 import type { ConfirmDialog } from './confirm-dialog.ts';
+import { EarlyShaders } from './early-shaders.ts';
 import { type EngineSound, type Heard, heardFrom, voicePan } from './engine-sound.ts';
 import type { makeGameBenchmark } from './game-benchmark.ts';
 import type { makeGameControls } from './game-controls.ts';
@@ -20,7 +21,7 @@ import type { GameOptions } from './game-options.ts';
 import type { GamePause } from './game-pause.ts';
 import type { makeRaceDialogs } from './game-race-dialogs.ts';
 import { seatFlies, seatPosition, type Seat } from './game-seat.ts';
-import type { GameSettings } from './game-settings.ts';
+import type { DrawnPixels, GameSettings } from './game-settings.ts';
 import type { makeGameSplit } from './game-split.ts';
 import type { makeSplitRace } from './split-race.ts';
 import type { GameState } from './game-state.ts';
@@ -33,6 +34,7 @@ import type { Graphics } from './lighting.ts';
 import { t } from './locale.ts';
 import type { LocationHud } from './location-hud.ts';
 import { headingOf, lv95Of } from './location.ts';
+import { hide } from './page-writes.ts';
 import type { SettingsPage } from './settings-page.ts';
 import type { SplitFly } from './split-fly.ts';
 import type { makeSplitGuides } from './split-guides.ts';
@@ -53,6 +55,9 @@ export interface GameFrameHost {
   game: GameState;
   signal: AbortSignal;
   renderer: WebGLRenderer;
+  /** How many pixels are drawn, and the pixel ratio that makes. */
+  drawn: DrawnPixels;
+  pixelRatio(): number;
   scene: Scene;
   /** The eyes above the feet, m. */
   eyeHeight: number;
@@ -98,7 +103,7 @@ export interface GameFrameHost {
 }
 
 export function makeGameFrame(host: GameFrameHost) {
-  const { options, game, signal, renderer, scene, eyeHeight, graphics, touch, inputHold, hud, locationHud, version, aimEl, previewEl, engineSound } = host;
+  const { options, game, signal, renderer, drawn, scene, eyeHeight, graphics, touch, inputHold, hud, locationHud, version, aimEl, previewEl, engineSound } = host;
   const { menu, settingsPage, confirmDialog, boardDialog, playersDialog, prefs, jumps, houseArea, objectArea, placeArea, pause, openPicture, split, splitMaps, splitRace, splitFly, splitVehicles, hills, waitForData } = host;
   const { updateDriving, updateTrains, updateTrainHelp, updateRide } = host.vehicleArea;
   const { updateDesktop, updateXr, levelLabel } = host.walkArea;
@@ -249,6 +254,7 @@ export function makeGameFrame(host: GameFrameHost) {
       v.camera = s.camera;
       v.focus = seatPosition(s);
       v.flies = seats.length > 1 && seatFlies(s);
+      v.drives = !!s.driving?.active && !seatFlies(s);
       if (parts.length > 1) v.height = parts[i]!.height * renderer.getPixelRatio();
       else delete v.height;
     }
@@ -294,10 +300,23 @@ export function makeGameFrame(host: GameFrameHost) {
     info.autoReset = true;
   }
 
+  /** The automatic resolution: all pixels while the world stands still, loads or is measured. */
+  function adaptResolution(frameMs: number, still: boolean): void {
+    // (a headset has a size of its own)
+    if (renderer.xr.isPresenting) return;
+    const auto = still || bench.running || !game.loaded ? undefined : drawn.auto;
+    auto?.frame(frameMs);
+    const share = auto?.share ?? 1;
+    if (share === drawn.share) return;
+    drawn.share = share;
+    renderer.setPixelRatio(host.pixelRatio());
+  }
+
   /** Their map, a loading screen or the box of their vehicle is over the part of `s`. */
   const hidesTrains = (s: Seat): boolean => splitMaps.covers(s) || splitVehicles.busy(s);
 
   const marks = { frame: false, drivable: false };
+  const shaders = new EarlyShaders(renderer);
 
   /**
    * Performance marks for measurements (`performance.getEntriesByName(...)`): `yourmap:first-frame` once the first
@@ -420,7 +439,7 @@ export function makeGameFrame(host: GameFrameHost) {
     game.removals?.update();
     hills.update(worldTime / 1000);
     engineSound.update(dt, everyVehicleHeard());
-    aimEl.hidden = !game.designer?.on || paused;
+    hide(aimEl, !game.designer?.on || paused);
     const worldDt = still ? 0 : dt;
     const pictured = openPicture.light();
     // the headlights of a vehicle are on also where it was left
@@ -435,8 +454,16 @@ export function makeGameFrame(host: GameFrameHost) {
     if (still) pause.picture.draw();
     // a jump that waits keeps the last picture until its screen is there
     if ((!mapOpen && !jumps.jumpWait.keepsPicture) || renderer.xr.isPresenting) {
-      if (parts.length > 1 && parts.length === seats.length) drawParts(dt, worldDt);
-      else renderer.render(scene, camera);
+      adaptResolution(frameMs, still);
+      const apart = parts.length > 1 && parts.length === seats.length;
+      // (one picture of the shore for one camera)
+      if (apart || renderer.xr.isPresenting) graphics.waterMirror.none();
+      if (apart) drawParts(dt, worldDt);
+      // (the first picture waits behind the loading screen for all its shaders at once)
+      else if (game.loaded || renderer.xr.isPresenting || shaders.ready(scene, camera)) {
+        if (!renderer.xr.isPresenting) graphics.waterMirror.draw(camera, game.worldPkg?.water);
+        renderer.render(scene, camera);
+      }
     }
     if (timed) bench.gpuTimer.end();
     markProgress();

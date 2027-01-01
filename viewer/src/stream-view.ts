@@ -16,7 +16,12 @@ export interface WorldView {
   height?: number;
   /** They are in the air: what they need is loaded after what those on the ground need. */
   flies?: boolean;
+  /** They drive: road signs and bins fall over where the vehicle runs into them. */
+  drives?: boolean;
 }
+
+/** A view that moved by more than this, m, or turned by more than this angle (its cosine) may need other tiles. */
+const STRAYS = { move: 5, turn: Math.cos((6 * Math.PI) / 180) };
 
 /** A view as the world follows it from frame to frame. */
 export class StreamView implements View {
@@ -26,6 +31,7 @@ export class StreamView implements View {
   focal = 0;
   /** In the air, while somebody else is on the ground: their loads wait for the others'. */
   yields = false;
+  drives = false;
   /** Where the camera will be in about `LOOKAHEAD_S`, in plan. */
   readonly ahead = { x: 0, z: 0 };
   /** Where `WorldStreamer.groundOpenings` looked last for this view, and whether it was finished. */
@@ -33,6 +39,9 @@ export class StreamView implements View {
   /** The camera's smoothed velocity in plan (m/s) and the last position and time it was measured at. */
   private readonly velocity = { x: 0, z: 0, px: NaN, pz: NaN, t: 0 };
   private readonly frustum = new Frustum();
+  /** Where it was, and which way it looked, when the tiles were chosen last (`settle`). */
+  private readonly settled = { eye: new Vector3(Infinity, 0, 0), way: new Vector3(), focal: 0, yields: false };
+  private readonly way = new Vector3();
   private readonly matrix = new Matrix4();
   private readonly box = new Box3();
 
@@ -50,9 +59,26 @@ export class StreamView implements View {
     return this.frustum.intersectsBox(this.box);
   };
 
+  /** The tiles have been chosen for the view as it is now. */
+  settle(): void {
+    const { settled } = this;
+    settled.eye.copy(this.eye);
+    this.camera.getWorldDirection(settled.way);
+    settled.focal = this.focal;
+    settled.yields = this.yields;
+  }
+
+  /** Whether it moved, turned or zoomed so far since then that other tiles may be the right ones. */
+  get strayed(): boolean {
+    const { settled } = this;
+    if (settled.yields !== this.yields || Math.abs(settled.focal - this.focal) > 0.02 * this.focal || !(settled.eye.distanceTo(this.eye) < STRAYS.move)) return true;
+    return this.camera.getWorldDirection(this.way).dot(settled.way) < STRAYS.turn;
+  }
+
   /** Takes over this frame's camera; `height`: that of the whole picture, pixels. */
-  aim({ focus, height }: WorldView, whole: number, now: number): void {
+  aim({ focus, height, drives }: WorldView, whole: number, now: number): void {
     const cam = this.camera as PerspectiveCamera;
+    this.drives = drives ?? false;
     cam.getWorldPosition(this.eye);
     this.focus.copy(focus);
     this.track(now);

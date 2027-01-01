@@ -10,6 +10,7 @@ import { Graphics } from './lighting.ts';
 import { LoadError } from './load-failure.ts';
 import { obstacleRules, type ObstacleMode } from './obstacles.ts';
 import { DEFAULT_OPTIONS } from './settings.ts';
+import { StreetLife } from './street-life.ts';
 import { WorldStreamer, type WorldOptions } from './world-package.ts';
 import { CompositeWorld } from './world.ts';
 
@@ -39,7 +40,7 @@ const drivable = (w: WorldStreamer) => {
 };
 
 /** The world with this answer for its objects file, and a clock that the test moves. */
-function world(t: TestContext, objects: () => Promise<ArrayBuffer | undefined>, lines: () => ArrayBuffer | undefined = () => bytes(LINES), more: { manifest?: object; fetch?: (file: string) => ArrayBuffer | undefined } = {}) {
+function world(t: TestContext, objects: () => Promise<ArrayBuffer | undefined>, lines: () => ArrayBuffer | undefined = () => bytes(LINES), more: { manifest?: object; fetch?: (file: string) => ArrayBuffer | undefined | Promise<ArrayBuffer | undefined> } = {}) {
   const clock = { now: 1000 };
   t.mock.method(performance, 'now', () => clock.now);
   const warn = t.mock.method(console, 'warn', () => undefined);
@@ -56,16 +57,27 @@ function world(t: TestContext, objects: () => Promise<ArrayBuffer | undefined>, 
   const camera = new PerspectiveCamera();
   camera.position.copy(at);
   camera.updateMatrixWorld();
-  const frames = async (ms = 0): Promise<void> => {
+  const frames = async (ms = 0, worldNow?: number): Promise<void> => {
     clock.now += ms;
     for (let i = 0; i < 6; i++) {
-      w.update([{ camera, focus: at }], clock.now);
+      w.update([{ camera, focus: at }], clock.now, worldNow);
       await new Promise((r) => setImmediate(r));
     }
   };
   const race = (mode: ObstacleMode) => w.setObstacles(obstacleRules(mode, DEFAULT_OPTIONS), mode === 'realistic', mode !== 'free');
   return { w, frames, race, warnings: () => warn.mock.calls.map((c) => String(c.arguments[0])).filter((m) => m.includes('o/0_0')) };
 }
+
+test('falling street props follow the world clock through a pause', async (t) => {
+  const runInto = t.mock.method(StreetLife.prototype, 'runInto', () => false);
+  const { frames } = world(t, async () => bytes(OBJECTS));
+  for (const [elapsed, worldNow] of [[100, 1100], [2000, 1100], [100, 1200]] as const) {
+    runInto.mock.resetCalls();
+    await frames(elapsed, worldNow);
+    assert.ok(runInto.mock.calls.length > 0);
+    assert.deepEqual(new Set(runInto.mock.calls.map((call) => call.arguments[1])), new Set([worldNow]));
+  }
+});
 
 test('a failed objects file keeps neither the roads nor an arcade vehicle waiting, and is tried again by itself', async (t) => {
   let up = false;
@@ -112,6 +124,67 @@ test('a realistic race waits for a slow objects file, but not for ever', async (
   answer(bytes(OBJECTS));
   await frames();
   assert.equal(w.objectsKnownAt(500, 500), true);
+});
+
+test('a realistic race waits as long for the rails and tunnels too, where no car is parked; one that is missing is not waited for', async (t) => {
+  for (const file of ['rails.json', 'tunnels.json'])
+    await t.test(file, async (t2) => {
+      let answer: (b?: ArrayBuffer) => void = () => {};
+      const { w, frames, race } = world(t2, async () => bytes(OBJECTS), undefined, {
+        manifest: { rails: { files: ['rails.json'] }, tunnels: { files: ['tunnels.json'] } },
+        fetch: (f) => f === file ? new Promise((r) => (answer = r)) : undefined,
+      });
+      await frames();
+      assert.equal(w.drivableAt(500, 500).ok, true, 'free driving waits for neither');
+      race('realistic');
+      assert.deepEqual([drivable(w), w.objectsKnownAt(500, 500)], [{ ok: false, failed: false }, false]);
+      await frames(10500);
+      assert.deepEqual([drivable(w).ok, w.objectsKnownAt(500, 500)], [true, false], 'not for ever, and the run says so');
+      answer();
+      await frames();
+      assert.deepEqual([drivable(w).ok, w.objectsKnownAt(500, 500)], [true, true]);
+    });
+});
+
+test('a realistic race can start once nearby files are ready, even if another block is still loading', async (t) => {
+  const rails = { format: 'yourmap-rails', version: 1, x0: 0, z0: 0, paths: [{ points: [0, 0, 50000, 100000, 0, 50000], spans: [], switches: [] }], stations: [] };
+  const tunnels = { format: 'yourmap-tunnels', version: 1, portals: [] };
+  for (const [layer, file] of Object.entries({ rails, tunnels })) await t.test(layer, async (t2) => {
+    const local = `blocks/2600-1200/${layer}.json`;
+    const remote = `blocks/2601-1200/${layer}.json`;
+    let answerLocal: (b: ArrayBuffer) => void = () => {};
+    let answerRemote: (b?: ArrayBuffer) => void = () => {};
+    const { w, frames, race } = world(t2, async () => bytes(OBJECTS), undefined, {
+      manifest: {
+        origin: { e0: 2600000, n0: 1201000 },
+        area: { ...MANIFEST.area, maxX: 2000 },
+        grid: { ...MANIFEST.grid, originE: 2600000, originN: 1201000, cols: 2 },
+        terrain: { ...MANIFEST.terrain, tiles: [...MANIFEST.terrain.tiles, [0, 1, 0, 0, 1, 0]] },
+        [layer]: { files: [local, remote] },
+      },
+      fetch: (f) => f === local ? new Promise((r) => (answerLocal = r)) : f === remote ? new Promise((r) => (answerRemote = r)) : undefined,
+    });
+    t2.after(() => w.dispose());
+    race('realistic');
+    await frames();
+    assert.deepEqual([drivable(w).ok, w.objectsKnownAt(500, 500)], [false, false]);
+    answerLocal(bytes(file));
+    await frames();
+    assert.deepEqual([drivable(w).ok, w.objectsKnownAt(500, 500)], [true, true]);
+    if (layer === 'rails') {
+      assert.ok(w.rails?.onBallast(500, 500, 1));
+      assert.equal(w.railsKnownAt(500, 500), true);
+      assert.equal(w.railsKnownAt(990, 500), false);
+    }
+    assert.deepEqual([w.drivableAt(990, 500).ok, w.objectsKnownAt(990, 500)], [false, false], 'an adjacent block can clear obstacles at the edge');
+    await frames(10500);
+    assert.deepEqual([w.drivableAt(990, 500).ok, w.objectsKnownAt(990, 500)], [true, false]);
+    assert.equal(w.objectsKnownAt(500, 500), true);
+    answerRemote();
+    await frames();
+    assert.equal(w.objectsKnownAt(990, 500), true);
+    if (layer === 'rails') assert.equal(w.railsKnownAt(990, 500), false, 'a missing rail file does not contribute its ballast');
+  });
 });
 
 test('an objects file that is missing or broken counts as empty, with a warning, and not as the build of the map', async (t) => {

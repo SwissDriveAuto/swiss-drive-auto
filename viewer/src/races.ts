@@ -59,6 +59,8 @@ export interface RacesHost {
   raceBuilds?(): readonly RaceBuild[] | undefined;
   /** Whether the street objects near (x, z) are loaded as that build has them. */
   objectsKnown?(x: number, z: number): boolean;
+  /** Whether the rails that keep obstacles away near (x, z) are loaded. */
+  railsKnown?(x: number, z: number): boolean;
   scene: Object3D;
   world: CompositeWorld;
   adopt(root: Object3D): void;
@@ -242,6 +244,7 @@ export class Races {
       now: () => this.now,
       builds: () => this.raceBuilds()?.list ?? [],
       ...(host.objectsKnown ? { objectsKnown: (x, z) => host.objectsKnown!(x, z) } : {}),
+      ...(host.railsKnown ? { railsKnown: (x, z) => host.railsKnown!(x, z) } : {}),
       trees: () => host.trees(),
       obstaclesStand: () => host.obstaclesStand(),
       rumble: (strong, weak, ms, d) => host.rumble(strong, weak, ms, d),

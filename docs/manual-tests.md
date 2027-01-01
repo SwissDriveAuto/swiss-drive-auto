@@ -109,6 +109,8 @@ A test starts with the default settings if it says nothing else. After a test, s
 | D34 | Put a hill in front of you and press I (left on the D-pad) before each jump, five times. | Each strength feels clearly different, and the text on the screen says which one it is. The strongest is wild, but the vehicle lands without a crash. |
 | D35 | Jump onto roofs in a town, for example from a strong hill (G) or a slope: a flat one, and one with a ridge. Land low on the slope and drive over the ridge, then land close to the ridge. Do it with the car and the go-kart. | It is fun. After a run up the slope you jump at the ridge, else you slide on and fall over the edge. You see the vehicle well all the time, also in the fall beside the house. You never get stuck. |
 | D36 | Get out of the vehicle on a flat and on a steep roof, in the middle and at the edge. | You stand on the roof beside the vehicle. |
+| D39 | Start with a browser that has never played (a private window). Drive the car, look at it from all sides in the sun and in the shade, brake, and switch on "Evening sun" and "Night" in the settings, "World". | It is the red "Ghepardo". The sky and the houses show in its paint, one can see the driver through the glass, and the gaps and wheel arches are dark. The lights behind glow when it brakes. No part flickers. |
+| D40 | Import a vehicle with textured glass that uses texture alpha. Look at its windows face on and from the side in daylight. | The windows keep their texture and transparent parts. The glass reflects the sky. |
 
 ## B: Motorbike
 
@@ -245,7 +247,7 @@ Use the quality "High", if the test says nothing else.
 | L5 | Walk through a town. Look at the fronts of the houses. | Windows, doors and walls look believable. Nothing is cut in the middle. |
 | L6 | Fly over the town. Look at the roofs, near and far. | Colours and tiles look real. Far houses fit the near ones. |
 | L7 | Press B two times. Look at each look of the houses. | Each look is tidy and pleasant. |
-| L8 | Look at the shadows of houses and trees while you walk. | They are soft at the edge. They do not jump or shake. |
+| L8 | Look at the shadows of houses and trees while you walk. | They are soft at the edge, without dots. They do not jump or shake. On the shady side of a house the shade begins right at its wall, and sunny walls and roofs have no stripes, also with "Evening sun". |
 | L9 | Look at the sky and at the shadows of the clouds for one minute. | The clouds move slowly. It looks like a fine day. |
 | L10 | Walk through a town. Look at parked cars, lamps, kerbs and crossings. | They stand at sensible places, not in the road or in a wall. |
 | L11 | Press O until you saw all four qualities. Drive a little with each. | Each step looks good for its speed. "Lowest" is still nice to play. |
@@ -264,6 +266,19 @@ Use the quality "High", if the test says nothing else.
 | L25 | Drive through a street of modern blocks. Come back to one of them. | Neighbours differ in colour, windows or loggias, and the colours look natural. The same block looks the same again. |
 | L26 | Walk through a town with houses of different heights. Look at large walls, also behind lower parts of a house. | Most large walls have windows. Only a few side walls are empty, as in reality. No window is cut by a roof. |
 | L27 | On a map made with `npm run osm:import`, walk around a palace or an old town hall, near and from 300 m, by day and at night. Look at a building with a wall colour set in `--looks` from near and far. | The old public building has tall windows, pilasters and a cornice. Its storeys look well spaced, and no window is cut. The supplied wall colour looks consistent as you move away. |
+| L28 | Quality "High", in a town on a sunny day: walk along a street. Look at the asphalt, a manhole cover, the pavement, a lawn, old walls and a roof, from near and from 100 m. | They look like real ones and catch the sun. From afar no pattern repeats. Most houses are clean, a few old ones have stains or bricks. |
+| L29 | In the same street: look at the kerbs, also around a junction and at a crossing. Drive over them. | The pavement stands a little above the street, without gaps, and reaches up to the houses. A row of setts lies along the kerb. No kerb lies across a street. The car rolls over it. |
+| L30 | Settings, "Graphics": switch "Real surfaces" and "Raised pavements" off and on again. | Each change shows at once or after a moment. Without them the street still looks good. |
+| L31 | On a notebook: switch on "Automatic resolution" and drive through a town for some minutes. | The game runs more smoothly. The picture may get softer, but it does not swing between soft and sharp. |
+| L32 | Walk along a row of houses, in the sun and in the shade. Look at the ground beside the walls. Then switch "Soft shade at walls" off and on. | The ground gets softly darker towards the walls. There is no hard edge, not at corners and not between two houses. |
+| L33 | Quality "High", on a sunny day and with "Evening sun": look around at the sky, at the horizon and towards the sun, from the street and from the air. Then switch "Real sky" off and on. | Real clouds, brightest around the sun, no seam and no edge at the horizon. In the evening the clouds are golden. Windows and cars mirror them. Off, the drawn clouds come back. |
+| L34 | Quality "High", at a river or a lake with houses on the other shore: look at the water by day, with "Evening sun" and at night, standing, driving along it and from a bridge. Then switch "Reflections in water" off and on. | The houses, trees and bridges are upside down in the water, each below itself, and sway a little with the waves. At night their lit windows are in it. The reflection does not lag behind or tear while you move. Off, only the sky is mirrored. |
+| L35 | Quality "High", in a park or at the edge of a wood with broadleaf trees and firs: walk under the trees, look up, walk around a tree, drive past and fly over them. Do it on a sunny day, with "Evening sun" and with "Xmas Edition". Then switch "Real leaves" off and on. | Real leaves, needles and bark, no dark holes. The sun shines through the leaves. The trees further away look like those close by, and one sees no ring where they change (at 110 m). No tree jumps or changes its size when you come near. Off, the painted trees come back in the same places. |
+| L36 | Quality "High", on a lawn in a park and on a meadow: walk, look down and ahead, turn round fast. Do it on a sunny day, with "Evening sun" towards the sun, and with "Xmas Edition". Then set "Grass" to "Off" and back. | The grass is dense and has no gaps, rows or edges in the distance. Nothing pops up when you turn or walk. The lawn is short, the meadow longer, some places have flowers. In winter grass shows only where the snow is thin. |
+| L37 | Open the game in a private window (its shaders are not there yet), get into the car as soon as the loading screen is gone, and drive off. | The game does not stand still for a second or more, neither when you get in nor when you drive off. |
+| L38 | With "High" quality and "Real surfaces" on, walk around parked cars and look at the signs, bins, and drain covers and grates on a wide paved street. Drive into a sign and a bin. Switch "Street details" off and on. | The cars stand on the ground and the signs face oncoming traffic. A sign and a bin fall in the direction you drive without stopping you. The switch hides and restores the drain covers and grates, and the asphalt keeps its texture. |
+| L39 | Quality "High", in the old part of a town: walk along the houses and the shops, by day and at night, and look in and up at the windows. Then switch "Real surfaces" off and on. | Behind the windows there are rooms, shops and cafés that turn as you walk past. A shop is the same one through each of its windows. The lit ones have a lamp at night. Nothing stands out of a window or moves along with you. |
+| L40 | At "High" quality, drive into a sign or bin and pause while it is falling. Wait a second, then resume. | It freezes where it was and finishes falling when play resumes. |
 
 ## N: Snow and night
 
@@ -283,6 +298,7 @@ All switches are in the settings, "World".
 | N10 | Drive at night past street lamps, if your map has them. | They light the road and the car. The light does not go through the ground. |
 | N11 | Drive a race at night. | Checkpoints and ghost are easy to see. They do not blind you. |
 | N12 | Switch on "Night", "Snowing" and "Xmas Edition". Drive through a town. | The three fit together. You see the snow in the headlights. |
+| N13 | Switch on "Evening sun". Drive through a town, towards the sun and away from it. | The light is warm and the shadows are long. Asphalt in the shade is grey, not blue. You can still see the road when you drive towards the sun. |
 
 ## A: Sound
 
@@ -426,6 +442,8 @@ You need a map with a railway station and the layer `rails`. A map block that yo
 | T13 | On the split screen, one person starts a train and the other one flies beside it. The second one gets on too. Both fly away again. | Each one has an own label and an own line. X (F with the whole keyboard) flies away, as for one player. The train goes on. |
 | T14 | Look at a train through a house, and at one far away. | There is no label. |
 | T15 | Open the settings (hold Menu on a gamepad), page "World", and switch off "Speed while you ride a train". Ride a train, then drive a car. Reload the page. | There is no speed on the train, also on the split screen. The car still shows it. The game remembers it. |
+| T16 | Walk and drive along a street with a tram, in a map from OpenStreetMap (import and build an older one again). Go across the tracks. | The rails lie in the paving, in two narrow strips of concrete, with a bright top. There is no bank of stones. You feel no step. |
+| T17 | Quality "High", in the same street: look up at the wires over the tracks, by day and at night, and drive along under them. Then switch "Street details" off and on. | There is a wire over each track, and poles beside the road hold it. No pole stands on a road, on a track or in a house. The wires do not flicker while you drive. The switch takes them away and brings them back. |
 
 ## X: Across the Swiss border
 
