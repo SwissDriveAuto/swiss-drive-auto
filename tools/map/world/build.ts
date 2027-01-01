@@ -11,10 +11,10 @@ import path from 'node:path';
 import { Worker } from 'node:worker_threads';
 import { createHash } from 'node:crypto';
 import { boundingRect, pad, polygonIntersectsRect, rectsOverlap, type Rect } from '../../lib/geometry.ts';
-import { sheetNumber } from '../../lib/map-sheets.ts';
+import { sheetNumber, sheetRect } from '../../lib/map-sheets.ts';
 import { pavedGround, TLM_PAVED } from '../../osm-additions/airports.ts';
 import { featuresInRect, parseGpkg } from '../geopackage.ts';
-import { isDxf, sheetEnvelope, sheetName, sheetsOver } from '../building-sheets.ts';
+import { BESIDE, isDxf, reachesOut, sheetEnvelope, sheetName, sheetsOver } from '../building-sheets.ts';
 import { cellsOf } from '../raster.ts';
 import { ADDRESSES_COLLECTION, BOUNDARIES_COLLECTION, BUILDINGS_2_COLLECTION, BUILDINGS_COLLECTION, datasetYear, DHM25_COLLECTION, fingerprint, ROADS_COLLECTION, type AdditionsFile, type RasterTile, type SourceFile, type SwisstopoFiles } from '../sources.ts';
 import { ATTRIBUTION, type SourceDataset } from '../types.ts';
@@ -23,7 +23,7 @@ import { DEFAULT_SHAPE, planWorld, type NationalPlan, type PlannedTile, type Wor
 import { isLarge, missingLine, missingSheets, partSheets } from './missing-buildings.ts';
 import { MAP_LEVELS, NATIONAL_MAP_FILES, NATIONAL_MAP_LEVEL } from './navmap.ts';
 import { childIndex, gridFor, gridRect as rootsRect, levelCols, levelRows, tileSize } from './quadtree.ts';
-import { NATIONAL_FIT_SPACING, NATIONAL_LEVELS, nationCells } from './national.ts';
+import { NATIONAL_FIT_SPACING, NATIONAL_LEVELS, nationCells, nationOutline } from './national.ts';
 import { hasMovedRings, plannedRoads, RINGS_VERSION } from '../road-rows.ts';
 import { hasOldImportLines } from '../roads.ts';
 import { roadCells, selectNationalRoads } from './national-roads.ts';
@@ -334,10 +334,13 @@ const DOWNLOAD_AGAIN = 'Download them again (npm run blocks -- download for map 
  * lose these buildings. (A package of another grid has other cells.)
  */
 async function lostSheets(state: BuildState, now: readonly SourceFile[], build: ReadonlySet<string>, plan: WorldPlan, out: string): Promise<string[]> {
-  const there = new Set(now.filter((f) => existsSync(f.file)).map((f) => sheetNumber(path.basename(f.file))));
+  const onDisk = now.filter((f) => existsSync(f.file));
+  const numbers = (files: readonly SourceFile[]) => new Set(files.map((f) => sheetNumber(path.basename(f.file))));
+  // what came from a DXF file is only in CityGML that is known to have the whole sheet
+  const [there, whole] = [numbers(onDisk), numbers(onDisk.filter((f) => isDxf(f.file) || f.entry.partOfSheet === false))];
   const lost = Object.entries(state.jobs).flatMap(([id, { result }]) => {
     const number = id.startsWith('sheet:') ? sheetNumber(id) : undefined;
-    return number && !there.has(number) && (result.cells as string[]).some((c) => build.has(`buildings:${c}`)) ? [id.slice('sheet:'.length)] : [];
+    return number && !(result.dxf ? whole : there).has(number) && (result.cells as string[]).some((c) => build.has(`buildings:${c}`)) ? [id.slice('sheet:'.length)] : [];
   });
   if (!lost.length) return [];
   const grid = (JSON.parse(await readFile(path.join(out, 'manifest.json'), 'utf8').catch(() => 'null')) as WorldManifest | null)?.grid;
@@ -534,29 +537,34 @@ async function buildPackage(opts: WorldBuildOptions): Promise<WorldBuildResult> 
       });
   } else log('warning: no swissTLM3D GeoPackage downloaded: the package has no roads, map or routes');
   const sheets: (SourceFile & { name: string; env?: Rect })[] = [];
+  const across: typeof sheets = [];
   const buildsSheets = layers.has('buildings') || layers.has('far');
   if (buildsSheets || layers.has('ground')) {
     for (const f of files.buildings) {
       if (!existsSync(f.file)) {
-        if (buildsSheets) throw new Error(`${f.file} is in the manifest of the downloads, but not on the disk: ${DOWNLOAD_AGAIN}`);
+        const ground = sheetRect(sheetNumber(f.entry.item) ?? '');
+        if (buildsSheets && (!ground || rectsOverlap(pad(ground, BESIDE), area))) throw new Error(`${f.file} is in the manifest of the downloads, but not on the disk: ${DOWNLOAD_AGAIN}`);
         continue;
       }
       const env = await sheetEnvelope(f.file);
-      if (env && !rectsOverlap(env, area)) continue;
-      sheets.push({ ...f, name: sheetName(f.file), ...(env ? { env } : {}) });
+      const sheet = { ...f, name: sheetName(f.file), ...(env ? { env } : {}) };
+      // (their buildings beyond the edge of the area are for the DXF sheets only)
+      if (!env || reachesOut(env, area)) across.push(sheet);
+      if (!env || rectsOverlap(env, area)) sheets.push(sheet);
     }
     for (const s of sheets) {
       const over = sheetsOver(s, sheets).map((o) => o.name);
+      const beside = !s.env || reachesOut(s.env, area) ? sheetsOver(s, across) : [];
       jobs.push({
         id: `sheet:${s.name}`,
         kind: 'sheet',
-        key: `sheet:${JOB_VERSIONS.sheet}:${fingerprint(s)}:${JSON.stringify(layerGrid)}:${JSON.stringify(area)}${isDxf(s.file) ? `:dxf=${DXF_VERSION}:${addressCsv ? fingerprint(addressCsv) : 'none'}` : ''}`,
+        key: `sheet:${JOB_VERSIONS.sheet}:${fingerprint(s)}:${JSON.stringify(layerGrid)}:${JSON.stringify(area)}${isDxf(s.file) ? `:dxf=${DXF_VERSION}:${addressCsv ? fingerprint(addressCsv) : 'none'}${beside.map((o) => `:${fingerprint(o)}`).join('')}` : ''}`,
         deps: over.map((o) => `sheet:${o}`),
         // after the coarse terrain levels (usable early), before the fine ones
         priority: (plan.layerLevel - 0.5) * 1e7,
         cache: (r) => ({ files: (r.cells as string[]).map((c) => sheetPartFile(ctx, s.name, c)) }),
         ...spareOf('buildings', buildsSheets),
-        def: (result) => ({ kind: 'sheet', file: s.file, name: s.name, layerGrid, ...(isDxf(s.file) ? { over: over.flatMap((o) => ((result(`sheet:${o}`)?.cells as string[] | undefined) ?? []).map((c) => sheetPartFile(ctx, o, c))) } : {}) }),
+        def: (result) => ({ kind: 'sheet', file: s.file, name: s.name, layerGrid, ...(isDxf(s.file) ? { over: over.flatMap((o) => ((result(`sheet:${o}`)?.cells as string[] | undefined) ?? []).map((c) => sheetPartFile(ctx, o, c))), beside: beside.map((o) => o.file) } : {}) }),
       });
     }
   }
@@ -872,8 +880,8 @@ async function buildPackage(opts: WorldBuildOptions): Promise<WorldBuildResult> 
   const lost = await lostSheets(state, files.buildings, build, plan, out);
   if (lost.length) throw new Error(`the package has buildings of ${lost.length} files that are not on this computer, and this build would lose them: ${lost.join(', ')}. ${DOWNLOAD_AGAIN}, then build. Nothing was written.`);
   // (other open data has no sheets to compare with)
-  const building = files.open ? [] : plan.cells.filter((c) => build.has(`buildings:${c.id}`)).map((c) => c.rect);
-  const missing = missingSheets(building, files.buildings, files.buildingsUnread, roadsGpkg);
+  const building = files.open ? [] : plan.cells.filter((c) => build.has(`buildings:${c.id}`) && rectsOverlap(c.rect, area)).map(({ rect: r }) => ({ minE: Math.max(r.minE, area.minE), minN: Math.max(r.minN, area.minN), maxE: Math.min(r.maxE, area.maxE), maxN: Math.min(r.maxN, area.maxN) }));
+  const missing = await missingSheets(building, files.buildings, files.buildingsUnread, roadsGpkg, boundaries && (async () => nationOutline(await extractFirstEntry(boundaries.file, log))));
   if (missing.some(isLarge) && !opts.allowMissingBuildings)
     throw new Error(`${missingLine(missing.filter(isLarge))}. ${DOWNLOAD_AGAIN}, or build without them on purpose with --allow-missing-buildings. Nothing was written.`);
   if (missing.length) log(`warning: ${missingLine(missing)}`);

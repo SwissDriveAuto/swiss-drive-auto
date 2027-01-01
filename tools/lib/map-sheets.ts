@@ -12,6 +12,8 @@ const WEST = 2480000;
 const NORTH = 1302000;
 /** Map sheets in a row of numbers. */
 const ROW = 20;
+/** The maps of the country end before this number. */
+const LAST = 1400;
 
 /** The number of a sheet in the name of a file or an item (`…_2024-05_1264-43_2056…`): the last part that looks like one. */
 export const sheetNumber = (name: string): string | undefined => [...name.matchAll(/_(\d{4}-\d{2})(?=_|$)/g)].at(-1)?.[1];
@@ -19,7 +21,7 @@ export const sheetNumber = (name: string): string | undefined => [...name.matchA
 /** Column and row of a sheet, counted in sheets from the west and from the north; undefined for what is no number of a sheet. */
 function placeOf(sheet: string): [number, number] | undefined {
   const m = /^(\d{4})-([1-4])([1-4])$/.exec(sheet);
-  if (!m || Number(m[1]) < 1000) return undefined;
+  if (!m || Number(m[1]) < 1000 || Number(m[1]) >= LAST) return undefined;
   const [map, quarter, part] = [Number(m[1]) - 1000, Number(m[2]) - 1, Number(m[3]) - 1];
   return [(map % ROW) * 4 + (quarter % 2) * 2 + (part % 2), Math.floor(map / ROW) * 4 + (quarter >> 1) * 2 + (part >> 1)];
 }

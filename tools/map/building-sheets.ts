@@ -67,6 +67,27 @@ export class BuildingPlans {
   }
 }
 
+/**
+ * How far beyond the edge of an area the buildings of CityGML are looked at, m. CityGML can have a row of houses as one
+ * body, so its middle can lie far from that of the same house in a DXF file.
+ */
+export const BESIDE = 500;
+
+/** Whether ground of a sheet lies beyond an area or close to its edge. */
+export const reachesOut = (env: Rect, area: Rect): boolean => rectsOverlap(env, pad(area, BESIDE)) && !(env.minE - BESIDE >= area.minE && env.minN - BESIDE >= area.minN && env.maxE + BESIDE <= area.maxE && env.maxN + BESIDE <= area.maxN);
+
+/** The buildings of CityGML files that stand near the edge of an area, but belong to the area beside it. */
+export async function buildingsBeside(files: readonly string[], area: Rect): Promise<CityBuilding[]> {
+  const out: CityBuilding[] = [];
+  for (const file of files)
+    for await (const b of readBuildings(file, pad(area, BESIDE))) {
+      const r = buildingRect(b);
+      const [e, n] = [(r.minE + r.maxE) / 2, (r.minN + r.maxN) / 2];
+      if (!(e >= area.minE && e < area.maxE && n >= area.minN && n < area.maxN) && rectsOverlap(pad(r, OVER_EDGE), area)) out.push(b);
+    }
+  return out;
+}
+
 /** How far the buildings of two sheets can reach over each other's edge, m. */
 const OVER_EDGE = 50;
 

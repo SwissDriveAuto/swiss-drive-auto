@@ -2,8 +2,9 @@
  * Buildings that a build would leave out without a word: swisstopo has no CityGML file of them, or their sheet was never
  * downloaded. The building outlines of swissTLM3D say where buildings stand.
  */
-import { boundingRect, type Rect } from '../../lib/geometry.ts';
+import { boundingRect, type MultiPolygon, rectsOverlap, type Rect } from '../../lib/geometry.ts';
 import { sheetNumber, sheetRect, sheetsAround, sheetsIn } from '../../lib/map-sheets.ts';
+import { inPolygon } from '../churches.ts';
 import { featuresInRect, parseGpkg } from '../geopackage.ts';
 import { isDxf } from '../building-sheets.ts';
 import type { SourceFile } from '../sources.ts';
@@ -34,35 +35,49 @@ function outlinesIn(gpkg: string, rect: Rect): [number, number][] {
 }
 
 /**
- * The sheets under `cells` (the 1 km cells that a build makes buildings for) with buildings, but without a file that can
- * be read. Only cells that lie whole in a sheet count: one at the edge can hold nothing but buildings of another country,
- * for which swisstopo has no sheet.
+ * The sheets under `cells` (the ground that a build makes buildings for) with buildings, but without a file that can be
+ * read. Only what stands in both a cell and the sheet counts. `nation` gives the outline of the country, asked for only
+ * when it is needed: swissTLM3D has some buildings beyond the border, for which swisstopo has no sheet. Without it
+ * they count too.
  */
-export function missingSheets(cells: readonly Rect[], read: readonly SourceFile[], unread: readonly SourceFile[], gpkg: string | undefined): MissingSheet[] {
+export async function missingSheets(cells: readonly Rect[], read: readonly SourceFile[], unread: readonly SourceFile[], gpkg: string | undefined, nation?: () => Promise<MultiPolygon>): Promise<MissingSheet[]> {
   const numbers = (files: readonly SourceFile[]) => new Map(files.flatMap((f) => { const s = sheetNumber(f.entry.item); return s ? [[s, f.entry.asset] as const] : []; }));
   const there = numbers(read);
   const other = numbers(unread);
-  return [...new Set(cells.flatMap(sheetsIn))].sort().flatMap((sheet) => {
-    if (there.has(sheet)) return [];
+  const inside = ([e, n]: [number, number], r: Rect): boolean => e >= r.minE && e < r.maxE && n >= r.minN && n < r.maxN;
+  let country: MultiPolygon | undefined;
+  const out: MissingSheet[] = [];
+  for (const sheet of [...new Set(cells.flatMap(sheetsIn))].sort()) {
+    if (there.has(sheet)) continue;
     const r = sheetRect(sheet)!;
-    const whole = cells.filter((c) => c.minE >= r.minE && c.maxE <= r.maxE && c.minN >= r.minN && c.maxN <= r.maxN);
     const file = other.get(sheet);
     const found = { sheet, ...(file ? { unread: file } : {}) };
-    if (!gpkg) return file ? [found] : [];
-    const outlines = whole.length ? outlinesIn(gpkg, r).filter(([e, n]) => whole.some((c) => e >= c.minE && e < c.maxE && n >= c.minN && n < c.maxN)).length : 0;
-    return outlines ? [{ ...found, outlines }] : [];
-  });
+    if (!gpkg) {
+      if (file) out.push(found);
+      continue;
+    }
+    const under = cells.filter((c) => rectsOverlap(c, r));
+    let outlines = outlinesIn(gpkg, r).filter((p) => inside(p, r) && under.some((c) => inside(p, c)));
+    if (outlines.length && nation) {
+      country ??= await nation();
+      outlines = outlines.filter((p) => country!.some((polygon) => inPolygon(p, polygon)));
+    }
+    if (outlines.length) out.push({ ...found, outlines: outlines.length });
+  }
+  return out;
 }
 
 /**
  * The CityGML sheets under `cells` that may have only a part of their buildings: swisstopo publishes them by area, not
- * by sheet, so a sheet beside one without CityGML can end in its middle. The download takes the DXF of these too.
+ * by sheet, so a sheet beside one without CityGML can end in its middle. The download takes the DXF of these too, and
+ * notes which they are; for the files of an older version the sheets around tell it.
  */
 export function partSheets(cells: readonly Rect[], read: readonly SourceFile[], missing: readonly MissingSheet[]): string[] {
   const numbers = (dxf: boolean) => new Set(read.filter((f) => isDxf(f.entry.asset) === dxf).flatMap((f) => sheetNumber(f.entry.item) ?? []));
   const [gml, dxf] = [numbers(false), numbers(true)];
   const without = new Set([...dxf, ...missing.map((m) => m.sheet)].filter((s) => !gml.has(s)));
-  return [...new Set(cells.flatMap(sheetsIn))].filter((s) => gml.has(s) && !dxf.has(s) && sheetsAround(s).some((o) => without.has(o))).sort();
+  const noted = new Map(read.filter((f) => !isDxf(f.entry.asset)).map((f) => [sheetNumber(f.entry.item), f.entry.partOfSheet]));
+  return [...new Set(cells.flatMap(sheetsIn))].filter((s) => gml.has(s) && !dxf.has(s) && (noted.get(s) ?? sheetsAround(s).some((o) => without.has(o)))).sort();
 }
 
 /** Whether a missing sheet is a reason to stop. */
