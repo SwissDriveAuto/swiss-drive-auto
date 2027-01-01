@@ -20,8 +20,9 @@
 import { pad, pointsBox, signedArea, type Polygon } from '../lib/geometry.ts';
 import { buildRoadNetwork, pointAt, profileAt } from '../map/road-network.ts';
 import { shiftCarriageways } from '../map/road-shift.ts';
+import { insideConvex, laneRing, POST_SIDE, within, type Lane } from '../map/roof-posts.ts';
 import { classifyRoad, type RoadAttributes, type RoadLine } from '../map/roads.ts';
-import { inRing, type Row } from './features.ts';
+import type { Row } from './features.ts';
 import type { Tags } from './pbf.ts';
 
 type P2 = readonly [number, number];
@@ -30,9 +31,8 @@ type Ground = (e: number, n: number) => number;
 
 /** Free height over a road under a roof or in a passage, m. */
 export const HEADROOM = 4.2;
-/** Space beside the lanes: to the side of a passage, and to a post, m. */
+/** Space beside the lanes to the side of a passage, m. */
 const SIDE = 0.3;
-const POST_SIDE = 0.7;
 /** The share of a building's plan that the lanes of a yard take at least. */
 const YARD = 0.2;
 /** The smallest plan of a yard that is not mapped as one, m²: a smaller one is a booth. */
@@ -52,12 +52,6 @@ const STOREY = 2.5;
 const SAME_ROAD = 4;
 const SAME_WAY = 0.9;
 const CELL = 100;
-
-/** A stretch of a road as a rectangle, counter-clockwise, with the height of the road at its highest. */
-export interface Lane {
-  ring: P2[];
-  top: number;
-}
 
 export interface Passage {
   /** `corner`: only its corners are in the way. */
@@ -93,20 +87,6 @@ const saysNothing = (t: Tags): boolean => VAGUE.has(t.building ?? '') && !(Numbe
 /** Whether a road is mapped as a passage or as under a roof. */
 export const isMapped = (pass: Row['pass']): boolean => pass === 'covered' || pass === 'passage';
 
-/** The part of a–b inside a convex ring (counter-clockwise), as shares of its length. */
-export function insideConvex(a: P2, b: P2, ring: readonly P2[]): [number, number] | undefined {
-  let [from, to] = [0, 1];
-  for (let i = 0; i < ring.length; i++) {
-    const [p, q] = [ring[i]!, ring[(i + 1) % ring.length]!];
-    const side = (x: P2): number => (q[0] - p[0]) * (x[1] - p[1]) - (q[1] - p[1]) * (x[0] - p[0]);
-    const [s, t] = [side(a), side(b)];
-    if (s < 0 && t < 0) return undefined;
-    if (s < 0) from = Math.max(from, s / (s - t));
-    else if (t < 0) to = Math.min(to, s / (s - t));
-  }
-  return to - from > 1e-9 ? [from, to] : undefined;
-}
-
 /** Where a–b crosses the sides of the rings, as sorted shares of its length. */
 export function crossings(a: P2, b: P2, rings: readonly (readonly P2[])[]): number[] {
   const out: number[] = [];
@@ -122,9 +102,6 @@ export function crossings(a: P2, b: P2, rings: readonly (readonly P2[])[]): numb
     });
   return out.sort((x, y) => x - y);
 }
-
-/** Whether a point lies in a polygon and in none of its holes. */
-export const within = (p: P2, polygon: readonly (readonly P2[])[]): boolean => inRing([p[0], p[1]], polygon[0]! as [number, number][]) && !polygon.slice(1).some((h) => inRing([p[0], p[1]], h as [number, number][]));
 
 /** A line in pieces of `PIECE` m at most. */
 function* pieces(line: readonly number[]): Generator<[P3, P3]> {
@@ -240,12 +217,7 @@ export function passagesOf(roads: readonly Row[], ground: Ground, covered: reado
   };
   /** A stretch as a rectangle, `side` m wider than the road on both sides; longer at its ends, for the bends and for walls it meets at an angle. */
   const lane = (s: Stretch, side: number): Lane => {
-    const { a, b, half } = s;
-    const l = Math.hypot(b[0] - a[0], b[1] - a[1]);
-    const [de, dn] = [(b[0] - a[0]) / l, (b[1] - a[1]) / l];
-    const [w, far] = [half + side, half + 0.5];
-    const to = (p: P3, along: number, right: number): P2 => [p[0] + de * along + dn * right, p[1] + dn * along - de * right];
-    return { ring: [to(a, -far, w), to(b, far, w), to(b, far, -w), to(a, -far, -w)], top: highest(s) };
+    return { ring: laneRing(s.a, s.b, s.half + side, s.half + 0.5), top: highest(s) };
   };
   /** The lanes with the height of the roads as the map build makes them: smoothed, with their cross-fall. */
   const built = (lanes: readonly Lane[]): Lane[] => {
@@ -306,32 +278,6 @@ export function passagesOf(roads: readonly Row[], ground: Ground, covered: reado
     const kind = roof || yard ? 'roof' : 'opening';
     return { kind, lanes: list.size ? built([...list].map((s) => lane(s, SIDE))) : [], clear: kind === 'roof' ? [...near].map((s) => lane(s, POST_SIDE)) : [], ...corners };
   };
-}
-
-/** The distance between the posts of a roof, m: along its edge and inside it. */
-const POSTS = { edge: 6, inside: 9 };
-/** How far the posts stand inside the edge of the roof, m. */
-const POST_INSET = 0.5;
-
-/** Where the posts of a roof stand: at its corners, along its edge and inside it, never on a lane. `outer`: counter-clockwise. */
-export function posts(polygon: readonly (readonly P2[])[], clear: readonly Lane[]): P2[] {
-  const outer = polygon[0]!;
-  const out: P2[] = [];
-  const place = (p: P2, apart: number): void => {
-    if (within(p, polygon) && !clear.some((l) => insideConvex(p, [p[0] + 1e-3, p[1]], l.ring)) && !out.some((q) => Math.hypot(p[0] - q[0], p[1] - q[1]) < apart)) out.push(p);
-  };
-  const sides = outer.map((a, i) => {
-    const b = outer[(i + 1) % outer.length]!;
-    const l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
-    return { a, l, de: (b[0] - a[0]) / l, dn: (b[1] - a[1]) / l };
-  });
-  const on = ({ a, de, dn }: (typeof sides)[number], s: number): P2 => [a[0] + de * s - dn * POST_INSET, a[1] + dn * s + de * POST_INSET];
-  // (a small roof has a post at each corner)
-  for (const s of sides) for (const d of [POST_INSET, s.l - POST_INSET]) place(on(s, d), Math.min(POSTS.edge / 2, s.l / 2));
-  for (const s of sides) for (let d = 1; d < s.l - 1; d++) place(on(s, d), POSTS.edge);
-  const [es, ns] = [outer.map((p) => p[0]), outer.map((p) => p[1])];
-  for (let e = Math.min(...es); e < Math.max(...es); e++) for (let n = Math.min(...ns); n < Math.max(...ns); n++) place([e, n], POSTS.inside);
-  return out;
 }
 
 /** A piece of the edges of a building and of the lanes through it, with what lies on both sides of it. */

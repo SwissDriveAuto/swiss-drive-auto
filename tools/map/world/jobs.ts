@@ -34,14 +34,15 @@
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { deserialize, serialize } from 'node:v8';
-import { boundingRect, pad, pointsBox, rectToPolygon, strips, type Polygon, type Rect } from '../../lib/geometry.ts';
+import { boundingRect, pad, pointsBox, rectsOverlap, rectToPolygon, strips, type Polygon, type Rect } from '../../lib/geometry.ts';
 import { writeGlb, type SceneNode } from '../../house/gltf.ts';
 import { Mesh } from '../../house/mesh.ts';
 import { buildingNode, colourBuilding, ROOF_COLOUR, WALL_COLOUR } from '../buildings.ts';
-import { fromHex } from '../colours.ts';
+import { fromHex, paintBuilding } from '../colours.ts';
 import { ROOF_PATTERN_AVERAGE, type Rgb } from '../facade-style.ts';
 import { churchOf, churchRect, outlineName, outlinesOf, readChurchOutlines } from '../churches.ts';
-import { addFacades } from '../facades.ts';
+import { addFacades, plainWalls } from '../facades.ts';
+import { EAVES, noOpenRoofs, openRoofSupport, readOpenRoofSources, type OpenRoofSources } from '../open-roofs.ts';
 import { buildingRect, readBuildings, type CityBuilding } from '../citygml.ts';
 import { srgbToLinear } from '../../house/gltf.ts';
 import { encodeJpeg } from '../imagery.ts';
@@ -141,7 +142,7 @@ export type JobDef =
   | { kind: 'sheet'; file: string; name: string; layerGrid: LayerGrid }
   | { kind: 'terrain'; id: string; rect: Rect; level: WorldLevel; posts: number; data: boolean; full: boolean; fill: boolean; shards: string[]; national?: boolean; nationalShards?: string[] }
   | { kind: 'imagery'; id: string; rect: Rect; set: ImagerySet; size: number; read: number; emptySize: number }
-  | { kind: 'buildings'; id: string; rect: Rect; parts: string[]; group: number; shards?: string[]; /** What the additions have of the buildings of airports here. */ airport?: MappedAirport[] }
+  | { kind: 'buildings'; id: string; rect: Rect; parts: string[]; /** The same of the cells around it, with their rectangles. */ around: { rect: Rect; parts: string[] }[]; group: number; shards?: string[]; /** What the additions have of the buildings of airports here. */ airport?: MappedAirport[] }
   | { kind: 'roads-tile'; id: string; rect: Rect; shard: string }
   | { kind: 'far'; id: string; rect: Rect; cells: { id: string; index: number; file: string }[] }
   | { kind: 'nav'; national?: boolean }
@@ -941,18 +942,59 @@ export interface ChurchCounts {
 /** Collision groups per side of a building tile (group squares of tile / GROUPS m). */
 const GROUPS = 4;
 
+/** How far the roofs of a tile and the buildings beside them can reach beyond it, m. */
+export const OPEN_ROOFS_REACH = 100;
+/** Distance of the heights that the posts of open roofs stand on, m. */
+const POST_TERRAIN = 2;
+/** The buildings beside a roof are looked up in squares of this size, m. */
+const NEAR_CELL = 50;
+
+/** The posts, edges and undersides of the open roofs of a tile (open-roofs.ts), by building; `readParts` reads the buildings of other cells. */
+async function openRoofsIn(def: Extract<JobDef, { kind: 'buildings' }>, ctx: JobContext, built: readonly { node: SceneNode; b: CityBuilding }[], readParts: (files: readonly string[]) => Promise<CityBuilding[]>): Promise<{ supports: Map<SceneNode, Mesh>; counts: ReturnType<typeof noOpenRoofs> }> {
+  const supports = new Map<SceneNode, Mesh>();
+  const counts = noOpenRoofs();
+  const { heights } = worker(ctx);
+  const reach = pad(def.rect, OPEN_ROOFS_REACH);
+  const from: OpenRoofSources = ctx.roadsFile ? readOpenRoofSources(await roadsOfBuild(ctx, ctx.roadsFile, true), reach) : { outlines: [], ways: [] };
+  // with the road network, the roads as wide as they are drawn
+  if (def.shards?.length) for (const l of (await loadShards(def.shards)).lines) if (!l.tunnel && !l.carried) from.ways.push({ points: l.pts.flatMap(([e, n]) => [e, n, 0]), width: l.width, carried: false });
+  const boxes = new Map(built.map((x) => [x.b, buildingRect(x.b)]));
+  const beside = [...built.map((x) => x.b)];
+  for (const c of def.around) if ([...boxes.values()].some((r) => rectsOverlap(pad(r, EAVES), pad(c.rect, OPEN_ROOFS_REACH)))) for (const b of await readParts(c.parts)) {
+    beside.push(b);
+    boxes.set(b, buildingRect(b));
+  }
+  const cells = new Map<string, CityBuilding[]>();
+  const cellsOfRect = (r: Rect): string[] => {
+    const out: string[] = [];
+    for (let x = Math.floor(r.minE / NEAR_CELL); x <= Math.floor(r.maxE / NEAR_CELL); x++) for (let y = Math.floor(r.minN / NEAR_CELL); y <= Math.floor(r.maxN / NEAR_CELL); y++) out.push(`${x},${y}`);
+    return out;
+  };
+  for (const b of beside) for (const k of cellsOfRect(boxes.get(b)!)) (cells.get(k) ?? cells.set(k, []).get(k)!).push(b);
+  const grid = heights.covers(reach) ? (await heights.read(reach, POST_TERRAIN)).grid : undefined;
+  for (const { node, b } of built) {
+    const near = new Set(cellsOfRect(pad(boxes.get(b)!, EAVES)).flatMap((k) => cells.get(k) ?? []));
+    const mesh = openRoofSupport(b, [...near], from, (e, n) => (grid ? sample(grid, e, n) : Number.NaN), ctx.origin, counts);
+    if (mesh) supports.set(node, mesh);
+  }
+  return { supports, counts };
+}
+
 async function buildingsJob(def: Extract<JobDef, { kind: 'buildings' }>, ctx: JobContext): Promise<JobResult> {
   // a reader of its own, closed at the end (the imagery files of one tile only)
   const roofReader = new RasterReader(ctx.imageryTiles, 'rgb');
   const seen = new Set<string>();
-  const list: CityBuilding[] = [];
-  for (const f of def.parts) {
-    for (const b of deserialize(await readFile(f)) as CityBuilding[]) {
-      if (seen.has(b.id)) continue;
-      seen.add(b.id);
-      list.push(b);
-    }
-  }
+  const readParts = async (files: readonly string[]): Promise<CityBuilding[]> => {
+    const out: CityBuilding[] = [];
+    for (const f of files)
+      for (const b of deserialize(await readFile(f)) as CityBuilding[]) {
+        if (seen.has(b.id)) continue;
+        seen.add(b.id);
+        out.push(b);
+      }
+    return out;
+  };
+  const list = await readParts(def.parts);
   if (!list.length) return { files: [], bytes: 0, buildings: 0, triangles: 0 };
   const origin = ctx.origin;
   // the road tunnels: what of a building stands inside a tube is cut out (a portal under a building)
@@ -968,6 +1010,8 @@ async function buildingsJob(def: Extract<JobDef, { kind: 'buildings' }>, ctx: Jo
     if (n && tubes.length) for (const c of n.node.children ?? []) if (c.mesh) tunnelCuts += cutTubes(c.mesh, tubes);
     if (n) built.push({ node: n.node, group: gy * GROUPS + gx, b });
   }
+  const { supports, counts: openRoofs } = await openRoofsIn(def, ctx, built, readParts);
+  if (tubes.length) for (const m of supports.values()) tunnelCuts += cutTubes(m, tubes);
   // roof colours from the imagery at about 25 cm
   const roofImage = await roofReader.read(pad(def.rect, 30), 0.25);
   let coloured = 0;
@@ -980,6 +1024,7 @@ async function buildingsJob(def: Extract<JobDef, { kind: 'buildings' }>, ctx: Jo
   const matched = new Set<string>();
   // facades: windows and wall materials (attributes for the viewer's shader), and their tone for the far boxes
   const tones = new Map<SceneNode, Rgb>();
+  const styles = new Map<SceneNode, number>();
   const airport = def.airport?.length ? new AirportBuildings(def.airport, def.airport.some((p) => p.kind === 'hangar') ? await pavingIn(ctx, pad(def.rect, BUILDINGS_REACH)) : []) : undefined;
   for (const x of built) {
     const be = x.node.extras as unknown as BuildingExtras;
@@ -991,13 +1036,19 @@ async function buildingsJob(def: Extract<JobDef, { kind: 'buildings' }>, ctx: Jo
     // (a chapel at an airport stays a chapel)
     const look = church ? undefined : airport?.lookOf(x.b, buildingRect(x.b));
     // (a chapel has no clock)
-    const { tone, clocks } = addFacades(be.id, w, part('building-roof'), fromHex(be.colours.wall), be.colours.roofSampled ? fromHex(be.colours.roof) : undefined, x.b.facade, x.b.floor, church && { towers, clock: church.kind === 'church' }, look && { look, origin }, { grand: x.b.grand, wallColour: !!x.b.wallColour });
+    const { tone, clocks, style } = addFacades(be.id, w, part('building-roof'), fromHex(be.colours.wall), be.colours.roofSampled ? fromHex(be.colours.roof) : undefined, x.b.facade, x.b.floor, church && { towers, clock: church.kind === 'church' }, look && { look, origin }, { grand: x.b.grand, wallColour: !!x.b.wallColour });
     tones.set(x.node, tone);
+    styles.set(x.node, style);
     if (church) counts[church.kind === 'church' ? 'churches' : 'chapels']++;
     for (const o of on) matched.add(outlineName(o));
     counts.towers += towers.length;
     counts.clocks += clocks;
     if (clocks) counts.clockTowers++;
+  }
+  for (const [node, m] of supports) {
+    const be = node.extras as unknown as BuildingExtras;
+    if (!m.isEmpty) plainWalls(be.id, m, styles.get(node));
+    paintBuilding(m, undefined, fromHex(be.colours!.wall), fromHex(be.colours!.roof));
   }
   built.sort((a, b) => a.group - b.group);
   const walls = new Mesh();
@@ -1016,6 +1067,13 @@ async function buildingsJob(def: Extract<JobDef, { kind: 'buildings' }>, ctx: Jo
     const r = child('building-roof');
     const be = x.node.extras as unknown as BuildingExtras;
     const wr = w ? appendMesh(walls, w) : ([walls.indices.length / 3, 0] as [number, number]);
+    // the posts, edges and undersides of its open roofs are walls of the building
+    const support = supports.get(x.node);
+    if (support && !support.isEmpty) {
+      wr[1] += appendMesh(walls, support)[1];
+      const { min, max } = support.bounds();
+      for (const k of [0, 1, 2] as const) [g.min[k], g.max[k]] = [Math.min(g.min[k], min[k]), Math.max(g.max[k], max[k])];
+    }
     const rr = r ? appendMesh(roofs, r) : ([roofs.indices.length / 3, 0] as [number, number]);
     g.walls[1] += wr[1];
     g.roofs[1] += rr[1];
@@ -1067,6 +1125,7 @@ async function buildingsJob(def: Extract<JobDef, { kind: 'buildings' }>, ctx: Jo
     coloured,
     withEgid: built.filter((x) => x.b.egids.length).length,
     ...(tunnelCuts ? { tunnelCuts } : {}),
+    ...(openRoofs.parts ? { openRoofs, ...(ctx.roadsFile ? { postsBesideRoads: true } : {}) } : {}),
     ...(counts.outlines.length || matched.size ? { churches: { ...counts, matched: [...matched] } } : {}),
     triangles: walls.triangleCount + roofs.triangleCount,
     minY: Math.min(...b.map((x) => x.min[1])),

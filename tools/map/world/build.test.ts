@@ -18,10 +18,11 @@ import { CUT_VERSION, emptyCoverage, readRoadWidths, type RoadWidth } from '../.
 import { readWidthStats } from '../road-report.ts';
 import { readGlbInfo } from '../../house/gltf.ts';
 import { fingerprint, readSwisstopoFiles } from '../sources.ts';
-import { FIXTURE_CENTRE, fixtureHeight, fixtureRoads, heightTiff, writeFixture, writeFootprints, writeRailway, writeRoadsGpkg, type Fixture } from '../test-helpers.ts';
+import { boxBuilding, cityGml, FIXTURE_CENTRE, fixtureHeight, fixtureRoads, heightTiff, writeFixture, writeFootprints, writeRailway, writeRoadsGpkg, zipText, type Fixture } from '../test-helpers.ts';
 import type { RoadLinesFile } from '../types.ts';
 import { buildWorld, imageryLevels, JOB_VERSIONS, type Layer, roadHeightsKey, roadsVersions, terrainKey, type WorldBuildOptions } from './build.ts';
 import type { RailsFile } from './rails-format.ts';
+import type { BuildingTileExtras } from './types.ts';
 import type { WallExtras } from './walls-format.ts';
 import { decodeTerrain } from './terrain-format.ts';
 import { clearanceAt, decodeGround, groundShare, type GroundChannel, type GroundTile } from './ground-format.ts';
@@ -602,6 +603,38 @@ describe('world build', () => {
     assert.equal(churches.files.filter((f, i) => !f.equals(plain.files[i]!)).length, 1, 'only the tile with the church');
     assert.deepEqual(churches.m.raceBuild, plain.m.raceBuild);
     assert.deepEqual([plain, churches].map((x) => x.m.sources.some((s) => s.dataset === 'swissTLM3D')), [false, true], 'the outlines are a source');
+  });
+
+  it('puts posts under an open roof, as walls without windows; the other buildings and the boxes in the distance stay the same', async () => {
+    const box = { minE: c.e - 400, minN: c.n - 400, maxE: c.e + 400, maxN: c.n + 400 };
+    // a house, and a roof 5 m over the ground that reaches from one tile into the next, over a house there
+    const roof = (e0: number, n0: number, e1: number, n1: number, h: number): string => boxBuilding('roof', e0, n0, e1, n1, h - 1, h).replace(/<bldg:boundedBy><bldg:(Wall|Ground)Surface[\s\S]*?<\/bldg:\1Surface><\/bldg:boundedBy>/g, '');
+    const h = fixtureHeight(c.e, c.n);
+    const homes = [boxBuilding('home', c.e - 60, c.n + 60, c.e - 50, c.n + 70, h - 3, h + 8), boxBuilding('beyond', c.e + 4, c.n + 30, c.e + 24, c.n + 40, h - 3, h + 3)];
+    const build = async (name: string, members: string[]) => {
+      const file = path.join(fx.dataDir, `${name}.citygml.zip`);
+      await writeFile(file, zipText('sheet.gml', cityGml(members, box)));
+      const lines: string[] = [];
+      const dir = path.join(fx.dataDir, name);
+      const { manifest: m, run } = await buildWorld({ ...opts, out: dir, files: { ...opts.files, buildings: [{ entry: opts.files.buildings[0]!.entry, file }] }, layers: ['buildings', 'far'], log: (l) => lines.push(l) });
+      assert.deepEqual(run.failed, []);
+      const glbs = await Promise.all(m.buildings!.tiles.map(([x, y]) => readFile(path.join(dir, `buildings/${x}_${y}.glb`))));
+      const json = glbs.map((g) => JSON.parse(g.subarray(20, 20 + g.readUInt32LE(12)).toString()) as { nodes: { extras?: BuildingTileExtras }[] });
+      const entries = json.flatMap((j) => j.nodes.flatMap((n) => n.extras?.buildings ?? []));
+      return { m, line: lines.find((l) => l.startsWith('open roofs:')), entries, far: m.buildingsFar!.tiles.map((t) => t[5]), lowest: Math.min(...m.buildings!.tiles.map((t) => t[2])) };
+    };
+    const plain = await build('world-homes', homes);
+    const open = await build('world-open-roof', [...homes, roof(c.e - 20, c.n + 30, c.e + 10, c.n + 40, h + 5)]);
+    assert.equal(plain.line, undefined);
+    assert.match(open.line!, /^open roofs: 1 on 1 buildings, with \d+ posts; 0 with posts close to a road, 0 with one post where there was room, 0 with posts on a road, 0 held by the house alone$/);
+    const of = (r: typeof plain, id: string) => r.entries.find((b) => b.id === id)!;
+    for (const id of ['home', 'beyond']) assert.deepEqual([of(open, id).walls[1], of(open, id).roofs[1]], [of(plain, id).walls[1], of(plain, id).roofs[1]]);
+    const walls = of(open, 'roof').walls[1];
+    // the underside has 2 triangles, each edge 2 and each post 8; the house in the next tile keeps posts away from its ground
+    const posts = Number(/with (\d+) posts/.exec(open.line!)![1]);
+    assert.ok(posts >= 4 && walls === 2 + 4 * 2 + posts * 8, `${walls} triangles, ${posts} posts`);
+    assert.equal(of(open, 'roof').roofs[1], 2);
+    assert.equal(open.far.reduce((s, n) => s + n, 0), plain.far.reduce((s, n) => s + n, 0) + 10, 'one more box of ten triangles');
   });
 
   it('paints no pavement under a street that the roads put on a deck, though the data does not mark a bridge', async () => {
