@@ -118,6 +118,8 @@ class Plan {
     this.n0 = box.minN - margin;
     this.w = Math.ceil((box.maxE + margin - this.e0) / CELL);
     this.h = Math.ceil((box.maxN + margin - this.n0) / CELL);
+    // (before any array of this size is made)
+    if (!(this.w * this.h <= MOST)) throw new Error(`a plan of ${this.w} x ${this.h} squares is too large`);
   }
 
   /** The square of a place, −1 outside. */
@@ -300,7 +302,11 @@ const topOf = (b: CityBuilding): number => Math.max(-Infinity, ...b.surfaces.fil
 
 const has = (b: CityBuilding, type: SurfaceType): boolean => b.surfaces.some((s) => s.type === type);
 const boxOf = (faces: readonly Triangle[]): Rect => pointsBox(faces.flat(2));
-const planSize = (r: Rect, margin: number): number => ((r.maxE - r.minE + 2 * margin) / CELL) * ((r.maxN - r.minN + 2 * margin) / CELL);
+/** Whether a plan of some faces stays within `MOST`. */
+const fits = (faces: readonly Triangle[]): boolean => {
+  const r = pad(boxOf(faces), EAVES);
+  return (Math.ceil((r.maxE - r.minE) / CELL) + 1) * (Math.ceil((r.maxN - r.minN) / CELL) + 1) <= MOST;
+};
 
 /** The faces of a roof in groups whose boxes lie more than `APART` from each other. */
 function sections(faces: readonly Triangle[]): Triangle[][] {
@@ -328,7 +334,6 @@ function sections(faces: readonly Triangle[]): Triangle[][] {
 export function openParts(b: CityBuilding, near: readonly CityBuilding[] = [], outlines: readonly Polygon[] = []): OpenPart[] {
   if (!has(b, 'roof') || has(b, 'other') || (has(b, 'wall') && !has(b, 'ground'))) return [];
   const faces = trianglesOf(b, 'roof');
-  const fits = (of: readonly Triangle[]): boolean => planSize(boxOf(of), EAVES) <= MOST;
   return (fits(faces) ? [faces] : sections(faces).filter(fits)).flatMap((of) => openPartsOf(b, of, near, outlines));
 }
 

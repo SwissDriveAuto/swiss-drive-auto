@@ -1,10 +1,17 @@
 import assert from 'node:assert/strict';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import type { Mesh } from '../house/mesh.ts';
 import { buildingNode } from './buildings.ts';
 import { parseMember, type CityBuilding } from './citygml.ts';
-import { DEPTH, EAVES, openParts, openRoofSupport, postsOf, type OpenRoofSources, type Way } from './open-roofs.ts';
-import { boxBuilding } from './test-helpers.ts';
+import { DEPTH, EAVES, groundOf, openParts, openRoofSupport, postsOf, readOpenRoofSources, waysOf, type OpenRoofSources, type Way } from './open-roofs.ts';
+import type { Grid } from './raster.ts';
+import { buildRoadNetwork } from './road-network.ts';
+import type { RoadLine } from './roads.ts';
+import { boxBuilding, gpkgLine, gpkgPolygon, writeRoadsGpkg } from './test-helpers.ts';
 
 // fictional buildings near E 2'600'000 / N 1'200'000, on flat ground
 const [E, N, H] = [2600000, 1200000, 400];
@@ -23,8 +30,8 @@ const outline = ([e0, n0, e1, n1]: Box): [number, number][][] => [[[E + e0, N + 
 const way = (points: [number, number][], width: number, more: Partial<Way> & { h?: number } = {}): Way => ({ points: points.flatMap(([e, n]) => [E + e, N + n, H + (more.h ?? 0)]), width, carried: more.carried ?? false });
 const nothing: OpenRoofSources = { outlines: [], ways: [], water: [] };
 /** The posts of all parts, from the corner of the data. */
-const at = (b: CityBuilding, { near = [], open = [], ways = [] }: { near?: CityBuilding[]; open?: Box[]; ways?: Way[] } = {}) =>
-  openParts(b, near, open.map(outline)).map((p) => { const r = postsOf(p, ways); return { rule: r.rule, at: r.at.map(([e, n]): [number, number] => [e - E, n - N]) }; });
+const at = (b: CityBuilding, { near = [], open = [], ways = [], water = [] }: { near?: CityBuilding[]; open?: Box[]; ways?: Way[]; water?: Box[] } = {}) =>
+  openParts(b, near, open.map(outline)).map((p) => { const r = postsOf(p, ways, water.map(outline)); return { rule: r.rule, at: r.at.map(([e, n]): [number, number] => [e - E, n - N]) }; });
 /** The heights (lowest, highest) of a mesh over the ground beside a place. */
 function column(mesh: Mesh, [e, n]: [number, number]): [number, number] {
   const ys: number[] = [];
@@ -154,4 +161,95 @@ test('a very small roof has one post, a low one short posts, and one on the grou
   assert.ok(flat.bounds().min[1] > H - DEPTH, 'no post');
   // without heights there are no posts either
   assert.ok(openRoofSupport(low, [], nothing, () => Number.NaN, origin)!.positions.every(Number.isFinite));
+});
+
+const road = (points: [number, number, number][], width: number, carried: boolean): RoadLine => ({ kind: '4m Strasse', surface: 'paved', width, carried, markings: 'none', axisOffset: 0, points: points.flatMap(([e, n, h]) => [E + e, N + n, H + h]) });
+const area = { minE: E - 200, minN: N - 200, maxE: E + 200, maxN: N + 200 };
+
+test('no post stands in a bridge as wide as the road network draws it', () => {
+  const b = roofOnly('yard', [0, 0, 24, 14], 9);
+  // a street of the 4 m class that the survey measured as 8 m, 5 m over the ground
+  const net = buildRoadNetwork([road([[-60, 7, 5], [80, 7, 5]], 8, true)], area, { heightAt: () => H });
+  const ways = waysOf(net);
+  assert.ok(ways.length && ways.every((w) => w.carried && w.width > 8 && w.points.every((v, i) => i % 3 !== 2 || Math.abs(v - H - 5) < 0.5)));
+  const [part] = at(b, { ways });
+  assert.ok(part!.at.length >= 4);
+  for (const [e, n] of part!.at) assert.ok(Math.abs(n - 7) > 4.5, `${e}, ${n}`);
+  // one over the roof is not in the way
+  const high = waysOf(buildRoadNetwork([road([[-60, 7, 15], [80, 7, 15]], 8, true)], area, { heightAt: () => H }));
+  assert.deepEqual(at(b, { ways: high }), at(b));
+});
+
+test('posts stand on the bank, and in water only where there is no other place', () => {
+  const b = roofOnly('bank', [0, 0, 14, 10], 4);
+  const [part] = at(b, { water: [[6, -50, 60, 50]] });
+  assert.equal(part!.rule, 'free');
+  assert.ok(part!.at.length >= 2 && part!.at.every(([e]) => e < 5.9), JSON.stringify(part!.at));
+  const [all] = at(b, { water: [[-50, -50, 60, 50]] });
+  assert.deepEqual(all, { ...at(b)[0]!, rule: 'over' });
+});
+
+test('reads the lakes and the streams on the surface', async (t) => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'open-roofs-'));
+  t.after(() => rm(dir, { recursive: true }));
+  const file = path.join(dir, 'water.gpkg');
+  writeRoadsGpkg(file, []);
+  const db = new DatabaseSync(file);
+  const add = (table: string, rows: [Uint8Array, string, string][]): void => {
+    db.exec(`CREATE TABLE ${table} (id INTEGER PRIMARY KEY, geom BLOB, objektart TEXT, verlauf TEXT); CREATE VIRTUAL TABLE rtree_${table}_geom USING rtree(id, minx, maxx, miny, maxy)`);
+    for (const row of rows) db.prepare(`INSERT INTO rtree_${table}_geom VALUES (?, ?, ?, ?, ?)`).run(db.prepare(`INSERT INTO ${table} (geom, objektart, verlauf) VALUES (?, ?, ?)`).run(...row).lastInsertRowid, E, E + 40, N, N + 20);
+  };
+  add('tlm_bb_bodenbedeckung', ['Stehende Gewaesser', 'Wald'].map((kind) => [gpkgPolygon(outline([0, 0, 20, 20])), kind, '']));
+  add('tlm_gewaesser_fliessgewaesser', ['Oberirdisch', 'Unterirdisch'].map((course) => [gpkgLine([[E + 30, N, H], [E + 30, N + 20, H]]), 'Fliessgewaesser', course]));
+  db.close();
+  const { water } = readOpenRoofSources(file, area);
+  assert.equal(water.length, 2);
+  assert.ok(Math.abs(water[1]!.rect.maxE - water[1]!.rect.minE - 1.6) < 1e-6, 'a stream as wide as the ground draws it');
+});
+
+test('a post does not go through a lower roof, nor up in a taller building without a floor', () => {
+  const upper = roofOnly('upper', [0, 0, 14, 10], 6);
+  const lower = roofOnly('lower', [6, -2, 20, 12], 3);
+  const [part] = at(upper, { near: [lower] });
+  assert.equal(part!.rule, 'free');
+  assert.ok(part!.at.length >= 2 && part!.at.every(([e]) => e < 5.9), JSON.stringify(part!.at));
+  // all of it over the other one: it still has posts; the lower one does not see it
+  assert.equal(at(upper, { near: [roofOnly('wide', [-2, -2, 20, 12], 3)] })[0]!.rule, 'over');
+  assert.deepEqual(at(lower, { near: [upper] }), at(lower));
+  const whole = house('tall', [8, 0, 20, 10], 9);
+  const tall = { ...whole, surfaces: whole.surfaces.filter((s) => s.type !== 'ground') };
+  const [beside] = at(roofOnly('canopy', [0, 0, 14, 10], 4), { near: [tall] });
+  assert.ok(beside!.at.length >= 2 && beside!.at.every(([e]) => e < 7), JSON.stringify(beside!.at));
+});
+
+test('a post beside a road in a cutting goes down into the finished ground', () => {
+  // level ground, and a road 4 m lower
+  const net = buildRoadNetwork([road([[-100, 0, -4], [100, 0, -4]], 6, false)], area, { heightAt: () => H - 4 });
+  const grid = (h: number): Grid => ({ minE: area.minE - 2, maxN: area.maxN + 2, res: 2, width: 202, height: 202, bands: 1, data: new Float32Array(202 * 202).fill(h) });
+  const flat = grid(H);
+  const finished = groundOf(flat, area, 2, net);
+  assert.equal(groundOf(flat, area, 2)(E, N + 7), H);
+  assert.equal(finished(E, N + 60), H);
+  assert.ok(finished(E, N + 6) < H - 2, 'the ground comes down to the road');
+  const b = roofOnly('beside', [-6, 5, 6, 12], 4);
+  const mesh = openRoofSupport(b, [], { ...nothing, ways: waysOf(net) }, finished, origin)!;
+  for (const p of at(b, { ways: waysOf(net) })[0]!.at) assert.ok(H + column(mesh, p)[0] < finished(E + p[0], N + p[1]) - 0.3, `${p}`);
+  // no heights stay no heights
+  assert.ok(Number.isNaN(groundOf(grid(Number.NaN), area, 2, net)(E, N + 100)));
+});
+
+test('a roof with sections far apart is looked at section by section, and one that is too large stays', () => {
+  const two = (d: number): CityBuilding => ({ id: 'two', egids: [], surfaces: [{ type: 'roof', polygons: [...face([0, 0, 10, 8], 4), ...face([d, d, d + 10, d + 8], 4)].map((t) => [t]) }] });
+  const far = at(two(2000));
+  assert.deepEqual(far.map((p) => p.at.length), [at(roofOnly('one', [0, 0, 10, 8], 4))[0]!.at.length, far[0]!.at.length]);
+  assert.ok(far[1]!.at.every(([e, n]) => e > 2000 && n > 2000));
+  assert.deepEqual(at(roofOnly('huge', [0, 0, 1000, 1000], 4)), []);
+});
+
+test('a long thin roof keeps a post, an edge and an underside', () => {
+  const [part, ...more] = at(roofOnly('thin', [0, 0, 10, 0.25], 3));
+  assert.equal(more.length, 0);
+  assert.equal(part!.at.length, 1);
+  // (a splinter of the data does not)
+  assert.deepEqual(at(roofOnly('splinter', [0, 0, 0.25, 0.25], 3)), []);
 });
