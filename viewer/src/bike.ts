@@ -39,7 +39,8 @@ import { onSlope, openGround, raceGround, steepness } from './car-specs.ts';
 import { RoofRide, type RoofGround } from './roofs.ts';
 import { StepMotion, wrapAngle } from './step-motion.ts';
 import { TakeOff } from './take-off.ts';
-import { airSpeed, CAR, collideBody, underRoof, landsTooFast, stepParts, type DriveVehicle, type Surface, type SurfaceGrip, type VehicleEnv, type VehicleInput, type VehiclePose } from './vehicle.ts';
+import { airSpeed, CAR, collideBody, underRoof, landsTooFast, slides, stepParts, type DriveVehicle, type Surface, type SurfaceGrip, type VehicleEnv, type VehicleInput, type VehiclePose } from './vehicle.ts';
+import { SLIDE, WallSlide } from './wall-slide.ts';
 
 /** The bike on each surface as slow as it can be (car-specs.ts `SURFACES`): lower top speeds than the car on roads, more grip off them. */
 export const BIKE_SURFACES: Readonly<Record<Surface, SurfaceGrip>> = {
@@ -200,6 +201,7 @@ export class Bike implements DriveVehicle {
   snug = false;
   raceRules = false;
   private readonly takeOff = new TakeOff();
+  private readonly slide = new WallSlide();
   readonly roof: RoofRide;
   /** The ground's pitch under the wheels (smoothed), rad. */
   groundPitch = 0;
@@ -245,6 +247,7 @@ export class Bike implements DriveVehicle {
     this.boost = undefined;
     this.crash = undefined;
     this.takeOff.reset();
+    this.slide.reset();
     this.groundTilt = 0;
     this.wheelie = this.wheelieRate = this.pitchRate = 0;
     this.roll = 0;
@@ -332,7 +335,7 @@ export class Bike implements DriveVehicle {
     let vr = this.vx * rx + this.vz * rz;
     const surface = (this.surface = this.surfaceHere());
     const s = this.raceRules ? RACE_SURFACES[surface] : onSlope(OPEN_SURFACES[surface], BIKE_SURFACES[surface], steepness(this.groundPitch, this.groundTilt));
-    const throttle = Math.max(-1, Math.min(1, input.throttle));
+    const throttle = this.slide.step(this, Math.max(-1, Math.min(1, input.throttle)), vf, dt);
     const steerIn = Math.max(-1, Math.min(1, input.steer));
     const lean = Math.max(-1, Math.min(1, input.lean ?? 0));
     const top = s.topSpeed * this.topSpeedScale;
@@ -414,8 +417,10 @@ export class Bike implements DriveVehicle {
     const oz = p.z;
     p.x += this.vx * dt;
     p.z += this.vz * dt;
-    const impact = collideBody(this, this.env, ox, oz, this.bottom, this.top, BIKE, BIKE.bodyCircles, 0.1, this.roof.rise);
-    if (impact > BIKE.crash.wallSpeed) {
+    const fast = Math.hypot(this.vx, this.vz);
+    const along = slides(this);
+    const impact = collideBody(this, this.env, ox, oz, this.bottom, this.top, BIKE, BIKE.bodyCircles, 0.1, this.roof.rise, along ? this.slide : undefined);
+    if (impact > BIKE.crash.wallSpeed && !(along && impact < fast * SLIDE.thrownFrom)) {
       this.startCrash('wall');
       return;
     }
