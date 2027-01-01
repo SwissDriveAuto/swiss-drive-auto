@@ -52,6 +52,16 @@ export interface StraightWay {
   floor: number;
 }
 
+/** A road as high as the floor of a hall, from the open ground at the side of a hill (or in front of a building) to the edge of the floor. It is open to the sky. */
+export interface LevelWay {
+  shape: 'level';
+  from: Point;
+  to: Point;
+  width: number;
+  /** Its number in `floors`; the first is 0. */
+  floor: number;
+}
+
 /** Two lanes on one spiral in a disc beside the halls, down against the clock, from the ground to each floor in turn. */
 export interface RoundWay {
   shape: 'round';
@@ -63,7 +73,9 @@ export interface RoundWay {
   /** The flat part at the ground, where one drives in. */
   top: Angles;
   /** The flat part at every floor, where one drives into the hall. */
-  landing: Angles;
+  landing?: Angles;
+  /** Instead of `landing`, when the halls lie on different sides of the ramp: one for each floor. */
+  landings?: readonly Angles[];
   /** The ground stays closed over the part of the disc to the left of this line, seen from above. */
   street?: { from: Point; to: Point };
   /** Width of a flat rim around the hole, m. */
@@ -71,8 +83,18 @@ export interface RoundWay {
 }
 
 /** A way in for vehicles. New shapes come here. */
-export type GarageWay = StraightWay | RoundWay;
-export const WAY_SHAPES = ['straight', 'round'] as const satisfies readonly GarageWay['shape'][];
+export type GarageWay = StraightWay | LevelWay | RoundWay;
+export const WAY_SHAPES = ['straight', 'level', 'round'] as const satisfies readonly GarageWay['shape'][];
+
+/** A straight ramp inside the halls, from the floor above `floor` down to it: it lies in both halls, and the game makes the hole and the low walls around it. */
+export interface FloorRamp {
+  /** On the floor above, and on `floor`. */
+  from: Point;
+  to: Point;
+  width: number;
+  /** Its number in `floors`, from 1: the floor where it ends. */
+  floor: number;
+}
 
 /** Stairs from the ground to every floor, a box with one flight for each beside the other. */
 export interface GarageStair {
@@ -94,6 +116,7 @@ export interface ObjectGarage {
   /** From the highest to the deepest. */
   floors: readonly ObjectGarageFloor[];
   ways: readonly GarageWay[];
+  ramps?: readonly FloorRamp[];
   stairs?: readonly GarageStair[];
   /** The height of the low walls around the openings, m; 0: the object has its own. */
   parapet: number;
@@ -111,6 +134,8 @@ export const GARAGE_LIMITS = {
   roundLane: 3,
   /** The middle of the inner lane of a round ramp from the middle of the ramp, m: a car of the game turns on 4 m with its wheels at the end. */
   innerRadius: 5,
+  /** The shortest level way in, m: it goes from the height of the real ground to that of the hall. */
+  level: 3,
   /** The free height, m: the body of a car reaches up to 2.1 m in the game, and stops under a lower door. Above 6 m it is a mistake. */
   clear: [2.1, 6],
   /** The free height at the foot of a straight ramp, m, and how much more for its slope: the car still points down there, and hits the edge of the street in front of it (measured with a car in the game). */
@@ -136,6 +161,8 @@ export const GARAGE_LIMITS = {
   /** The smallest hall, m²: a few cars that can turn. */
   area: 50,
   ways: 4,
+  /** From floor to floor: one down and one up between each two. */
+  ramps: 6,
   stairs: 4,
   /** On one floor. */
   rows: 40,
@@ -161,7 +188,7 @@ export const GARAGE_LIMITS = {
 /** Every so many parts of a metre or a degree count for the key: numbers that differ by less are the same garage. */
 const PARTS = 1000;
 /** What a field that is left out means. */
-const DEFAULTS: Readonly<Record<string, string>> = { at: '[0,0]', turn: '0', ground: '0', rows: '[]', lamps: '[]', stairs: '[]', noWalls: '[]', rim: '0' };
+const DEFAULTS: Readonly<Record<string, string>> = { at: '[0,0]', turn: '0', ground: '0', rows: '[]', lamps: '[]', ramps: '[]', stairs: '[]', noWalls: '[]', rim: '0' };
 const TURNS = new Set(['turn', 'heading']);
 
 /** Always the same text for the same garage. Only sums and roundings: a sine can differ in its last digit between browsers. */
