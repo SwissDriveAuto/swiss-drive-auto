@@ -119,7 +119,7 @@ describe('bridge edges', () => {
       }
     });
 
-    it('change no height and stop no vehicle', () => {
+    it('change no height, and the circles of a body meet no guardrail of a road there (path-rails.test.ts: what holds a vehicle)', () => {
       const roads = new RoadNetwork([narrow()]);
       assert.ok(roads.pathDecks('')[0]!.rails.length);
       for (const side of [-1, 1]) assert.equal(roads.railPush(side, 10, 0, 0.9), undefined);

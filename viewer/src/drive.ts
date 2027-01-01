@@ -13,6 +13,7 @@ import { barView, Bike, BIKE, BIKE_CHASE } from './bike.ts';
 import { BikeModel, type BikeDesign } from './bike-model.ts';
 import { CarModel, type CarDesign } from './car.ts';
 import type { CollisionWorld } from './collider.ts';
+import type { PathBody } from './path-rails.ts';
 import { isDrivable, RoadNetwork, SAME_LEVEL, type Level, type RoadHit } from './roadnet.ts';
 import type { BikeLook } from './settings.ts';
 import type { HeadlightPose } from './headlights.ts';
@@ -156,6 +157,8 @@ export class Driving {
       surfaceAt: (x: number, z: number, race: boolean) => (world.underground?.holds(x, this.vehicle.position.y, z) ? 'paved' : world.roads.surfaceAt(x, z, race)),
       obstacles: world.obstacles,
       ...(this.roofs ? { roofs: this.roofs } : {}),
+      pathHold: (ox: number, oz: number, x: number, y: number, z: number, body: PathBody, dt: number) => world.roads.pathHold(ox, oz, x, y, z, body, dt),
+      pathWheel: (x: number, y: number, z: number, wx: number, wz: number) => world.roads.pathWheel(x, y, z, wx, wz),
       railPush: (x: number, y: number, z: number, radius: number, dx: number, dz: number) => world.roads.railPush(x, y, z, radius, dx, dz) ?? world.barriers?.push(x, y, z, radius, dx, dz) ?? this.extraWalls?.(x, y, z, radius) ?? world.underground?.push(x, y, z, radius) ?? this.tunnelWall(x, y, z, radius),
     };
     this.car = new Vehicle(env);
@@ -339,14 +342,16 @@ export class Driving {
     const hit = nearY === undefined ? this.world.roads.nearest(x, z, 10, yaw) : this.roadOf(x, z, nearY, 10, yaw, level);
     const on = hit && (hit.segment.carried || hit.segment.tunnel) && hit.distance <= hit.segment.half ? hit : undefined;
     const below = nearY !== undefined && !!this.world.underground?.holds(x, nearY, z);
-    const near = on ? this.world.roads.heightOn(on.segment, on.t) : (level === 'tunnel' || below) && nearY !== undefined ? nearY : (t ?? 0);
+    // (a rider who was thrown at the railing of a path's bridge stands up on it)
+    const path = on || nearY === undefined ? undefined : this.world.roads.pathDeckAt(x, nearY, z);
+    const near = path ?? (on ? this.world.roads.heightOn(on.segment, on.t) : (level === 'tunnel' || below) && nearY !== undefined ? nearY : (t ?? 0));
     const to = on?.segment.tunnel ? 'tunnel' : level;
     const y = this.groundAt(x, z, near, to, to === 'tunnel') ?? near;
     // (from a roof, for example after a crash: back onto it)
     const roof = nearY === undefined ? undefined : this.vehicle.roof.heightAt(x, nearY, z);
     this.vehicle.place(x, z, yaw, (roof ?? y) + 0.3, to);
     // (never at the start of a race, which knows no height: there every vehicle stands where it always stood, and none a little before another)
-    if (nearY !== undefined && on?.segment.carried) this.ontoDeck(near);
+    if (nearY !== undefined && (on?.segment.carried || path !== undefined)) this.ontoDeck(near);
     this.cutCamera();
   }
 
