@@ -114,19 +114,21 @@ class Faces {
   geometry(): BufferGeometry {
     const corners = this.count * 4;
     const index = corners > 65535 ? new Uint32Array(this.count * 6) : new Uint16Array(this.count * 6);
-    for (let k = 0, i = 0; k < corners; k += 4) {
-      index[i++] = k;
-      index[i++] = k + 1;
-      index[i++] = k + 2;
-      index[i++] = k;
-      index[i++] = k + 2;
-      index[i++] = k + 3;
-    }
+    const same = (a: number, b: number) => [0, 1, 2].every((i) => this.positions[a * 3 + i] === this.positions[b * 3 + i]);
+    let i = 0;
+    for (let k = 0; k < corners; k += 4)
+      for (const [b, c] of [[k + 1, k + 2], [k + 2, k + 3]] as const) {
+        // (a face with two corners in one place is one triangle)
+        if (same(k, b) || same(b, c) || same(c, k)) continue;
+        index[i++] = k;
+        index[i++] = b;
+        index[i++] = c;
+      }
     const geometry = new BufferGeometry();
     geometry.setAttribute('position', new BufferAttribute(this.positions.slice(0, corners * 3), 3));
     geometry.setAttribute('normal', new BufferAttribute(this.normals.slice(0, corners * 3), 3));
     geometry.setAttribute('color', new BufferAttribute(this.colours.slice(0, corners * 3), 3));
-    geometry.setIndex(new BufferAttribute(index, 1));
+    geometry.setIndex(new BufferAttribute(index.slice(0, i), 1));
     return geometry;
   }
 }
@@ -134,10 +136,10 @@ class Faces {
 /** Where an edge begins or ends, and across what: two pieces that share it go on without a gap. */
 const joint = (p: EdgePoint): string => `${p.x} ${p.y} ${p.z} ${p.nx} ${p.nz}`;
 
-/** Which ends of a piece from a to b are open: no other piece ends or begins there. */
-function openEnds(pieces: readonly (readonly [EdgePoint, EdgePoint])[]): (a: EdgePoint, b: EdgePoint) => number {
-  const starts = new Set(pieces.map(([a]) => joint(a)));
-  const ends = new Set(pieces.map(([, b]) => joint(b)));
+/** Which ends of a piece from a to b are open: no other piece ends or begins there, and it is not one of those in `on`, where a piece of another batch does. */
+function openEnds(pieces: readonly (readonly [EdgePoint, EdgePoint])[], on: readonly EdgePoint[] = []): (a: EdgePoint, b: EdgePoint) => number {
+  const starts = new Set([...pieces.map(([a]) => joint(a)), ...on.map(joint)]);
+  const ends = new Set([...pieces.map(([, b]) => joint(b)), ...on.map(joint)]);
   return (a, b) => (ends.has(joint(a)) ? 0 : START) | (starts.has(joint(b)) ? 0 : END);
 }
 
@@ -213,17 +215,32 @@ function strip(faces: Faces, [a, b, c, d]: Deck['slabs'][number], t: number, u: 
   faces.flat([p.m, p.r, q.r, q.m], h, colour);
 }
 
-/** The bridges of the paths of a road tile, two batches: the planks, and all that carries them with the railings. Offsets and heights as in `bridgeMesh`; the package's own sides are not drawn here (road-material.ts). */
+/** The bridges of the paths of a road tile, two batches: the planks, and all that carries them with the railings. Offsets and heights as in `bridgeMesh`; the package's own sides are then left out (`showPathSides` in road-material.ts). */
 export function pathBridgeMeshes(paths: readonly PathDeck[], detail: boolean) {
   const planks = new Faces();
   const faces = new Faces();
   const slabs = paths.flatMap((p) => p.slabs);
-  const left = openEnds(slabs.map(([a, , , d]) => [a, d] as const));
+  const on = paths.flatMap((p) => p.on);
+  const left = openEnds(slabs.map(([a, , , d]) => [a, d] as const), on);
+  const right = openEnds(slabs.map(([, b, c]) => [b, c] as const), on);
+  /** A beam along an edge, which is a point at the inside of a sharp bend. */
+  const beam = (...[a, b, inner, outer, ...rest]: Parameters<Faces['beam']>) => {
+    const [dx, dz] = [b.x - a.x, b.z - a.z];
+    const length = Math.hypot(dx, dz);
+    if (length < 0.01) return;
+    // (where a hairpin lies within the width of the path, the outward side of its corner points along the edge: take that of the other end)
+    const [u, v] = [a, b].map((p) => (p.nx * dz - p.nz * dx) / length) as [number, number];
+    const turned = u * v < 0.1;
+    const from = turned && Math.abs(u) < Math.abs(v) ? { ...a, nx: b.nx, nz: b.nz } : a;
+    const to = turned && from === a ? { ...b, nx: a.nx, nz: a.nz } : b;
+    faces.beam(from, to, inner, outer, ...rest);
+  };
   for (const { slabs, width } of paths) {
-    const { beam } = width < STEEL_FROM ? WOODEN : STEEL;
+    const { beam: under } = width < STEEL_FROM ? WOODEN : STEEL;
     for (const slab of slabs) {
       const [a, b, c, d] = slab;
-      const ends = left(a, d);
+      // (an edge that is one point, in a sharp bend, is no end)
+      const ends = left(a, d) | right(b, c);
       const length = Math.hypot((d.x + c.x - a.x - b.x) / 2, (d.z + c.z - a.z - b.z) / 2);
       if (detail) {
         const count = Math.max(1, Math.round(length / PLANK));
@@ -241,8 +258,8 @@ export function pathBridgeMeshes(paths: readonly PathDeck[], detail: boolean) {
       const short = Math.min(0.2, 0.1 / Math.max(length, 0.01));
       for (const [p, q] of [[a, d], [b, c]] as const) {
         // the ends of the planks, and the beam below them
-        faces.beam(p, q, -0.03, 0.03, -0.05, PLANK_TOP, PLANKS[2]!, INNER | OUTER | TOP | BOTTOM | ends);
-        faces.beam(ends & START ? between(p, q, short) : p, ends & END ? between(p, q, 1 - short) : q, -0.2, -0.04, -0.36, -0.05, beam, INNER | OUTER | BOTTOM);
+        beam(p, q, -0.03, 0.03, -0.05, PLANK_TOP, PLANKS[2]!, INNER | OUTER | TOP | BOTTOM | ends);
+        beam(ends & START ? between(p, q, short) : p, ends & END ? between(p, q, 1 - short) : q, -0.2, -0.04, -0.36, -0.05, under, INNER | OUTER | BOTTOM);
       }
       const t = Math.min(0.5, SILL_LENGTH / Math.max(length, 0.01));
       if (ends & START) faces.block(a, b, between(a, d, t), between(b, c, t), -SILL, -0.03, DECK);
@@ -250,16 +267,16 @@ export function pathBridgeMeshes(paths: readonly PathDeck[], detail: boolean) {
     }
   }
   const bare = faces.count;
-  const rails = openEnds(paths.flatMap((p) => p.rails.map(({ a, b }) => [a, b] as const)));
+  const rails = openEnds(paths.flatMap((p) => p.rails.map(({ a, b }) => [a, b] as const)), paths.flatMap((p) => p.railsOn));
   for (const path of paths) {
     const { post, rail } = path.width < STEEL_FROM ? WOODEN : STEEL;
     for (const { a, b } of path.rails) {
       const ends = rails(a, b);
-      faces.beam(a, b, -0.05, 0.05, PLANK_TOP + 0.03, 0.14, post, AROUND | ends);
-      faces.beam(a, b, -0.02, 0.08, PATH_RAIL - 0.07, PATH_RAIL, rail, AROUND | ends);
+      beam(a, b, -0.05, 0.05, PLANK_TOP + 0.03, 0.14, post, AROUND | ends);
+      beam(a, b, -0.02, 0.08, PATH_RAIL - 0.07, PATH_RAIL, rail, AROUND | ends);
       if (!detail) continue;
-      faces.beam(a, b, 0.01, 0.05, 0.38, 0.46, rail, AROUND | ends);
-      faces.beam(a, b, 0.01, 0.05, 0.66, 0.74, rail, AROUND | ends);
+      beam(a, b, 0.01, 0.05, 0.38, 0.46, rail, AROUND | ends);
+      beam(a, b, 0.01, 0.05, 0.66, 0.74, rail, AROUND | ends);
       const length = Math.hypot(b.x - a.x, b.z - a.z);
       if (length < 0.1) continue;
       // one at each open end; where the railing goes on, the next piece has it

@@ -39,7 +39,7 @@
  * overlapping roads never flicker. Road meshes of older packages
  * (no road coordinates) keep the plain unlit vertex colours.
  */
-import { DoubleSide, MeshBasicMaterial, MeshStandardMaterial, type DataTexture, type Material, type Mesh } from 'three';
+import { DoubleSide, MeshBasicMaterial, MeshStandardMaterial, type BufferAttribute, type BufferGeometry, type DataTexture, type Material, type Mesh } from 'three';
 import { ROAD_SHOULDERS, ROAD_STYLE_CODES, ROAD_LANES_CODE, ROAD_TUNNEL_CODE } from '../../tools/map/types.ts';
 import { DRIVABLE_WIDTH } from './roadnet.ts';
 import { LAMP_SPACING } from './tunnel-mesh.ts';
@@ -264,8 +264,6 @@ const FRAGMENT_BODY = /* glsl */ `
     vec3 col;
     float shoulder;
     if (style == ${f(S['deck-side'])}) {
-      // the bridge of a path has sides of its own (bridge-mesh.ts)
-      if (hw < ${(DRIVABLE_WIDTH / 2 - 0.01).toFixed(2)}) discard;
       col = vec3(0.30, 0.30, 0.29) * (0.85 + 0.3 * fine.b);
       shoulder = -1.0;
     } else if (surface < 0.5) {
@@ -484,6 +482,26 @@ export function createRoadMaterials(anisotropy = 1): RoadMaterials {
       plain.dispose();
     },
   };
+}
+
+/** All triangles of a road mesh, also those that `showPathSides` left out. */
+export const wholeIndex = (g: BufferGeometry): BufferAttribute | null => (g.userData.whole as BufferAttribute | undefined) ?? g.index;
+
+/** Draws the sides that the package has for the bridges of paths, or leaves them out where the viewer has drawn a bridge with sides of its own (`pathBridgeMeshes`). */
+export function showPathSides(g: BufferGeometry, show: boolean): void {
+  const whole = wholeIndex(g);
+  const style = g.getAttribute('vtRoadStyle');
+  if (!whole || !style || show === (g.index === whole)) return;
+  if (show) {
+    g.setIndex(whole);
+    return;
+  }
+  const side = (i: number) => style.getX(i) < DRIVABLE_WIDTH / 2 - 0.01 && Math.floor((style.getY(i) % ROAD_TUNNEL_CODE) / 4) === S['deck-side'];
+  const rest: number[] = [];
+  for (let i = 0; i < whole.count; i += 3) if (!side(whole.getX(i))) rest.push(whole.getX(i), whole.getX(i + 1), whole.getX(i + 2));
+  if (rest.length === whole.count) return;
+  g.userData.whole = whole;
+  g.setIndex(rest);
 }
 
 /**

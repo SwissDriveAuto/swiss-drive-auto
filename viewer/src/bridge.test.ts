@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { Box3, Group, Raycaster, Vector3 } from 'three';
-import type { RoadCentreline } from '../../tools/map/types.ts';
+import { Box3, BufferGeometry, Float32BufferAttribute, Group, Raycaster, Vector3 } from 'three';
+import { ROAD_STYLE_CODES, type RoadCentreline } from '../../tools/map/types.ts';
 import { bridgeMesh, pathBridgeMeshes } from './bridge-mesh.ts';
 import { Driving } from './drive.ts';
 import { GhostPlayer, GhostRecorder } from './ghost.ts';
 import { newRace, RaceRun } from './race-model.ts';
 import { BIKE_TOP_SPEED_KMH, CAR_TOP_SPEED, RACE_TOP_SPEED_KMH } from './settings.ts';
+import { showPathSides, wholeIndex } from './road-material.ts';
 import { RoadNetwork } from './roadnet.ts';
 
 const deck = (points = [0, 10, -120, 0, 10, 120], width = 7): RoadCentreline =>
@@ -98,7 +99,9 @@ describe('bridge edges', () => {
 
     it('have a closed deck and railings at both sides, also on tracks and unpaved paths', () => {
       for (const line of [narrow(), narrow({ surface: 'path' }), narrow({ surface: 'track', width: 2.2 })]) {
-        const { paths, slabs, rails } = new RoadNetwork([line]).bridgeTile('')!;
+        const roads = new RoadNetwork([line]);
+        const { slabs, rails } = roads.bridgeTile('')!;
+        const paths = roads.pathDecks('');
         assert.deepEqual([slabs.length, rails.length], [0, 0], 'no bridge of a road');
         assert.equal(paths.length, 1);
         assert.equal(paths[0]!.rails.length, 2);
@@ -117,14 +120,14 @@ describe('bridge edges', () => {
 
     it('change no height and stop no vehicle', () => {
       const roads = new RoadNetwork([narrow()]);
-      assert.ok(roads.bridgeTile('')!.paths[0]!.rails.length);
+      assert.ok(roads.pathDecks('')[0]!.rails.length);
       for (const side of [-1, 1]) assert.equal(roads.railPush(side, 10, 0, 0.9), undefined);
       assert.equal(roads.groundAt(0.3, 0, 10, 0), 10);
     });
 
     it('stay open where another path comes onto them, and where the path goes on', () => {
       const roads = new RoadNetwork([narrow(), path([0, 10, 6, 0, 10, 20]), path([0, 10, 0, 20, 10, 0])]);
-      const { rails } = roads.bridgeTile('')!.paths[0]!;
+      const { rails } = roads.pathDecks('')[0]!;
       const along = (x: number) => rails.filter((r) => Math.sign(r.a.x) === x).reduce((sum, { a, b }) => sum + Math.abs(b.z - a.z), 0);
       assert.ok(Math.abs(along(-1) - 12) < 1e-6);
       assert.ok(along(1) > 8 && along(1) < 10.5, `${along(1)} m`);
@@ -132,18 +135,18 @@ describe('bridge edges', () => {
 
     it('end at the edge of the road whose middle their line goes to', () => {
       const street: RoadCentreline = { ...deck([-20, 10, 6, 20, 10, 6], 5), carried: false };
-      const { slabs } = new RoadNetwork([narrow(), street]).bridgeTile('')!.paths[0]!;
+      const { slabs } = new RoadNetwork([narrow(), street]).pathDecks('')[0]!;
       assert.equal(Math.min(...slabs.flat().map((p) => p.z)), -6);
       const end = Math.max(...slabs.flat().map((p) => p.z));
       assert.ok(Math.abs(end - 3.5) < 0.3, `planks up to ${end}`);
-      const under = new RoadNetwork([narrow(), { ...street, points: [-20, 5, 0, 20, 5, 0] }]).bridgeTile('')!.paths[0]!;
+      const under = new RoadNetwork([narrow(), { ...street, points: [-20, 5, 0, 20, 5, 0] }]).pathDecks('')[0]!;
       assert.equal(Math.max(...under.slabs.flat().map((p) => p.z)), 6, 'a road below leaves the deck whole');
     });
 
     it('have planks over the strip of road of the package also in a steep bend', () => {
       const bend = narrow({ points: [0, 10, 0, 0, 12, -3, 3, 14, -3.5], profile: [0, 10, 0, 3, 12, 0, 6.04, 14, 0] });
-      const { slabs } = new RoadNetwork([bend]).bridgeTile('')!.paths[0]!;
-      const mesh = new Group().add(...pathBridgeMeshes([{ slabs, rails: [], width: 1.2 }], true));
+      const { slabs } = new RoadNetwork([bend]).pathDecks('')[0]!;
+      const mesh = new Group().add(...pathBridgeMeshes([{ slabs, rails: [], width: 1.2, on: [], railsOn: [] }], true));
       const ray = new Raycaster();
       mesh.updateMatrixWorld();
       for (const [a, b, c, d] of slabs)
@@ -158,11 +161,100 @@ describe('bridge edges', () => {
     });
 
     it('go on without a wall across the deck where two pieces meet', () => {
-      const count = (lines: RoadCentreline[]) => pathBridgeMeshes(new RoadNetwork(lines).bridgeTile('')!.paths, false)[1]!.geometry.getAttribute('position').count;
+      const count = (lines: RoadCentreline[]) => pathBridgeMeshes(new RoadNetwork(lines).pathDecks(''), false)[1]!.geometry.getAttribute('position').count;
       const one = count([narrow()]);
       const bend = count([narrow({ points: [0, 10, -6, 0, 10, 0, 0, 10, 6] })]);
       assert.ok(bend < 2 * one, 'the ends are at the two ends only');
     });
+
+    it('are worked out only when they are drawn, and again when a tile beside them comes', () => {
+      const roads = new RoadNetwork([deck([30, 10, -6, 30, 10, 6]), narrow()]);
+      let asked = 0;
+      const inner = roads as unknown as { roadOver: (...a: unknown[]) => boolean };
+      const roadOver = inner.roadOver.bind(roads);
+      inner.roadOver = (...a) => (asked++, roadOver(...a));
+      assert.ok(roads.railPush(33.3, 10, 0, 0.45), 'the rails of roads are there at once');
+      const data = roads.bridgeTile('');
+      assert.equal(asked, 0);
+      const paths = roads.pathDecks('');
+      assert.ok(asked > 0);
+      assert.equal(roads.pathDecks(''), paths);
+      assert.equal(roads.bridgeTile(''), data);
+      roads.addTile('beside', { lines: [path([0, 10, 6, 0, 10, 20])] });
+      assert.notEqual(roads.bridgeTile(''), data);
+      assert.notEqual(roads.pathDecks(''), paths);
+    });
+
+    it('have no end in the middle where they go on in the next tile, also when that one comes later', () => {
+      const roads = new RoadNetwork([narrow({ points: [0, 10, -6, 0, 10, 0], profile: undefined })]);
+      /** What is drawn across the deck at the border, apart from the planks: blocks, posts and caps. */
+      const atBorder = (id: string) => {
+        const g = pathBridgeMeshes(roads.pathDecks(id), true)[1]!.geometry;
+        const [p, n] = [g.getAttribute('position'), g.getAttribute('normal')];
+        let count = 0;
+        for (let i = 0; i < p.count; i++) if (Math.abs(p.getZ(i)) < 0.01 && Math.abs(n.getZ(i)) > 0.9) count++;
+        return count;
+      };
+      assert.ok(atBorder('') > 0, 'an end while nothing goes on');
+      roads.addTile('next', { lines: [narrow({ points: [0, 10, 0, 0, 10, 6], profile: undefined })] });
+      const post = 4 * 2; // (the one at the border belongs to one of them)
+      assert.ok(atBorder('') + atBorder('next') <= post, `${atBorder('')} and ${atBorder('next')} corners`);
+    });
+
+    it('have no folded and no empty faces in a short, sharp bend', () => {
+      for (const short of [1.05, 0.6, 0.3])
+        for (const points of [[0, 10, short, 0, 10, 0, 6, 10, 0], [-6, 10, 0, 0, 10, 0, 0, 10, short, 6, 10, short], [-6, 10, 0, 0, 10, 0, 0, 10, short, -6, 10, short]]) {
+          const paths = new RoadNetwork([narrow({ points, profile: undefined })]).pathDecks('');
+          for (const [a, b, c, d] of paths.flatMap((p) => p.slabs))
+            for (const [p, q, r] of [[a, b, c], [a, c, d]] as const) {
+              const up = (q.z - p.z) * (r.x - p.x) - (q.x - p.x) * (r.z - p.z);
+              assert.ok(up > -1e-9, `${points}: a triangle of the deck lies upside down (${up})`);
+            }
+          // the two triangles of each face look the same way: no edge of a beam runs backwards
+          const corners = pathBridgeMeshes(paths, false)[1]!.geometry.getAttribute('position');
+          for (let k = 0; k < corners.count; k += 4) {
+            const [a, b, c, d] = [0, 1, 2, 3].map((i) => new Vector3().fromBufferAttribute(corners, k + i)) as [Vector3, Vector3, Vector3, Vector3];
+            const other = d.sub(a);
+            c.sub(a);
+            assert.ok(b.sub(a).cross(c).dot(c.clone().cross(other)) > -1e-9, `${points}: a face crosses over itself`);
+          }
+          for (const detail of [true, false]) for (const { geometry } of pathBridgeMeshes(paths, detail)) {
+            const at = (i: number) => new Vector3().fromBufferAttribute(geometry.getAttribute('position'), geometry.index!.getX(i));
+            for (let i = 0; i < geometry.index!.count; i += 3) {
+              const area = at(i + 1).sub(at(i)).cross(at(i + 2).sub(at(i))).length() / 2;
+              assert.ok(area > 1e-7, `${points}: a triangle of ${area} m²`);
+            }
+          }
+        }
+    });
+
+    it('stay whole over a path that passes little below', () => {
+      const whole = (below: number) => {
+        const { slabs, rails } = new RoadNetwork([narrow(), path([-20, 10 - below, 0, 20, 10 - below, 0])]).pathDecks('')[0]!;
+        return slabs.length === 1 && rails.length === 2;
+      };
+      assert.ok(whole(1.2));
+      assert.ok(!whole(0.1), 'one at the same height comes onto it');
+    });
+  });
+
+  it('leaves the sides of the package at the bridges of paths until the viewer draws its own', () => {
+    const geometry = new BufferGeometry();
+    const code = ROAD_STYLE_CODES['deck-side'] * 4;
+    // a path's side, a road's side, and the strip of a path
+    const styles = [[0.6, code], [3.5, code], [0.6, 2]].flatMap((s) => [s, s, s]).flat();
+    geometry.setAttribute('position', new Float32BufferAttribute(new Array(27).fill(0), 3));
+    geometry.setAttribute('vtRoadStyle', new Float32BufferAttribute(styles, 2));
+    geometry.setIndex([0, 1, 2, 3, 4, 5, 6, 7, 8]);
+    showPathSides(geometry, true);
+    assert.equal(geometry.index!.count, 9);
+    for (let i = 0; i < 2; i++) {
+      showPathSides(geometry, false);
+      assert.deepEqual([...geometry.index!.array], [3, 4, 5, 6, 7, 8]);
+      assert.equal(wholeIndex(geometry)!.count, 9);
+    }
+    showPathSides(geometry, true);
+    assert.equal(geometry.index!.count, 9);
   });
 
   for (const kind of ['car', 'bike'] as const) {

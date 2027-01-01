@@ -124,7 +124,7 @@ import { bridgeMesh, pathBridgeMeshes } from './bridge-mesh.ts';
 import type { Bridge } from './bridge.ts';
 import type { PlacedCrossing } from './road-crossings.ts';
 import { RibbonDesign, updateRibbon } from './road-ribbon.ts';
-import { createRoadMaterials, prepareRoadMesh } from './road-material.ts';
+import { createRoadMaterials, prepareRoadMesh, showPathSides } from './road-material.ts';
 import { checkRoadLines, RoadNetwork, type Extent } from './roadnet.ts';
 import { insideRing, islandPosts, Islands, type IslandPosts, type Ring } from './roundabouts.ts';
 import { checkRails, RailNet } from './rail-paths.ts';
@@ -459,7 +459,7 @@ interface Item {
   objects?: MapObject[];
   /** Objects: the package names the file, but it is not there or cannot be read: the tile counts as empty. */
   flawed?: boolean;
-  bridge?: { data: Bridge; detail: boolean; meshes: Mesh[] };
+  bridge?: { data: Bridge; detail: boolean; meshes: Mesh[]; paths: boolean };
   /** Terrain: its own (unlit) materials, also disposed when it goes (the overlay may show a photo copy). */
   materials?: Material[];
   /** Terrain: whether it was loaded with its aerial image. */
@@ -812,6 +812,7 @@ export class WorldStreamer implements Scenery {
         // copies of plain roads a second time (a broken shader) and the bridge decks
         this.opts.graphics.adoptTerrain(m);
       });
+      this.choosePathSides(it);
     }
   }
   /** Paints the player's crossings, and leaves out those that the player hid. */
@@ -3400,6 +3401,7 @@ export class WorldStreamer implements Scenery {
         this.choice = undefined;
         continue;
       }
+      if (!data && !it.bridge) continue;
       if (it.bridge) {
         for (const mesh of it.bridge.meshes) {
           it.object.remove(mesh);
@@ -3408,15 +3410,25 @@ export class WorldStreamer implements Scenery {
         delete it.bridge;
       }
       if (data) {
-        const meshes = [...(data.slabs.length ? [bridgeMesh(data, detail)] : []), ...(data.paths.length ? pathBridgeMeshes(data.paths, detail) : [])];
+        const paths = this.network.pathDecks(it.id);
+        const meshes = [...(data.slabs.length ? [bridgeMesh(data, detail)] : []), ...(paths.length ? pathBridgeMeshes(paths, detail) : [])];
         for (const mesh of meshes) {
           this.opts.graphics.snowOn(mesh.material, { rims: true });
           this.opts.graphics.lightAtNight(mesh.material);
           it.object.add(still(mesh));
         }
-        it.bridge = { data, detail, meshes };
+        it.bridge = { data, detail, meshes, paths: paths.length > 0 };
       }
+      this.choosePathSides(it);
     }
+  }
+
+  /** The package's sides of path bridges stay where there is no road line to draw a bridge from. */
+  private choosePathSides(it: Item): void {
+    const own = new Set<Object3D>(it.bridge?.meshes);
+    it.object?.traverse((o) => {
+      if ((o as Mesh).isMesh && !own.has(o)) showPathSides((o as Mesh).geometry, !it.bridge?.paths);
+    });
   }
 
   private unload(wanted: Map<string, unknown>, b: StreamBudget): void {

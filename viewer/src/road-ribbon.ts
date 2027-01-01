@@ -2,6 +2,7 @@ import { BufferGeometry, Float32BufferAttribute, type Mesh } from 'three';
 import { ROAD_LANES_CODE, ROAD_SHOULDERS, ROAD_STYLE_CODES, ROAD_TUNNEL_CODE } from '../../tools/map/types.ts';
 import { NAV_CLASSES, NAV_FLAG } from '../../tools/map/world/nav-format.ts';
 import type { NavGraph } from './route.ts';
+import { wholeIndex } from './road-material.ts';
 import type { Span } from './road-design.ts';
 
 interface Point {
@@ -166,7 +167,7 @@ export class RibbonDesign {
   }
 
   bind(source: BufferGeometry): BufferGeometry | undefined {
-    const index = source.index,
+    const index = wholeIndex(source),
       pos = source.getAttribute('position'),
       uv = source.getAttribute('uv'),
       style = source.getAttribute('uv1'),

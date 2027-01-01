@@ -15,13 +15,16 @@ export interface Deck {
   slabs: [EdgePoint, EdgePoint, EdgePoint, EdgePoint][];
   rails: Rail[];
 }
-/** The bridges of one road tile: of roads, whose rails stop a vehicle, and of paths, whose railings are only drawn. */
-export interface Bridge extends Deck {
-  paths: PathDeck[];
-}
-/** A piece of a path's bridge, and the width of the path without its shoulders, m. */
+/** The bridges of the roads of one road tile; their rails stop a vehicle. */
+export type Bridge = Deck;
+/** A piece of a path's bridge; its railings are only drawn. */
 export interface PathDeck extends Deck {
+  /** Of the path, without its shoulders, m. */
   width: number;
+  /** The corners where another bridge goes on, also one of the next tile: no end there. */
+  on: EdgePoint[];
+  /** Those where it goes on straight, and the railing with it. */
+  railsOn: EdgePoint[];
 }
 
 export const RAIL_HEIGHT = 0.94;
@@ -65,6 +68,29 @@ export function uncovered([a, b, c, d]: Deck['slabs'][number], covered: (x: numb
     start = i + 1;
   }
   return parts;
+}
+
+/**
+ * Takes the folds out of the decks of the segments of one line: `parts` has the slabs of each, `along` their directions.
+ * In a short, sharp bend the inside edge would run backwards. Its corners come together there, and the slabs are triangles.
+ */
+export function unfold(parts: Deck['slabs'][], along: readonly (readonly [number, number])[]): void {
+  for (const [from, to] of [[0, 3], [1, 2]] as const) {
+    parts.forEach((slabs, k) => {
+      const [dx, dz] = along[k]!;
+      const at = (p: EdgePoint) => p.x * dx + p.z * dz;
+      const last = slabs.at(-1)!;
+      let [a, b] = [slabs[0]![from], last[to]];
+      if (at(b) <= at(a)) {
+        a = b = between(a, b, 0.5);
+        slabs[0]![from] = last[to] = a;
+        const [before, after] = [parts[k - 1]?.at(-1), parts[k + 1]?.[0]];
+        if (before) before[to] = a;
+        if (after) after[from] = a;
+      }
+      for (const slab of slabs) for (const i of [from, to]) slab[i] = at(slab[i]) <= at(a) ? a : at(slab[i]) >= at(b) ? b : slab[i];
+    });
+  }
 }
 
 /** What moves a body circle out of a rail or a wall, in plan. */
