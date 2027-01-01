@@ -48,6 +48,10 @@ const OVER_HOLE = 3;
 /** Halls that a shader tests, for one garage with a level way in, and how far below a floor they count, m. */
 const MAX_HALLS = 4;
 const UNDER_FLOOR = 0.3;
+/** A camera stays this far under a ceiling, m. */
+export const UNDER_CEILING = 0.35;
+/** A camera that comes to the door of a level way goes down under its ceiling over this last way, m. */
+const BEFORE_DOOR = 1;
 /** Nothing grows this near to an opening, m. */
 const ROOTS = 1.5;
 
@@ -84,6 +88,8 @@ interface Slot {
   hole: { minX: number; maxX: number; minZ: number; maxZ: number };
   /** Of a garage with a level way in: its halls in world x/z, with the heights of the floor and of the roof. The ground of the map can be lower than that roof. */
   halls: { ring: Vec2[]; outline: number; box: Area; low: number; roof: number }[];
+  /** The doors of its level ways, at the edge of a hall, world x/z: (ux, uz) goes out to the street. */
+  doors: { x: number; z: number; ux: number; uz: number; length: number; half: number; hall: Vec2[]; low: number; ceiling: number }[];
   material: MeshBasicMaterial;
   built?: Built;
   age: number;
@@ -101,8 +107,13 @@ export interface Underground {
   push(x: number, y: number, z: number, radius: number): { x: number; z: number } | undefined;
   /** Moves a point in a garage along the ground until it is this far from the walls; false when there is no room. */
   keepOff(p: Vector3, distance: number): boolean;
-  /** How far one sees from a point in a garage towards another, 0 … 1. */
-  sight(from: Vector3, to: Vector3): number;
+  /** How far one sees from a point in a garage towards another, 0 … 1. `near`: a place in or at the garage, when `from` can be out of it. */
+  sight(from: Vector3, to: Vector3, near?: Vector3): number;
+  /**
+   * The highest place for a camera at `eye`, in a hall or just before its door, while its vehicle at `at` is in the level way in
+   * front of that door (or `left` it already); undefined: the camera is free.
+   */
+  doorLimit(at: Vector3, eye: Vector3, left: boolean): number | undefined;
 }
 
 const boundsOf = (points: readonly Vec2[]) => ({
@@ -159,15 +170,23 @@ export class Garages implements Underground {
       const box = boundsOf([...openings.flat(), ...garage.floors.flatMap((f) => world(ringOf(f.outline)))]);
       const level = hasLevelWay(garage);
       const outlines = outlinesOf(garage);
+      const halls: Slot['halls'] = level ? garage.floors.map((f, i) => {
+        const outline = outlines.of[i]!;
+        const ring = world(outlines.rings[outline]!);
+        return { ring, outline, box: boundsOf(ring), low: garage.height - f.depth, roof: garage.height - f.depth + f.clear + ROOF };
+      }) : [];
       // (a level way in follows the ground also between its corners)
       const middles = level ? openings.flatMap((ring) => ring.map(([x, z], i): Vec2 => [(x + ring[(i + 1) % ring.length]![0]) / 2, (z + ring[(i + 1) % ring.length]![1]) / 2])) : [];
       const lamps = garage.floors.flatMap((f) => (f.lamps ?? []).map((y) => [y, garage.height - f.depth + f.clear] as const));
       return {
-        halls: level ? garage.floors.map((f, i) => {
-          const outline = outlines.of[i]!;
-          const ring = world(outlines.rings[outline]!);
-          return { ring, outline, box: boundsOf(ring), low: garage.height - f.depth, roof: garage.height - f.depth + f.clear + ROOF };
-        }) : [],
+        halls,
+        doors: garage.ramps.flatMap((way) => {
+          if (way.kind !== 'level') return [];
+          const [[x, z], [fx, fz]] = [toWorld(...way.to), toWorld(...way.from)];
+          const length = Math.hypot(fx - x, fz - z);
+          const { ring, low } = halls[way.floor]!;
+          return [{ x, z, ux: (fx - x) / length, uz: (fz - z) / length, length, half: way.width / 2, hall: ring, low, ceiling: low + garage.floors[way.floor]!.clear }];
+        }),
         garage, openings, edge: [...openings.flat(), ...middles], material: garageMaterial(lamps, this.shared), age: 0, hole: boundsOf(openings.flat()),
         x: (box.minX + box.maxX) / 2, z: (box.minZ + box.maxZ) / 2,
         box: { ...box, minY: garage.height - Math.max(...garage.floors.map((f) => f.depth)) - 1 },
@@ -585,8 +604,22 @@ export class Garages implements Underground {
     to.set(at.x, y, at.z);
   }
 
-  sight(from: Vector3, to: Vector3): number {
-    const s = this.at(from.x, from.z);
+  doorLimit(at: Vector3, eye: Vector3, left: boolean): number | undefined {
+    for (const s of this.slots) for (const d of s.doors) {
+      const out = (p: Vector3): number => (p.x - d.x) * d.ux + (p.z - d.z) * d.uz;
+      const inWay = (p: Vector3): boolean => Math.abs((p.z - d.z) * d.ux - (p.x - d.x) * d.uz) <= d.half;
+      // (a little of the hall too: no gap between its ceiling and the way)
+      if (!left && !(inWay(at) && out(at) > -0.5 && out(at) <= d.length && at.y > d.low - BELOW && at.y < d.ceiling)) continue;
+      const before = out(eye);
+      if (before >= BEFORE_DOOR || !(before > 0 ? inWay(eye) : insideRings([d.hall], eye.x, eye.z))) continue;
+      const room = Math.max(0, before / BEFORE_DOOR);
+      return d.ceiling - UNDER_CEILING + (UNDER_CEILING * room) / (1 - room);
+    }
+    return undefined;
+  }
+
+  sight(from: Vector3, to: Vector3, near = from): number {
+    const s = this.at(near.x, near.z);
     const length = from.distanceTo(to);
     if (!s || length < 1e-6) return 1;
     this.ray.origin.copy(from);

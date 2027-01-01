@@ -237,6 +237,35 @@ for (const [name, ground] of GROUNDS) test(`a level way in at ${name}: a car dri
   assert.ok(Math.abs(s.d.car.position.y - s.terrain(x, z)) < 0.05);
 });
 
+for (const [name, ground] of GROUNDS) test(`a level way in at ${name}: the camera comes through the door behind the vehicle, not over the roof`, () => {
+  for (const kind of ['car', 'bike', 'kart'] as const) for (const speed of [2, 5, 12]) {
+    const s = scene(HILL_HALLS, ground);
+    s.d.kind = kind;
+    const v = s.d.vehicle;
+    const [[ax, az], [bx, bz]] = [s.toWorld(10, 12), s.toWorld(60, 12)];
+    s.garages.hidesTerrain(ax, az);
+    v.place(ax, az, Math.atan2(ax - bx, az - bz), s.g.height - 9.8);
+    let last: Vector3 | undefined;
+    for (let n = 0; n < 60 * 40 && s.toLocal(v.position.x, v.position.z)[0] < 55; n++) {
+      v.update(1 / 60, { throttle: v.speed < speed ? 0.6 : -0.1, steer: 0, handbrake: false, lean: 0 });
+      const c = s.d.camera(1 / 60);
+      const p = v.drawn.position;
+      const x = s.toLocal(p.x, p.z)[0];
+      const where = `${kind}, ${speed} m/s, at ${x.toFixed(1)}`;
+      const eye = new Vector3(c.x, c.y, c.z);
+      const [ex] = s.toLocal(c.x, c.z);
+      if (ex < 30) assert.ok(c.y < s.g.height - 10 + 2.15, `the camera is ${(c.y - s.g.height + 10).toFixed(2)} m over the floor of the hall: ${where}`);
+      // (the wheels too: over the edge of the roof one saw only the top of the car)
+      for (const up of [0.2, 1]) assert.equal(s.garages.sight(eye, new Vector3(p.x, p.y + up, p.z)), 1, `hidden: ${where}`);
+      const way = eye.sub(p);
+      // (from the last metres of the hall on)
+      if (last && x > 28) assert.ok(way.distanceTo(last) < 0.12, `the camera jumps by ${way.distanceTo(last).toFixed(2)} m: ${where}`);
+      last = way;
+    }
+    assert.ok(s.toLocal(v.position.x, v.position.z)[0] >= 55);
+  }
+});
+
 for (const [name, ground] of GROUNDS) test(`a level way in at ${name}: one sees out only through the door`, () => {
   const s = scene(HILL_HALLS, ground);
   const all = spots(s.g);
