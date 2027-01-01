@@ -10,20 +10,21 @@
  *
  * Extra objects can be many: their areas come and go with the players, and only the nearest to one of them are drawn, as many as
  * `BUDGET` allows. A preview is never solid, and `previews = false` hides all of them (races). The player's own objects
- * (`setOwn`, the plugin of try-object.ts) are previews too. One of these can stand for an extra object (`insteadOf`):
- * while it is drawn, that one is neither drawn nor solid (`covered`). This is asked each time, never kept, so it ends at
- * once when a race begins, and it does not matter which of the two comes first.
+ * (`setOwn`, the plugin of try-object.ts) are previews too. One of these can stand for an extra object, which it names
+ * (`insteadOf`) or which is a building mostly under it (`hidesBuildings`): while it is drawn, that one is neither drawn
+ * nor solid (`covered`). This is asked each time, never kept, so it ends at once when a race begins, and it does not
+ * matter which of the two comes first.
  *
  * A landmark never stops the game: one whose files are missing or not good is told on the console once and never asked
  * for again, and the plain buildings or the simple shapes stay.
  */
 import { Box3, Group, Mesh, MeshLambertMaterial, Vector3 } from 'three';
 import { isSlug } from '../../tools/lib/slug.ts';
-import { HEIGHTS, isCollisionShape, KINDS, LV95, MAX_SHAPES, type ClearedPlace, type CollisionShape, type ObjectFile, type ObjectPlace } from '../../tools/object/standard.ts';
+import { HEIGHTS, isCollisionShape, KINDS, LV95, MAX_SHAPES, type ClearedPlace, type CollisionShape, type ModelKind, type ObjectFile, type ObjectPlace } from '../../tools/object/standard.ts';
 import { garageKey } from '../../tools/object/garage-format.ts';
 import type { SeenObject } from './arrive-beside.ts';
 import { insideModel } from './building-plans.ts';
-import type { ObjectGround } from './buildings-under.ts';
+import { groundReach, mostlyUnder, type ObjectGround } from './buildings-under.ts';
 import type { CollisionWorld } from './collider.ts';
 import { LastEyes, nearestEye, type Eye } from './eyes.ts';
 import { fetchExtraModel, ObjectAreas, type CheckedObject, type ExtraObject, type ExtraObjects, type PluginObject } from './extra-objects.ts';
@@ -82,6 +83,8 @@ export const BUDGET: Readonly<ModelCost> = { objects: 100, triangles: 600_000, p
 const EXTRA_LOADS = 3;
 /** In the console. */
 const EXTRA = 'extra objects';
+/** The extra objects that are buildings: an own object that hides the buildings under it hides these too, and no bench, fountain or garden. */
+const BUILDINGS: ReadonlySet<ModelKind> = new Set<ModelKind>(['landmark', 'structure']);
 /** The area of the player's own objects (no area of a host has this name). */
 const OWN = 'own';
 /** The extra objects are chosen again when the player has moved this far, m. */
@@ -170,6 +173,8 @@ export class LandmarkLayer {
   known = false;
   /** Whether previews are shown. */
   previews = true;
+  /** The garages that the host allows to open, by id or key (garages.ts `allow`). */
+  garagesAllowed: 'all' | readonly string[] = 'all';
   /** The buildings of the map that are gone, whether the model is there or not. */
   cleared: readonly BuildingBox[] = [];
   private pitches: readonly BuildingBox[] = [];
@@ -177,10 +182,12 @@ export class LandmarkLayer {
   private readonly areas: ObjectAreas | undefined;
   /** The player's own objects that `setOwn` gave, until they are taken over. */
   private nextOwn: readonly PluginObject[] | undefined;
-  /** Those of the player's own objects that stand for an extra object. */
+  /** Those of the player's own objects that can stand for an extra object: they name one, or are `hiders`. */
   private standIns: readonly Item[] = [];
-  /** Those of them that hide the plain buildings that they stand on. */
-  private hiders: readonly Item[] = [];
+  /** Those of the player's own objects that hide the buildings that they stand on. */
+  private hiders: ReadonlySet<Item> = new Set();
+  /** Whether an extra object is mostly under a hider, by the places of the two: measured once for each pair. */
+  private readonly under = new WeakMap<ObjectGround, WeakMap<ObjectGround, boolean>>();
   /** The extra objects whose model could not be shown: not asked for again. */
   private readonly failed = new Set<string>();
   /** Those whose ground could not be read, now or there: told once. */
@@ -298,8 +305,8 @@ export class LandmarkLayer {
       return false;
     });
     this.addExtras(OWN, [...next.values()].map((entry) => ({ entry })));
-    this.standIns = this.items.filter((i) => i.extra?.area === OWN && i.extra.entry.insteadOf !== undefined);
-    this.hiders = this.items.filter((i) => i.extra?.area === OWN && i.extra.entry.hidesBuildings && !i.extra.replaces.length);
+    this.hiders = new Set(this.items.filter((i) => i.extra?.area === OWN && i.extra.entry.hidesBuildings && !i.extra.replaces.length));
+    this.standIns = this.items.filter((i) => i.extra?.area === OWN && (i.extra.entry.insteadOf !== undefined || this.hiders.has(i)));
   }
 
   private findGarages(): void {
@@ -310,23 +317,44 @@ export class LandmarkLayer {
 
   /**
    * The garages that are there now: of the extra objects of the host from the moment that they are in the list, as what is
-   * solid of them, and of the player's own ones while they are drawn. One that is being moved has none.
+   * solid of them, and of the player's own ones while they are drawn. One that is being moved has none. That of an extra
+   * object under a hider goes only when the one of the hider can open in its place.
    */
   garages(): readonly ObjectsGarage[] {
-    if (!this.withGarage.length) return NONE;
-    return this.withGarage.flatMap((item) => {
-      const { entry, area, given } = item.extra!;
-      const moves = area === OWN && !!given && !samePlace(given, entry.place);
-      if (!entry.garage || moves || entry.place.height === undefined || this.hidden(item) || (area === OWN && !(isModel(item.state) && item.state.root.visible))) return [];
-      let made = this.made.get(entry);
-      if (!made) this.made.set(entry, (made = { id: item.id, key: garageKey(entry)!, garage: garageOf(item.id, entry.garage, entry.place) }));
-      return [made];
-    });
+    return this.withGarage.length ? this.withGarage.flatMap((item) => (this.hidden(item, true) || (item.extra!.area === OWN && !isDrawn(item)) ? [] : (this.garageAt(item) ?? []))) : NONE;
   }
 
-  /** Whether an object of the player's own is drawn in the place of this extra object, or is about to be again: then it is neither drawn nor solid. */
-  private covered({ id, extra }: Item): boolean {
-    return this.previews && !!extra && extra.area !== OWN && this.standIns.some((s) => s.extra!.entry.insteadOf === id && isModel(s.state) && (s.state.root.visible || (!!s.asks && (s.state.holds ?? 0) > performance.now())));
+  /** The garage of an object where it stands; undefined: it has none, or none now, because it is being moved. */
+  private garageAt({ id, extra }: Item): ObjectsGarage | undefined {
+    const { entry, area, given } = extra!;
+    if (!entry.garage || entry.place.height === undefined || (area === OWN && given && !samePlace(given, entry.place))) return undefined;
+    let made = this.made.get(entry);
+    if (!made) this.made.set(entry, (made = { id, key: garageKey(entry)!, garage: garageOf(id, entry.garage, entry.place) }));
+    return made;
+  }
+
+  /** Whether the garage of this object can be open now: also the host allows it. */
+  private opensGarage(item: Item): boolean {
+    const garage = this.garageAt(item);
+    return !!garage && (this.garagesAllowed === 'all' || this.garagesAllowed.includes(garage.id) || this.garagesAllowed.includes(garage.key));
+  }
+
+  /** Whether this own object takes the place of an extra object while it is drawn; `garage`: also of its garage. */
+  private standsFor(own: Item, { id, extra }: Item, garage: boolean): boolean {
+    const { entry, ground } = own.extra!;
+    if (entry.insteadOf === id) return true;
+    const there = extra!.ground;
+    if (!BUILDINGS.has(extra!.entry.kind) || !this.hiders.has(own) || Math.hypot(there.x - ground.x, there.z - ground.z) >= groundReach(there) + groundReach(ground)) return false;
+    let known = this.under.get(ground);
+    if (!known) this.under.set(ground, (known = new WeakMap()));
+    let under = known.get(there);
+    if (under === undefined) known.set(there, (under = mostlyUnder(there, ground)));
+    return under && (!garage || this.opensGarage(own));
+  }
+
+  /** Whether an object of the player's own is drawn in the place of this extra object, or is about to be again: then it is neither drawn nor solid. `garage`: whether its garage is gone too. */
+  private covered(item: Item, garage = false, among = this.standIns): boolean {
+    return this.previews && !!item.extra && item.extra.area !== OWN && among.some((s) => holdsPlace(s) && this.standsFor(s, item, garage));
   }
 
   /**
@@ -334,8 +362,9 @@ export class LandmarkLayer {
    * of buildings are drawn. Returns the plain buildings of each: they stay out of the picture, as with its own model.
    */
   hideCovered(): (readonly BuildingBox[])[] {
-    if (!this.standIns.length) return [];
-    const covered = this.items.filter((i) => this.covered(i));
+    const active = this.standIns.filter(holdsPlace);
+    if (!active.length) return [];
+    const covered = this.items.filter((i) => this.covered(i, false, active));
     for (const { state, shapes } of covered) {
       if (isModel(state)) state.root.visible = false;
       if (shapes) shapes.visible = false;
@@ -350,7 +379,7 @@ export class LandmarkLayer {
 
   /** The places where the plain buildings are not drawn now, because an own object that hides them is. */
   hidingGrounds(): readonly ObjectGround[] {
-    return this.hiders.length ? this.hiders.filter((i) => isModel(i.state) && i.state.root.visible).map((i) => i.extra!.ground) : [];
+    return [...this.hiders].filter(isDrawn).map((i) => i.extra!.ground);
   }
 
   /** The place that an own object covers; undefined: it is not drawn now. */
@@ -458,8 +487,11 @@ export class LandmarkLayer {
       const [y, height] = [base(), Math.max(...collision.map((s) => s.height))];
       if (y !== undefined && !(extra && height < LOW)) tops.push(y + height);
     }
-    for (const { id, root, replaces, ground } of this.ready)
-      if (replaces.length && !ground && (replaces.some((b) => inBox(b, x, z)) || originOf(id))) tops.push(new Box3().setFromObject(root).max.y, ...replaces.flatMap((b) => plainTop(b.x, b.z) ?? []));
+    for (const l of this.ready) {
+      const { id, root, replaces, ground } = l;
+      // (of one that another one stands for now only the plain buildings count: they stay solid)
+      if (replaces.length && !ground && (replaces.some((b) => inBox(b, x, z)) || originOf(id))) tops.push(...(this.isCovered(l) ? [] : [new Box3().setFromObject(root).max.y]), ...replaces.flatMap((b) => plainTop(b.x, b.z) ?? []));
+    }
     return tops.length ? Math.max(...tops) : undefined;
   }
 
@@ -587,8 +619,8 @@ export class LandmarkLayer {
     this.dropShapes(item);
   }
 
-  private hidden(item: Item): boolean {
-    return (!this.previews && item.extra?.entry.state === 'preview') || this.covered(item);
+  private hidden(item: Item, garage = false): boolean {
+    return (!this.previews && item.extra?.entry.state === 'preview') || this.covered(item, garage);
   }
 
   /** A landmark that replaces nothing: puts it on the ground, and draws its shapes while its model is not there. */
@@ -775,7 +807,7 @@ export class LandmarkLayer {
     }
     this.items = [];
     this.standIns = [];
-    this.hiders = [];
+    this.hiders = new Set();
     this.root.removeFromParent();
   }
 }
@@ -792,6 +824,9 @@ function rankOf({ extra }: Item): number {
   return (extra.entry.reality?.outside ?? 'real') === 'real' ? 2 : 3;
 }
 const isModel = (state: Item['state']): state is Landmark => !!state && state !== 'failed' && !(state instanceof AbortController);
+const isDrawn = ({ state }: Item): boolean => isModel(state) && state.root.visible;
+/** An own object is drawn, or it was moved and is about to be again. */
+const holdsPlace = (i: Item): boolean => isDrawn(i) || (isModel(i.state) && !!i.asks && (i.state.holds ?? 0) > performance.now());
 const waitsForGround = ({ state }: Item): boolean => isModel(state) && state.ground === 'waits';
 
 async function readExtra(entry: ExtraObject, signal: AbortSignal): Promise<{ place: ObjectPlace; root: Group; cost: ModelCost }> {

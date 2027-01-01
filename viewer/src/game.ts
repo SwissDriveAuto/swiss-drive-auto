@@ -76,6 +76,7 @@ import { type AddressTiles, lv95Of, yawOf } from './location.ts';
 import { TouchControls } from './touch-controls.ts';
 import { gameLocale, saveLanguage, storedLanguage, t, useLocale } from './locale.ts';
 import type { Locale } from './i18n.ts';
+import { garageVisitors } from './people.ts';
 import { playingMode, PluginHost, type TeleportTarget } from './plugins.ts';
 import type { SweepItem } from './benchmark-report.ts';
 import { still } from './still.ts';
@@ -833,8 +834,8 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     raceArea,
     useWorld(w) {
       scenery = worldPkg = w;
-      w.garages?.allow(garagesAllowed);
-      if (w.garages) w.garages.people = () => seats.flatMap((s) => (s.driving?.active ? s.driving.vehicle.position : (s.walker?.position ?? [])));
+      w.allowGarages(garagesAllowed);
+      if (w.garages) w.garages.people = () => garageVisitors(seats, game.races);
     },
     useWalker: (w) => void (seat.walker = w),
     useAddresses: (tiles) => void (addressTiles = tiles),
@@ -1212,7 +1213,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     openGarages(which) {
       if (which) {
         garagesAllowed = which;
-        worldPkg?.garages?.allow(which);
+        worldPkg?.allowGarages(which);
       }
       return worldPkg?.garages?.list ?? [];
     },

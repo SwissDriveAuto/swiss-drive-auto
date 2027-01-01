@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { BoxGeometry } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { buildingBoxes, buildingPlan, type TileBuilding } from './building-plans.ts';
-import { shareUnder, type ObjectGround } from './buildings-under.ts';
+import { mostlyUnder, shareUnder, type ObjectGround } from './buildings-under.ts';
 
 /** The share under the object of a building made of blocks: the middle x, z and the size w, d of each. */
 function share(blocks: readonly (readonly [number, number, number, number])[], g: Partial<ObjectGround> = {}): number | undefined {
@@ -58,4 +58,19 @@ test('a building without a roof or a floor counts by its outline, and one that i
   const b: TileBuilding = { id: 'b', walls: [0, 8], roofs: [0, 0] };
   about(shareUnder(() => buildingPlan(g, undefined, b), buildingBoxes(g, undefined, [b]), 0, { x: 5, z: 0, width: 10, length: 10, heading: 0 }), 0.5);
   assert.equal(share([[0, 0, 0, 0]]), undefined);
+});
+
+test('an object is mostly under another one: more than half of its rectangle, however both are turned', () => {
+  const g = (x: number, z: number, width: number, length: number, heading = 0): ObjectGround => ({ x, z, width, length, heading });
+  for (const heading of [0, 30, 90, 200]) {
+    assert.ok(mostlyUnder(g(0, 0, 20, 12, heading), g(0, 0, 20, 12, heading)), 'the same place');
+    assert.ok(mostlyUnder(g(0, 0, 4, 4, heading), g(0, 0, 40, 40)), 'a small one under a large one');
+    assert.ok(!mostlyUnder(g(0, 0, 40, 40, heading), g(0, 0, 4, 4)), 'a large one under a small one');
+  }
+  assert.ok(mostlyUnder(g(4, 0, 10, 10), g(0, 0, 10, 10)));
+  assert.ok(!mostlyUnder(g(6, 0, 10, 10), g(0, 0, 10, 10)));
+  assert.ok(!mostlyUnder(g(10, 0, 10, 10), g(0, 0, 10, 10)), 'wall to wall');
+  // (narrow ones, from the south-west to the north-east)
+  assert.ok(mostlyUnder(g(8, -8, 2, 10, 45), g(0, 0, 4, 40, 45)));
+  assert.ok(!mostlyUnder(g(8, -8, 2, 10, 45), g(0, 0, 4, 40, 315)));
 });

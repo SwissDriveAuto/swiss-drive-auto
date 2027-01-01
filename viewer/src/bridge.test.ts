@@ -119,7 +119,7 @@ describe('bridge edges', () => {
       }
     });
 
-    it('change no height and stop no vehicle', () => {
+    it('change no height, and the circles of a body meet no guardrail of a road there (path-rails.test.ts: what holds a vehicle)', () => {
       const roads = new RoadNetwork([narrow()]);
       assert.ok(roads.pathDecks('')[0]!.rails.length);
       for (const side of [-1, 1]) assert.equal(roads.railPush(side, 10, 0, 0.9), undefined);
@@ -159,6 +159,66 @@ describe('bridge edges', () => {
             const top = ray.intersectObject(mesh)[0]!.point.y - at('y');
             assert.ok(top > 0.03 && top < 0.04, `${top} m over the line`);
           }
+    });
+
+    it('have planks over the strip of road of the package where the cross-fall changes', () => {
+      // (the package divides it in four: from one end to the other it would be up to 4 cm off)
+      const [ext, length, bank] = [1.55, 20, 0.025];
+      const roads = new RoadNetwork([narrow({ width: 2.2, points: [0, 10, 0, 0, 10, length], profile: [0, 10, -bank, length, 10, bank] })]);
+      const point = (side: number, z: number) => new Vector3(side * ext, 10 + side * ext * bank * ((2 * z) / length - 1), z);
+      for (const detail of [true, false]) {
+        const mesh = new Group().add(...pathBridgeMeshes(roads.pathDecks('').map((p) => ({ ...p, rails: [] })), detail));
+        mesh.updateMatrixWorld();
+        for (let k = 0; k < 4; k++) {
+          const [z0, z1] = [(k * length) / 4, ((k + 1) * length) / 4];
+          const [a, b, c, d] = [point(1, z0), point(-1, z0), point(-1, z1), point(1, z1)];
+          for (const tri of [[a, b, c], [a, c, d]]) for (const [u, v, w] of [[0.4, 0.3, 0.3], [0.2, 0.6, 0.2], [0.25, 0.25, 0.5], [0.45, 0.1, 0.45]]) {
+            const at = new Vector3().addScaledVector(tri[0]!, u!).addScaledVector(tri[1]!, v!).addScaledVector(tri[2]!, w!);
+            const top = new Raycaster(new Vector3(at.x, 30, at.z), new Vector3(0, -1, 0)).intersectObject(mesh)[0]!.point.y - at.y;
+            assert.ok(top > 0.03 && top < 0.045, `${top} m over the line at ${at.x}, ${at.z}`);
+          }
+        }
+      }
+    });
+
+    it('keep whole planks and a whole block at their ends where the cross-fall changes much', () => {
+      // (the strip of the package has pieces of about 7 cm here)
+      const roads = new RoadNetwork([narrow({ points: [0, 10, 0, 0, 10, 1.5], profile: [0, 10, 0, 1.5, 10, 0.4] })]);
+      const [planks, rest] = pathBridgeMeshes(roads.pathDecks(''), true).map((m) => m.geometry.getAttribute('position'));
+      const gaps = new Set<number>();
+      const color = pathBridgeMeshes(roads.pathDecks(''), true)[0]!.geometry.getAttribute('color');
+      for (let i = 0; i < planks!.count; i += 4) if (color.getX(i) < 0.1) gaps.add(Math.round(planks!.getZ(i) * 10));
+      assert.equal(gaps.size, 5, 'six planks');
+      let foot = 0;
+      for (let i = 0; i < rest!.count; i++) if (rest!.getZ(i) < 0.7 && rest!.getY(i) < 9.3) foot = Math.max(foot, rest!.getZ(i));
+      assert.ok(Math.abs(foot - 0.4) < 0.01, `a block of ${foot} m`);
+    });
+
+    it('have no two posts close together where a short piece of the railing lies between two others', () => {
+      // (a knot of the profile 18 cm before a corner of the line)
+      const roads = new RoadNetwork([narrow({ points: [0, 10, -6, 0, 10, 0, 0.1, 10, 6], profile: [0, 10, 0, 5.82, 10, 0.001, 12, 10, 0] })]);
+      const paths = roads.pathDecks('');
+      assert.ok(paths.flatMap((p) => p.rails).some(({ a, b }) => Math.hypot(b.x - a.x, b.z - a.z) < 0.2), 'there is a short piece');
+      const p = pathBridgeMeshes(paths, true)[1]!.geometry.getAttribute('position');
+      const feet = new Set<number>();
+      for (let i = 0; i < p.count; i++) if (p.getX(i) > 1.05 && Math.abs(p.getY(i) - 9.7) < 0.01) feet.add(Math.round(p.getZ(i) * 100) / 100);
+      const edges = [...feet].sort((a, b) => a - b);
+      const posts = edges.filter((z, i) => i === 0 || z - edges[i - 1]! > 0.1);
+      assert.equal(posts.length, 8);
+      for (let i = 1; i < posts.length; i++) assert.ok(posts[i]! - posts[i - 1]! > 1.5 && posts[i]! - posts[i - 1]! < 1.9, `posts at ${posts}`);
+    });
+
+    it('keep the railing of a short rest that the roads around them leave', () => {
+      const street = (z: number): RoadCentreline => ({ ...deck([-20, 10, z, 20, 10, z], 5), carried: false });
+      const channel = { points: [0, 10, -1.25, 0, 10, 1.25], profile: undefined };
+      const oneEnd = new RoadNetwork([narrow(channel), street(2.75)]).pathDecks('')[0]!;
+      const bothEnds = new RoadNetwork([narrow(), street(-3.5), street(3.5)]).pathDecks('')[0]!;
+      for (const { slabs, rails } of [oneEnd, bothEnds]) {
+        const along = slabs.reduce((sum, [a, , , d]) => sum + d.z - a.z, 0);
+        assert.ok(along > 1 && along < 2.1, `${along} m of planks`);
+        // (up to 0.3 m from each road the way is open)
+        for (const side of [1, -1]) assert.ok(rails.filter((r) => Math.sign(r.a.x) === side).reduce((sum, { a, b }) => sum + b.z - a.z, 0) > 0.5, 'a railing on each side');
+      }
     });
 
     it('go on without a wall across the deck where two pieces meet', () => {

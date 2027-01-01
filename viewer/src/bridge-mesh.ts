@@ -38,8 +38,9 @@ const PLANK = 0.24;
 const GAP = 0.018;
 /** The planks lie just over the strip of road that the package draws there (at +3 cm), and hide it. */
 const PLANK_TOP = 0.036;
-/** Most m from one post of the railing to the next, and its height over the deck. */
+/** Most m from one post of the railing to the next, how wide a post is, and the height of the railing over the deck. */
 const POST_EVERY = 1.9;
+const POST_WIDTH = 0.07;
 const PATH_RAIL = 1.02;
 /** The block of concrete that carries the end of a deck on the bank: how far down it goes and how far under the deck, m. */
 const SILL = 0.75;
@@ -114,7 +115,8 @@ class Faces {
   geometry(): BufferGeometry {
     const corners = this.count * 4;
     const index = corners > 65535 ? new Uint32Array(this.count * 6) : new Uint16Array(this.count * 6);
-    const same = (a: number, b: number) => [0, 1, 2].every((i) => this.positions[a * 3 + i] === this.positions[b * 3 + i]);
+    const p = this.positions;
+    const same = (a: number, b: number) => p[a * 3] === p[b * 3] && p[a * 3 + 1] === p[b * 3 + 1] && p[a * 3 + 2] === p[b * 3 + 2];
     let i = 0;
     for (let k = 0; k < corners; k += 4)
       for (const [b, c] of [[k + 1, k + 2], [k + 2, k + 3]] as const) {
@@ -134,12 +136,19 @@ class Faces {
 }
 
 /** Where an edge begins or ends, and across what: two pieces that share it go on without a gap. */
-const joint = (p: EdgePoint): string => `${p.x} ${p.y} ${p.z} ${p.nx} ${p.nz}`;
+const joint = (p: EdgePoint): string => {
+  let key = joints.get(p);
+  if (key === undefined) joints.set(p, (key = `${p.x} ${p.y} ${p.z} ${p.nx} ${p.nz}`));
+  return key;
+};
+/** (each corner is asked for several times, and writing its numbers takes long) */
+const joints = new WeakMap<EdgePoint, string>();
 
 /** Which ends of a piece from a to b are open: no other piece ends or begins there, and it is not one of those in `on`, where a piece of another batch does. */
 function openEnds(pieces: readonly (readonly [EdgePoint, EdgePoint])[], on: readonly EdgePoint[] = []): (a: EdgePoint, b: EdgePoint) => number {
-  const starts = new Set([...pieces.map(([a]) => joint(a)), ...on.map(joint)]);
-  const ends = new Set([...pieces.map(([, b]) => joint(b)), ...on.map(joint)]);
+  const further = on.map(joint);
+  const starts = new Set([...pieces.map(([a]) => joint(a)), ...further]);
+  const ends = new Set([...pieces.map(([, b]) => joint(b)), ...further]);
   return (a, b) => (ends.has(joint(a)) ? 0 : START) | (starts.has(joint(b)) ? 0 : END);
 }
 
@@ -195,24 +204,58 @@ export function bridgeMesh(bridge: Bridge, detail: boolean) {
 }
 
 /**
- * Draws the strip of a slab from `t` to `u` along it, as the package draws its strip of road there: in two triangles
- * with the diagonal from a to c. In a steep bend they are not in one plane, and the road would stand out of straight planks.
+ * Where a line across a slab lies at the share `k` of the way along it: left, right, and where it crosses the diagonal from a to c.
+ * The package draws its strip of road there in two triangles with that diagonal. In a steep bend they are not in one plane,
+ * and the road would stand out of straight planks by `off`.
  */
-function strip(faces: Faces, [a, b, c, d]: Deck['slabs'][number], t: number, u: number, h: number, colour: readonly [number, number, number]): void {
-  const across = (k: number) => {
-    const [l, r] = [between(a, d, k), between(b, c, k)];
-    const [lx, lz, dx, dz] = [l.x - a.x, l.z - a.z, c.x - a.x, c.z - a.z];
-    const det = (r.x - l.x) * dz - (r.z - l.z) * dx;
-    const v = Math.abs(det) < 1e-9 ? k : Math.min(1, Math.max(0, (lz * dx - lx * dz) / det));
-    const m = between(l, r, v);
-    const w = ((m.x - a.x) * dx + (m.z - a.z) * dz) / (dx * dx + dz * dz || 1);
-    const y = a.y + (c.y - a.y) * w;
-    return { l, r, m: { ...m, y }, off: Math.abs(y - m.y) };
-  };
-  const [p, q] = [across(t), across(u)];
+function across([a, b, c, d]: Deck['slabs'][number], k: number) {
+  const [l, r] = [between(a, d, k), between(b, c, k)];
+  const [lx, lz, dx, dz] = [l.x - a.x, l.z - a.z, c.x - a.x, c.z - a.z];
+  const det = (r.x - l.x) * dz - (r.z - l.z) * dx;
+  const v = Math.abs(det) < 1e-9 ? k : Math.min(1, Math.max(0, (lz * dx - lx * dz) / det));
+  const m = between(l, r, v);
+  const w = ((m.x - a.x) * dx + (m.z - a.z) * dz) / (dx * dx + dz * dz || 1);
+  const y = a.y + (c.y - a.y) * w;
+  return { l, r, m: { ...m, y }, off: Math.abs(y - m.y) };
+}
+
+/** Draws the strip of a slab between two lines across it. */
+function strip(faces: Faces, p: ReturnType<typeof across>, q: ReturnType<typeof across>, h: number, colour: readonly [number, number, number]): void {
   if (Math.max(p.off, q.off) < 0.003) return faces.flat([p.l, p.r, q.r, q.l], h, colour);
   faces.flat([p.l, p.m, q.m, q.l], h, colour);
   faces.flat([p.m, p.r, q.r, q.m], h, colour);
+}
+
+/** Whether two corners are in one place. */
+const meet = (p: EdgePoint, q: EdgePoint): boolean => p === q || (p.x === q.x && p.y === q.y && p.z === q.z);
+
+/** The slabs of one segment in stretches without a hole, with where each begins along its stretch and how long it is in its middle, m. */
+function stretches(slabs: Deck['slabs']) {
+  const out: { slabs: { slab: Deck['slabs'][number]; start: number; length: number }[]; length: number }[] = [];
+  slabs.forEach((slab, i) => {
+    const [a, b, c, d] = slab;
+    const length = Math.max(0.01, Math.hypot(d.x + c.x - a.x - b.x, d.z + c.z - a.z - b.z) / 2);
+    const before = slabs[i - 1];
+    if (!before || !meet(before[3], a) || !meet(before[2], b)) out.push({ slabs: [], length: 0 });
+    const stretch = out.at(-1)!;
+    stretch.slabs.push({ slab, start: stretch.length, length });
+    stretch.length += length;
+  });
+  return out;
+}
+
+/** The railings of bridges of paths, each from end to end: its pieces one after the other, without those that are only a point. */
+function railRuns(paths: readonly PathDeck[]): { a: EdgePoint; b: EdgePoint; length: number; wood: boolean }[][] {
+  const pieces = paths.flatMap((p) => p.rails.map(({ a, b }) => ({ a, b, start: joint(a), end: joint(b), length: Math.hypot(b.x - a.x, b.z - a.z), wood: p.width < STEEL_FROM })));
+  const from = new Map(pieces.map((p) => [p.start, p]));
+  const ends = new Set(pieces.map((p) => p.end));
+  const left = new Set(pieces);
+  // (those that begin nowhere, in a ring, come last)
+  return [...pieces.filter((p) => !ends.has(p.start)), ...pieces].map((first) => {
+    const run = [];
+    for (let p: typeof first | undefined = first; p && left.delete(p); p = from.get(p.end)) if (p.length > 0.01) run.push(p);
+    return run;
+  }).filter((run) => run.length);
 }
 
 /** The bridges of the paths of a road tile, two batches: the planks, and all that carries them with the railings. Offsets and heights as in `bridgeMesh`; the package's own sides are then left out (`showPathSides` in road-material.ts). */
@@ -235,35 +278,52 @@ export function pathBridgeMeshes(paths: readonly PathDeck[], detail: boolean) {
     const to = turned && from === a ? { ...b, nx: a.nx, nz: a.nz } : b;
     faces.beam(from, to, inner, outer, ...rest);
   };
-  for (const { slabs, width } of paths) {
+  for (const { slabs, width } of paths) for (const stretch of stretches(slabs)) {
     const { beam: under } = width < STEEL_FROM ? WOODEN : STEEL;
-    for (const slab of slabs) {
+    const total = stretch.length;
+    let at = 0;
+    /** Draws the part of the deck from `s0` to `s1` m along it, over the slabs that it crosses. */
+    const part = (s0: number, s1: number, h: number, colour: readonly [number, number, number]) => {
+      // (the parts come in order)
+      while (at < stretch.slabs.length - 1 && stretch.slabs[at]!.start + stretch.slabs[at]!.length <= s0) at++;
+      for (let k = at; k < stretch.slabs.length && stretch.slabs[k]!.start < s1; k++) {
+        const { slab, start, length } = stretch.slabs[k]!;
+        const [t, u] = [Math.max(0, (s0 - start) / length), Math.min(1, (s1 - start) / length)];
+        if ((u - t) * length > 1e-3) strip(planks, across(slab, t), across(slab, u), h, colour);
+      }
+    };
+    if (detail) {
+      const count = Math.max(1, Math.round(total / PLANK));
+      const pitch = total / count;
+      const gap = Math.min(GAP, 0.4 * pitch);
+      for (let i = 0; i < count; i++) {
+        part(i * pitch + gap / 2, (i + 1) * pitch - gap / 2, PLANK_TOP, PLANKS[(i * 7 + (i >> 2) * 3) % PLANKS.length]!);
+        // (each gap is a strip of its own: one face under all planks would stand out of them where the deck is twisted in a bend)
+        if (i < count - 1) part((i + 1) * pitch - gap / 2, (i + 1) * pitch + gap / 2, PLANK_TOP - 0.004, PLANK_GAP);
+      }
+    }
+    /** The two corners of the deck `s` m along it. */
+    const cornersAt = (s: number) => {
+      const { slab: [a, b, c, d], start, length } = stretch.slabs.find((p) => s <= p.start + p.length) ?? stretch.slabs.at(-1)!;
+      const t = Math.min(1, (s - start) / length);
+      return [between(a, d, t), between(b, c, t)] as const;
+    };
+    const sill = Math.min(total / 2, SILL_LENGTH);
+    for (const { slab, length } of stretch.slabs) {
       const [a, b, c, d] = slab;
       // (an edge that is one point, in a sharp bend, is no end)
       const ends = left(a, d) | right(b, c);
-      const length = Math.hypot((d.x + c.x - a.x - b.x) / 2, (d.z + c.z - a.z - b.z) / 2);
-      if (detail) {
-        const count = Math.max(1, Math.round(length / PLANK));
-        const half = Math.max(0.3, 0.5 - GAP / 2 * count / length);
-        for (let i = 0; i < count; i++) {
-          const [t, u] = [(i + 0.5 - half) / count, (i + 0.5 + half) / count];
-          strip(planks, slab, t, u, PLANK_TOP, PLANKS[(i * 7 + (i >> 2) * 3) % PLANKS.length]!);
-          // (each gap is a strip of its own: one face under all planks would stand out of them where the deck is twisted in a bend)
-          const next = (i + 1.5 - half) / count;
-          if (i < count - 1) strip(planks, slab, u, next, PLANK_TOP - 0.004, PLANK_GAP);
-        }
-      } else planks.flat(slab, PLANK_TOP, PLANKS[0]!);
+      if (!detail) planks.flat(slab, PLANK_TOP, PLANKS[0]!);
       faces.flat(slab, -0.05, PLANK_UNDERSIDE);
       // (a little short of the face of the block at an end)
-      const short = Math.min(0.2, 0.1 / Math.max(length, 0.01));
+      const short = Math.min(0.2, 0.1 / length);
       for (const [p, q] of [[a, d], [b, c]] as const) {
         // the ends of the planks, and the beam below them
         beam(p, q, -0.03, 0.03, -0.05, PLANK_TOP, PLANKS[2]!, INNER | OUTER | TOP | BOTTOM | ends);
         beam(ends & START ? between(p, q, short) : p, ends & END ? between(p, q, 1 - short) : q, -0.2, -0.04, -0.36, -0.05, under, INNER | OUTER | BOTTOM);
       }
-      const t = Math.min(0.5, SILL_LENGTH / Math.max(length, 0.01));
-      if (ends & START) faces.block(a, b, between(a, d, t), between(b, c, t), -SILL, -0.03, DECK);
-      if (ends & END) faces.block(d, c, between(a, d, 1 - t), between(b, c, 1 - t), -SILL, -0.03, DECK);
+      if (ends & START) faces.block(a, b, ...cornersAt(sill), -SILL, -0.03, DECK);
+      if (ends & END) faces.block(d, c, ...cornersAt(total - sill), -SILL, -0.03, DECK);
     }
   }
   const bare = faces.count;
@@ -277,16 +337,22 @@ export function pathBridgeMeshes(paths: readonly PathDeck[], detail: boolean) {
       if (!detail) continue;
       beam(a, b, 0.01, 0.05, 0.38, 0.46, rail, AROUND | ends);
       beam(a, b, 0.01, 0.05, 0.66, 0.74, rail, AROUND | ends);
-      const length = Math.hypot(b.x - a.x, b.z - a.z);
-      if (length < 0.1) continue;
-      // one at each open end; where the railing goes on, the next piece has it
-      const count = Math.max(1, Math.ceil(length / POST_EVERY));
-      for (let i = 0; i <= count; i++) {
-        if (i === count && !(ends & END)) break;
-        const w = 0.07 / length;
-        const t = Math.min(1 - w, Math.max(0, i / count - w / 2));
-        faces.beam(between(a, b, t), between(a, b, t + w), 0.03, 0.1, -0.3, PATH_RAIL - 0.07, post);
-      }
+    }
+  }
+  if (detail) for (const run of railRuns(paths)) {
+    const length = run.reduce((sum, r) => sum + r.length, 0);
+    if (length < 0.1) continue;
+    // one at each open end; where the railing goes on in the next tile, that one has it
+    const count = Math.max(1, Math.ceil(length / POST_EVERY));
+    const open = rails(run.at(-1)!.a, run.at(-1)!.b) & END;
+    let [k, before] = [0, 0];
+    for (let i = 0; i < count + (open ? 1 : 0); i++) {
+      const at = Math.min(length - POST_WIDTH / 2, Math.max(POST_WIDTH / 2, (length * i) / count));
+      while (k < run.length - 1 && before + run[k]!.length < at) before += run[k++]!.length;
+      const { a, b, length: long, wood } = run[k]!;
+      const p = between(a, b, (at - before) / long);
+      const [dx, dy, dz] = [b.x - a.x, b.y - a.y, b.z - a.z].map((d) => (d / long) * POST_WIDTH / 2) as [number, number, number];
+      faces.beam({ ...p, x: p.x - dx, y: p.y - dy, z: p.z - dz }, { ...p, x: p.x + dx, y: p.y + dy, z: p.z + dz }, 0.03, 0.1, -0.3, PATH_RAIL - 0.07, (wood ? WOODEN : STEEL).post);
     }
   }
   const look = { vertexColors: true, side: DoubleSide } as const;

@@ -1108,6 +1108,8 @@ export class WorldStreamer implements Scenery {
             opts.graphics.glowAtNight(material);
           }
           opts.graphics.adoptBuildings(root);
+          // (the walls of a model reach below the ground, and that may be the ceiling of a garage)
+          for (const mesh of root.children as Mesh<BufferGeometry, MeshLambertMaterial>[]) this.garages?.keepOut(mesh.material, { ramps: true });
           // (the shaders beside the game, where the browser can: they would hold the first frame with it)
           const camera = this.views[0]?.camera;
           if (camera && this.root.parent) await opts.renderer.compileAsync(root, camera, this.root.parent as Scene);
@@ -1877,6 +1879,14 @@ export class WorldStreamer implements Scenery {
     if (this.garages && this.landmarks) this.garages.want(this.landmarks.garages());
   }
 
+  /** Which garages may be open (garages.ts `allow`). */
+  allowGarages(which: 'all' | readonly string[]): void {
+    if (this.landmarks) this.landmarks.garagesAllowed = which;
+    this.garages?.allow(which);
+    // (one that is not allowed any more can leave its place to another one)
+    this.takeGarages();
+  }
+
   /** Garages opened or closed: the walls of the map that are loaded are cut again, and nothing grows in a new opening. */
   private garagesChanged(box: { minX: number; maxX: number; minZ: number; maxZ: number }): void {
     this.goneWalls = this.garages!.goneWalls();
@@ -2179,7 +2189,7 @@ export class WorldStreamer implements Scenery {
    * What is solid does not change: the landmark has the collision of the plain buildings, for everybody, whether its
    * model is there or not.
    *
-   * An extra object that one of the player's own stands for (`insteadOf`) is not shown, and its buildings do not come back.
+   * An extra object that one of the player's own stands for (`insteadOf`, or `hidesBuildings` over it) is not shown, and its buildings do not come back.
    * Last, an object of the player's own can hide the plain buildings that it stands on (`hidesBuildings`): it takes none from a landmark.
    */
   private showLandmarks(): void {
@@ -2187,7 +2197,7 @@ export class WorldStreamer implements Scenery {
     const out = new Map<Item, number[]>();
     for (const l of this.landmarks.ready) {
       // (one on free ground: the layer itself shows it)
-      if (!l.replaces.length || this.landmarks.isCovered(l)) continue;
+      if (!l.replaces.length) continue;
       const found = new Set<number>();
       const there: [Item, number[]][] = [];
       let gone = !!l.ground || (l.rank <= 0 && !this.landmarks.previews);
@@ -2201,7 +2211,8 @@ export class WorldStreamer implements Scenery {
         there.push([it, list.filter((j) => j >= 0)]);
       }
       const show = !gone && found.size === l.replaces.length;
-      l.root.visible = show;
+      // (one that an own object stands for keeps its buildings: no other model comes in its place)
+      l.root.visible = show && !this.landmarks.isCovered(l);
       if (show) for (const [it, list] of there) out.set(it, [...(out.get(it) ?? []), ...list]);
     }
     for (const replaces of this.landmarks.hideCovered())
