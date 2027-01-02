@@ -24,9 +24,9 @@
  *   faces the camera; the side picture turns into the top picture as the
  *   view looks down. Density by distance continues the 3D step's curve
  *   (`treeDensity`), and the cards grow as they thin, so the canopy keeps
- *   its cover. They fade in over the last part of the 3D step (alpha to
- *   coverage, while the 3D trees dither out) and thin out to nothing at the
- *   step's outer radius.
+ *   its cover. In the last part of the 3D step a card is whole until its 3D
+ *   tree is (alpha to coverage, `vtTreeCard`), and they thin out to nothing at
+ *   the step's outer radius.
  */
 import {
   BufferAttribute,

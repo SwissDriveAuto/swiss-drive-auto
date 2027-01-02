@@ -36,12 +36,12 @@
  *   any rank are spread evenly (a jittered grid of a wider spacing), and a
  *   cell far away plants only those, visiting one point per block.
  * - **Density by distance:** the vertex shader keeps a tree only while its
- *   rank is below the density at its distance, growing it in, and makes the
- *   remaining trees larger with distance, so the forest thins out smoothly
- *   without popping. Up to `full` all trees, then (full / distance)²; beyond
+ *   rank is below the density at its distance, and makes the remaining trees
+ *   larger with distance. So that nobody sees one come, more trees than that
+ *   have begun to grow, and each grows slowly (`treeGrowth`). Up to `full` all trees, then (full / distance)²; beyond
  *   the 3D step the cards continue the curve more slowly, (radius /
  *   distance)^IMPOSTOR_FALLOFF, out to the card step's radius. The 3D trees
- *   dither out over the last 15 % of their radius while the cards fade in.
+ *   dither out over the last part of their radius (`BAND`), before whole cards.
  *   Each cell draws only the instances that can be shown (sorted by rank).
  * - **Detail by distance** (tree-near.ts): the trees around the cameras are
  *   gathered from their cells, and each is drawn in the detail that its own
