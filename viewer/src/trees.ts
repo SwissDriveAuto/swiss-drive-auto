@@ -943,8 +943,8 @@ export interface TreeCell {
   rank: number;
   /** Quality of the inputs (the coarser of the terrain and land-cover levels): planted again when finer ones are loaded. */
   detail: number;
-  /** How fine its land cover was (`CellRequest.groundLevel`): only the finest has every single tree, also where the terrain is no finer. */
-  cover: number;
+  /** The land cover it was planted from: only the finest has every single tree, also where the terrain is no finer. */
+  cover: Cover;
   meshes: Mesh[];
   /** When it started to fade in (ms, performance.now), and the rank below which its trees were already shown before (planted again with more ranks: only the new ones fade in). */
   born: number;
@@ -986,8 +986,10 @@ export interface CellRequest {
   box: Box2;
   /** Land cover, finest first; undefined while none is loaded. */
   ground: GroundPiece[] | undefined;
-  /** Level of the coarsest land cover used, and a part of a level more for each finer piece. */
+  /** Level of the coarsest land cover used. */
   groundLevel: number;
+  /** Which quarters have the finest land cover, a bit for each (none without). */
+  fineQuarters?: number;
 }
 
 /** What the trees need from the world streamer. */
@@ -1038,6 +1040,18 @@ export const FADE_MS = 700;
 /** The fade of a cell at time `now`: 0 → 1 over FADE_MS from its birth. */
 export const fadeAt = (born: number, now: number): number => Math.min(1, Math.max(0, (now - born) / FADE_MS));
 
+/** How fine the land cover of a cell is: the level of the coarsest piece, and the quarters that have the finest (bits). */
+interface Cover {
+  level: number;
+  fine: number;
+}
+
+/** Whether `a` has something finer than `b`; what it has lost does not count. */
+const finerCover = (a: Cover, b: Cover): boolean => a.level > b.level || (a.fine & ~b.fine) !== 0;
+
+/** Whether two plantings of a cell come from the same terrain and land cover. */
+const sameInputs = (a: { detail: number; cover: Cover }, b: { detail: number; cover: Cover }): boolean => a.detail === b.detail && a.cover.level === b.cover.level && a.cover.fine === b.cover.fine;
+
 /** Whether a planted tree in `box` stands where `where` is true. */
 function treeWhere(planted: Planted, box: Box2 | undefined, where: (x: number, z: number) => boolean): boolean {
   for (const s of SPECIES) {
@@ -1058,7 +1072,7 @@ function treeWhere(planted: Planted, box: Box2 | undefined, where: (x: number, z
  * when it needs more ranks or finer inputs are loaded, and drops cells out of
  * range. A new cell fades in over FADE_MS; one planted again with more ranks
  * fades in only the new ones; one planted again from finer inputs crossfades
- * with the old planting. The cells are looked up again only when the camera
+ * with the old planting, one fade after the other. The cells are looked up again only when the camera
  * has moved a little, the source has changed or planting is pending; every
  * frame sets the fades and, for a share of the cells, how many trees each
  * draws.
@@ -1073,6 +1087,8 @@ export class CellSet {
   private lastVersion = -1;
   private lastRadius = 0;
   private pending = true;
+  /** When the first cell that waits for the end of its fade can be planted again. */
+  private again = Infinity;
   private frame = 0;
   /** Each cell's draw count is set every this many frames. */
   private readonly stagger: number;
@@ -1081,7 +1097,7 @@ export class CellSet {
   /** Counts the plantings that came, went or were made again. */
   changes = 0;
   /** The cell that is being planted, over as many frames as it needs. */
-  private work: { id: string; box: Box2; rank: number; detail: number; cover: number; trees: Generator<undefined, Planted | undefined> } | undefined;
+  private work: { id: string; box: Box2; rank: number; detail: number; cover: Cover; trees: Generator<undefined, Planted | undefined> } | undefined;
 
   constructor(kind: 'leaf' | 'card', build: (cell: TreeCell) => Mesh[], draw: (cell: TreeCell, near: number) => void, stagger = 1) {
     this.kind = kind;
@@ -1103,12 +1119,13 @@ export class CellSet {
     const busy = !this.goOn(view, t0 + budgetMs);
     let spent = working ? performance.now() - t0 : 0;
     const version = src.version();
-    const refreshed = !busy && (this.pending || version !== this.lastVersion || radius !== this.lastRadius || this.last.moved(eyes, REFRESH_DISTANCE));
+    const refreshed = !busy && (this.pending || now >= this.again || version !== this.lastVersion || radius !== this.lastRadius || this.last.moved(eyes, REFRESH_DISTANCE));
     if (refreshed) {
       this.last.take(eyes);
       this.lastVersion = version;
       this.lastRadius = radius;
       this.pending = false;
+      this.again = Infinity;
       const soon = REFRESH_DISTANCE + PLANT_MARGIN;
       /** How far around an eye the cells are looked up. */
       const around = (e: TreeEye) => radius + soon + Math.hypot(e.ahead.x - e.x, e.ahead.z - e.z);
@@ -1124,7 +1141,8 @@ export class CellSet {
         // the rank needed soon, by the eye that needs the most: as if the camera were already a little closer
         const want = eyes.reduce((rank, e) => Math.max(rank, need(Math.max(0, dist(c.box, e) - soon), Math.max(farDist(c.box, e), farDist(c.box, e.ahead)) + soon)), 0);
         const cell = this.cells.get(c.id);
-        if (!(want > 0) || !c.ground || (cell && !cell.stale && cell.rank >= want && c.groundLevel <= cell.cover && Math.min(c.groundLevel, src.levelOver(c.box)) <= cell.detail)) continue;
+        const cover: Cover = { level: c.groundLevel, fine: c.fineQuarters ?? 0 };
+        if (!(want > 0) || !c.ground || (cell && !cell.stale && cell.rank >= want && !finerCover(cover, cell.cover) && Math.min(c.groundLevel, src.levelOver(c.box)) <= cell.detail)) continue;
         if (spent >= budgetMs) {
           this.pending = true;
           break;
@@ -1132,11 +1150,16 @@ export class CellSet {
         const h = src.heights(c.box);
         if (!h) continue;
         const detail = Math.min(h.level, c.groundLevel);
-        const finer = !cell || detail > cell.detail || c.groundLevel > cell.cover;
+        const finer = !cell || detail > cell.detail || finerCover(cover, cell.cover);
         if (!finer && !cell.stale && cell.rank >= want) continue;
+        // from other inputs it crossfades: not before its last fade is over, or the planting that one still sees would go at once
+        if (cell && !cell.stale && !covered && now < cell.born + FADE_MS && !sameInputs(cell, { detail, cover })) {
+          this.again = Math.min(this.again, cell.born + FADE_MS);
+          continue;
+        }
         const rank = bandTop(Math.max(want, finer ? 0 : cell.rank));
         const trees = planting({ box: c.box, ground: c.ground, heightAt: h.at, maxRank: rank, ...(src.blocked ? { blocked: (x, z) => src.blocked!(x, z) } : {}), ...(edits ? { edits } : {}) });
-        this.work = { id: c.id, box: c.box, rank, detail, cover: c.groundLevel, trees };
+        this.work = { id: c.id, box: c.box, rank, detail, cover, trees };
         if (!this.goOn(view, t0 + budgetMs)) {
           this.pending = true;
           break;
@@ -1204,7 +1227,7 @@ export class CellSet {
 
   /** Cells wait to be planted, or an old planting still fades out. */
   get planting(): boolean {
-    return this.pending || this.leaving.size > 0;
+    return this.pending || this.again < Infinity || this.leaving.size > 0;
   }
 
   /** Builds a cell's meshes and their fade attributes. */
@@ -1233,7 +1256,7 @@ export class CellSet {
   /** A cell planted again: with more ranks from the same inputs, the new one keeps the old one's fade and fades in only its new ranks; from other inputs it crossfades. */
   private replace(old: TreeCell, fresh: TreeCell, now: number, covered?: boolean): void {
     const t = fadeAt(old.born, now);
-    if (!old.stale && fresh.detail === old.detail && fresh.cover === old.cover) {
+    if (!old.stale && sameInputs(fresh, old)) {
       if (t >= 1) fresh.shownRank = old.rank;
       else {
         fresh.born = old.born;
