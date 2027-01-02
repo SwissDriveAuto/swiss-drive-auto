@@ -384,7 +384,7 @@ With this plugin players see an object of their own in the map: they drop a file
 - **Nothing is sent.** The files stay in the IndexedDB of the browser (`yourmap-own-objects`), for the address of the page, at most 20 objects. A host that wants to keep them elsewhere passes an `OwnObjectStore` (`all`, `put`, `remove`).
 - **A GLB alone** gets the name of its file and the size of its model. It may have as much detail as a landmark; the page says when it is more than a normal object may have.
 - **Of a zip** the place is not used: the object stands where it is dropped. It is not solid. A vehicle is refused.
-- **A building** (the kinds `landmark` and `structure`, also a GLB alone with the detail of a landmark) is drawn in the place of the buildings that it stands on, as with `hidesBuildings`. They stay solid. Anything else can stand on a roof, and hides nothing.
+- **A building** (the kinds `landmark` and `structure`, also a GLB alone with the detail of a landmark) is drawn in the place of the buildings that it stands on, as with `hidesBuildings`: the plain ones of the map stay solid, a building object of the host does not. Anything else can stand on a roof, and hides nothing.
 - **Your page must let the game have the drop:** the plugin listens on the game's container, and leaves a drop alone that a listener of yours has already taken (`preventDefault`). A Content Security Policy needs `blob:` in `connect-src` and `img-src`.
 
 ## Languages
