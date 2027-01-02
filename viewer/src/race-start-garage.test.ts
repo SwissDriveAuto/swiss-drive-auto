@@ -180,7 +180,8 @@ test('a start on the ramp of a garage that is not built yet waits for it, alone 
 
 test('ground that never loads does not block a race, and it is waited for once only', async () => {
   for (const together of [false, true]) {
-    const s = await scene({ preview: false, loaded: (x) => x < 638 });
+    let all = false;
+    const s = await scene({ preview: false, loaded: (x) => all || x < 638 });
     const race = { ...s.race, start: ON_LINE };
     if (!together) s.alone();
     const start = async () => assert.ok(together ? s.splitRace.start(race) : await s.races.start(race));
@@ -189,6 +190,10 @@ test('ground that never loads does not block a race, and it is waited for once o
     assert.deepEqual(s.frames(6), [false, false]);
     await start();
     assert.deepEqual(s.frames(1), [false, false]);
+    // it loads after all, before they drive off: nobody drops
+    all = true;
+    assert.deepEqual(s.frames(0.2), [false, false]);
+    assert.ok(s.places()[0]![1]! < GROUND - 1, `on the ramp: ${s.places()[0]![1]}`);
   }
 });
 
@@ -197,7 +202,11 @@ test('a garage that is not built yet holds nobody beside its openings, and nobod
   s.alone();
   assert.ok(await s.races.start(s.race));
   assert.deepEqual(s.frames(1), [false, false], 'the line is on the other side of the hall');
+  // on a bridge over the ramp
+  const v = s.races['host'].driving()!.vehicle.position;
+  v.set(ON_LINE.x, GROUND + 5, ON_LINE.z);
+  assert.deepEqual(s.frames(1), [false, false], 'a bridge');
   s.races.abort('');
-  s.races['host'].driving()!.vehicle.position.set(ON_LINE.x, GROUND, ON_LINE.z);
+  v.set(ON_LINE.x, GROUND, ON_LINE.z);
   assert.deepEqual(s.frames(1), [false, false], 'a free drive');
 });

@@ -331,10 +331,19 @@ export class Garages implements Underground {
     });
   }
 
-  /** Whether a vehicle at the start of a race at (x, z) must wait: the opening there is not built yet, because the ground around it still loads. Not for longer than START_WAIT_MS, each garage once; `now`, ms. */
-  awaited(x: number, z: number, now: number): boolean {
+  /**
+   * Whether a vehicle at the start of a race at (x, y, z), not on a bridge over it, must wait: the opening there is not built yet, because the
+   * ground around it still loads. Not for longer than START_WAIT_MS, each garage once; one that is built after that holds it for a moment, so
+   * that it is placed again. `now`, ms.
+   */
+  awaited(x: number, y: number, z: number, now: number): boolean {
     return this.slots.some((s) => {
-      if (!atOpening(s, x, z) || this.built(s)) return false;
+      if (y > s.garage.height + OVER_HOLE || !atOpening(s, x, z)) return false;
+      if (this.built(s)) {
+        const late = !!s.waited && s.waited.ms >= START_WAIT_MS;
+        delete s.waited;
+        return late;
+      }
       const w = (s.waited ??= { ms: 0, at: now });
       // (after a pause it goes on where it was)
       w.ms += Math.min(now - w.at, 1000);

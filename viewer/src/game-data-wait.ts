@@ -42,7 +42,7 @@ export function makeGameDataWait({ options, container, game, signal, jumps }: Ga
       const seat = seats[i]!;
       const v = active && seat.driving?.active && worldPkg ? seat.driving.vehicle.position : undefined;
       const state = v && worldPkg!.drivableAt(v.x, v.z, i);
-      if (state?.ok && game.races?.onLine(seat.driving!) && worldPkg!.garages?.awaited(v!.x, v!.z, now)) state.ok = false;
+      if (state?.ok && game.races?.onLine(seat.driving!) && worldPkg!.garages?.awaited(v!.x, v!.y, v!.z, now)) state.ok = false;
       seat.dataHold = !!state && !state.ok;
       if (jumps(seat)) {
         waited.add(seat);
