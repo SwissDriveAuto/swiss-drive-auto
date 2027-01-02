@@ -38,9 +38,10 @@
  * - **Density by distance:** the vertex shader keeps a tree only while its
  *   rank is below the density at its distance, and makes the remaining trees
  *   larger with distance. So that nobody sees one come, more trees than that
- *   have begun to grow, and each grows slowly (`treeGrowth`). Up to `full` all trees, then (full / distance)²; beyond
- *   the 3D step the cards continue the curve more slowly, (radius /
- *   distance)^IMPOSTOR_FALLOFF, out to the card step's radius. The 3D trees
+ *   have begun to grow, and each grows slowly (`treeGrowth`). Up to `full`
+ *   all trees, then (full / distance)²; beyond `radius` the curve goes on more
+ *   slowly, (radius / distance)^IMPOSTOR_FALLOFF, out to the card step's
+ *   radius. The 3D trees
  *   dither out over the last part of their radius (`BAND`), before whole cards.
  *   Each cell draws only the instances that can be shown (sorted by rank).
  * - **Detail by distance** (tree-near.ts): the trees around the cameras are
@@ -296,7 +297,9 @@ export const treeDensity = (d: number, b: TreeBudget): number => Math.min(1, beg
 
 /** How much of its size the tree of a rank has at distance d (the shaders compute the same, `DENSITY_GLSL`). */
 export function treeGrowth(d: number, rank: number, b: TreeBudget): number {
-  const grown = (1 - rank / Math.max(begun(d, b), 1e-6)) / (GROWTH[0] + (GROWTH[1] - GROWTH[0]) * past(d, b));
+  const density = begun(d, b);
+  if (rank >= density) return 0;
+  const grown = (1 - rank / density) / (GROWTH[0] + (GROWTH[1] - GROWTH[0]) * past(d, b));
   return Math.min(1, Math.max(0, (1 - rank) / SMALL)) * Math.min(1, Math.max(0, grown));
 }
 
@@ -452,9 +455,12 @@ function* planting(o: PlantOptions): Generator<undefined, Planted | undefined> {
 
 function sortByRank(list: number[]): Float32Array {
   const count = list.length / STRIDE;
-  // the rank and the place in the list in one number: plain numbers are sorted much faster
+  // the rank and the place in the list in one number, since plain numbers are sorted much faster (the bits of positive floats are in the order of the floats)
+  const ranks = new Float32Array(count);
+  for (let i = 0; i < count; i++) ranks[i] = list[i * STRIDE + 5]!;
+  const bits = new Uint32Array(ranks.buffer);
   const order = new Float64Array(count);
-  for (let i = 0; i < count; i++) order[i] = Math.floor(list[i * STRIDE + 5]! * 2 ** 32) * 2 ** 20 + i;
+  for (let i = 0; i < count; i++) order[i] = bits[i]! * 2 ** 20 + i;
   order.sort();
   const arr = new Float32Array(list.length);
   for (let dst = 0; dst < count; dst++) {
@@ -1087,6 +1093,9 @@ export class CellSet {
   update(view: TreeView, radius: number, need: (near: number, far: number) => number, src: TreeSource, budgetMs: number): number {
     const t0 = performance.now();
     const { eyes, now, covered } = view;
+    // a teleport, or another quality: what is in work may not be wanted any more
+    const inWork = this.work?.box;
+    if (inWork && (radius !== this.lastRadius || eyes.every((e) => boxDist(inWork, e) > radius + LOOKAHEAD_MAX + PLANT_MARGIN))) this.giveUp();
     // (nothing else is looked up before the cell in work stands)
     const working = !!this.work;
     const busy = !this.goOn(view, t0 + budgetMs);
@@ -1147,6 +1156,12 @@ export class CellSet {
     }
     for (const l of this.leaving.values()) this.draw(l.cell, this.nearestNeed(l.cell.box, eyes, need));
     return spent;
+  }
+
+  /** The cell in work is not finished; what is needed is looked up again. */
+  private giveUp(): void {
+    this.work = undefined;
+    this.pending = true;
   }
 
   /** Plants the cell in work until `end` (performance.now); false when it is not ready by then. */
@@ -1250,11 +1265,11 @@ export class CellSet {
 
   /** Plants the cells over `box` (all without) again at the next update; with `where`, only those with a tree in the box where it is true. */
   replant(box?: Box2, where?: (x: number, z: number) => boolean): void {
-    // (what is in work started from the old rules)
-    if (this.work) this.pending = true;
-    this.work = undefined;
+    const apart = (b: Box2) => !!box && (b.maxX < box.minX || b.minX > box.maxX || b.maxZ < box.minZ || b.minZ > box.maxZ);
+    // (what is in work there started from the old rules)
+    if (this.work && !apart(this.work.box)) this.giveUp();
     for (const c of this.cells.values()) {
-      if (box && (c.box.maxX < box.minX || c.box.minX > box.maxX || c.box.maxZ < box.minZ || c.box.minZ > box.maxZ)) continue;
+      if (apart(c.box)) continue;
       if (where && !c.stale && !treeWhere(c.planted, box, where)) continue;
       c.stale = true;
       this.pending = true;

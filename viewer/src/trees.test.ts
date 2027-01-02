@@ -139,8 +139,8 @@ const ranks = Array.from({ length: 200 }, (_, i) => (i + 0.5) / 200);
 test('the shaders let a tree grow as treeGrowth says, and it is drawn exactly where treeDensity counts it', () => {
   for (const b of Object.values(TREE_BUDGETS)) {
     const { growth } = shader(b);
-    for (let d = 5; d < b.impostors; d *= 1.07)
-      for (const r of ranks) {
+    for (let d = 5; d < b.impostors * 1.2; d *= 1.07)
+      for (const r of [0, 1e-7, ...ranks]) {
         assert.ok(Math.abs(growth(d, r) - treeGrowth(d, r, b)) < 1e-9, `${d} m, rank ${r}`);
         assert.equal(treeGrowth(d, r, b) > 0, r < treeDensity(d, b), `${d} m, rank ${r}`);
       }
@@ -170,6 +170,29 @@ test('a large cell is planted over several frames, and has the same trees as one
   cells.replant();
   for (let n = 0; n < 1000; n++) cells.update(view, 1000, () => 1, rules, 1e-6);
   assert.equal(cells.cells.get('c')!.planted.broadleaf.length, 0);
+  // but not for a change somewhere else
+  const work = () => (cells as unknown as { work?: object }).work;
+  cells.clear();
+  cells.update(view, 1000, () => 1, src, 1e-6);
+  const begun = work();
+  cells.replant({ minX: 2000, maxX: 2100, minZ: 0, maxZ: 100 });
+  assert.ok(begun && work() === begun);
+  // after a teleport nothing far away is finished first, and at another quality it starts again with what that needs
+  const far = { x: 9000, z: 0 };
+  const there: string[] = [];
+  cells.update({ eyes: [{ ...far, ahead: far }], now: 0 }, 1000, () => 1, { ...src, cellsNear: () => (there.push('looked'), []) }, 1e-6);
+  assert.deepEqual([work(), there.length, cells.cells.size], [undefined, 1, 0]);
+  cells.update(view, 1000, () => 0.1, src, 1e-6);
+  while (cells.planting) cells.update(view, 1200, () => 1, src, 1e-6);
+  assert.equal(cells.cells.get('c')!.rank, 1);
+});
+
+test('the trees of a cell are in the order of their ranks as they are stored', () => {
+  const ground = tile();
+  const box = { minX: 0, maxX: 1000, minZ: 0, maxZ: 1000 };
+  const placed = Array.from({ length: 4000 }, (_, i) => ({ x: (i * 37.0625) % 1000, z: (i * 11.1875) % 1000, species: 'broadleaf' as const }));
+  const list = plantTrees({ box, ground: [{ box, ground }], heightAt: () => 500, edits: { removed: [], placed } })!.broadleaf;
+  for (let i = STRIDE; i < list.length; i += STRIDE) assert.ok(list[i + 5]! >= list[i - STRIDE + 5]!);
 });
 
 test('a tree that comes is small: under 14 pixels high on a screen with 1080 rows', () => {

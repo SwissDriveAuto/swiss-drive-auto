@@ -43,15 +43,16 @@ uniform float vtTreeSolidTo;
 uniform float vtTreeLow;
 float vtTreeShare(float d) {
   float near = pow(vtTreeBudget.x / min(d, vtTreeBudget.y), 2.0);
-  if (vtTreeBudget.z <= 0.0) return near * smoothstep(vtTreeSolidTo, vtTreeSolidTo * ${BAND.toFixed(2)}, d);
+  if (vtTreeBudget.z <= 0.0) return near * (1.0 - smoothstep(vtTreeSolidTo * ${BAND.toFixed(2)}, vtTreeSolidTo, d));
   float far = d <= vtTreeBudget.y ? near : near * pow(vtTreeBudget.y / d, vtTreeBudget.w);
-  return far * smoothstep(vtTreeBudget.z, vtTreeBudget.z * 0.8, d);
+  return far * (1.0 - smoothstep(vtTreeBudget.z * 0.8, vtTreeBudget.z, d));
 }
 // how much of its size the tree of a rank has at the distance d (treeGrowth in trees.ts)
 float vtTreeGrowth(float d, float rank) {
   float t = clamp(d / vtTreeBudget.y - 1.0, 0.0, 1.0);
   float density = vtTreeShare(d) * mix(${EARLY.toFixed(2)}, 1.0, t);
-  return clamp((1.0 - rank) * ${(1 / SMALL).toFixed(2)}, 0.0, 1.0) * clamp((1.0 - rank / max(density, 1e-6)) / mix(${GROWTH[0].toFixed(2)}, ${GROWTH[1].toFixed(2)}, t), 0.0, 1.0);
+  if (rank >= density) return 0.0;
+  return clamp((1.0 - rank) * ${(1 / SMALL).toFixed(2)}, 0.0, 1.0) * clamp((1.0 - rank / density) / mix(${GROWTH[0].toFixed(2)}, ${GROWTH[1].toFixed(2)}, t), 0.0, 1.0);
 }
 // the remaining trees grow with distance: 1.4 × at the radius of the budget, then as their density falls (the canopy keeps its cover)
 float vtTreeScale(float d) {
@@ -60,7 +61,7 @@ float vtTreeScale(float d) {
 }
 // how much of a 3D tree is there, and of its card: one of them is always whole (BAND)
 float vtTreeSolid(float d) {
-  return vtTreeBudget.z > 0.0 ? smoothstep(vtTreeSolidTo, vtTreeSolidTo * ${((1 + BAND) / 2).toFixed(4)}, d) : 1.0;
+  return vtTreeBudget.z > 0.0 ? 1.0 - smoothstep(vtTreeSolidTo * ${((1 + BAND) / 2).toFixed(4)}, vtTreeSolidTo, d) : 1.0;
 }
 float vtTreeCard(float d) {
   return smoothstep(vtTreeSolidTo * ${BAND.toFixed(2)}, vtTreeSolidTo * ${((1 + BAND) / 2).toFixed(4)}, d);
