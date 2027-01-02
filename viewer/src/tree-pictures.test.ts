@@ -73,8 +73,8 @@ const box = { minX: 0, maxX: 800, minZ: 0, maxZ: 800 };
 const src: TreeSource = { cellsNear: () => [{ id: 'c', box, ground: [{ box, ground: wood() }], groundLevel: 5 }], heights: () => ({ at: () => 500, level: 5 }), levelOver: () => 5, version: () => 0 };
 const view = (now: number): TreeView => ({ eyes: [{ x: 400, z: 400, ahead: { x: 400, z: 400 } }], now, covered: true });
 
-test('with such pictures the same trees stand, but only those close by in 3D; the others there throw their shadows', () => {
-  for (const q of ['low', 'high'] as const) for (let d = 0; d < 8000; d += 37) assert.equal(treeDensity(d, PICTURE_BUDGETS[q]), treeDensity(d, TREE_BUDGETS[q]));
+test('with such pictures no tree is missing that stood there without, but only those close by are in 3D; the others there throw their shadows', () => {
+  for (const q of ['low', 'medium', 'high'] as const) for (let d = 0; d < 8000; d += 37) assert.ok(treeDensity(d, PICTURE_BUDGETS[q]) >= treeDensity(d, TREE_BUDGETS[q]), `${q}, ${d} m`);
   const layer = new TreeLayer();
   for (let i = 0; i < 3; i++) layer.update(view(i * 1000), PICTURE_BUDGETS.high, src, Infinity);
   assert.equal(layer.uniforms.vtTreeSolidTo.value, PICTURED);

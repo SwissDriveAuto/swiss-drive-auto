@@ -24,9 +24,9 @@
  *   faces the camera; the side picture turns into the top picture as the
  *   view looks down. Density by distance continues the 3D step's curve
  *   (`treeDensity`), and the cards grow as they thin, so the canopy keeps
- *   its cover. They fade in over the last part of the 3D step (alpha to
- *   coverage, while the 3D trees dither out) and thin out to nothing at the
- *   step's outer radius.
+ *   its cover. In the last part of the 3D step a card is whole until its 3D
+ *   tree is (alpha to coverage, `vtTreeCard`), and they thin out to nothing at
+ *   the step's outer radius.
  */
 import {
   BufferAttribute,
@@ -356,8 +356,7 @@ const VERTEX_BODY = /* glsl */ `
     float vtK = abs(vtTree.w);
     float vtR = vtTree2.x / 6.28318530718;
     float vtD = max(distance(vtTree.xz, vtTreeEye.xz), 1.0);
-    float vtDensity = vtTreeDensity(vtD);
-    float vtGrow = clamp((vtDensity - vtTree2.y) / max(vtDensity * 0.2, 1e-4), 0.0, 1.0);
+    float vtGrow = vtTreeGrowth(vtD, vtTree2.y);
     vec3 vtAxes = vtTreeAxes(vtR) * (vtK * vtGrow * vtTreeScale(vtD) * mix(1.0, vtTree2.z, vtTreeLow));
     // card frames: side height, crown centre height, crown radius (CARD in tree-impostors.ts)
     vec3 vtFrame = vtSpecies > 0.5 ? vec3(${CARD.conifer.height.toFixed(2)}, ${CARD.conifer.crownY.toFixed(2)}, ${CARD.conifer.crownR.toFixed(2)}) : vec3(${CARD.broadleaf.height.toFixed(2)}, ${CARD.broadleaf.crownY.toFixed(2)}, ${CARD.broadleaf.crownR.toFixed(2)});
@@ -377,8 +376,8 @@ const VERTEX_BODY = /* glsl */ `
     #else
       vtTint = vtTreeTint(vtR);
     #endif
-    // faded in where the 3D trees dither out, and with the cell (its new ranks only; out while it is replaced)
-    vtFade = (1.0 - vtTreeSolid(vtD)) * (vtTree2.y < vtCell.y ? 1.0 : abs(vtCell.x));
+    // it goes where a 3D tree stands whole, and comes with the cell (its new ranks only; out while it is replaced)
+    vtFade = vtTreeCard(vtD) * (vtTree2.y < vtCell.y ? 1.0 : abs(vtCell.x));
   }`;
 
 const FRAGMENT_HEAD = /* glsl */ `
@@ -581,7 +580,9 @@ export class ImpostorLayer {
     let j = 0;
     for (let k = 0; k < n; k++) {
       const fromA = j >= c.length || (i < a.length && a[i + 5]! <= c[j + 5]!);
-      list.set((fromA ? a : c).subarray(fromA ? i : j, (fromA ? i : j) + STRIDE), k * STRIDE);
+      const from = fromA ? a : c;
+      const at = fromA ? i : j;
+      for (let s = 0; s < STRIDE; s++) list[k * STRIDE + s] = from[at + s]!;
       if (fromA) i += STRIDE;
       else {
         list[k * STRIDE + 3] = -list[k * STRIDE + 3]!;

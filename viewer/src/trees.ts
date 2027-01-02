@@ -36,12 +36,13 @@
  *   any rank are spread evenly (a jittered grid of a wider spacing), and a
  *   cell far away plants only those, visiting one point per block.
  * - **Density by distance:** the vertex shader keeps a tree only while its
- *   rank is below the density at its distance, growing it in, and makes the
- *   remaining trees larger with distance, so the forest thins out smoothly
- *   without popping. Up to `full` all trees, then (full / distance)²; beyond
- *   the 3D step the cards continue the curve more slowly, (radius /
- *   distance)^IMPOSTOR_FALLOFF, out to the card step's radius. The 3D trees
- *   dither out over the last 15 % of their radius while the cards fade in.
+ *   rank is below the density at its distance, and makes the remaining trees
+ *   larger with distance. So that nobody sees one come, more trees than that
+ *   have begun to grow, and each grows slowly (`treeGrowth`). Up to `full`
+ *   all trees, then (full / distance)²; beyond `radius` the curve goes on more
+ *   slowly, (radius / distance)^IMPOSTOR_FALLOFF, out to the card step's
+ *   radius. The 3D trees
+ *   dither out over the last part of their radius (`BAND`), before whole cards.
  *   Each cell draws only the instances that can be shown (sorted by rank).
  * - **Detail by distance** (tree-near.ts): the trees around the cameras are
  *   gathered from their cells, and each is drawn in the detail that its own
@@ -110,7 +111,7 @@ import { byte, cellular, fbm, hash, tilingTexture } from './procedural.ts';
 import type { Point3Like } from './tiles.ts';
 import { still } from './still.ts';
 import { FAR, LOD_DISTANCE, NearTrees, type NearLook, type NearUniforms } from './tree-near.ts';
-import { BAND, calm, FACING_LIGHT, FRAGMENT_BODY, FRAGMENT_HEAD, SCREEN_BODY, SHADOW_BODY, VERTEX_BODY, VERTEX_HEAD, type TreeUniforms } from './tree-shaders.ts';
+import { BAND, EARLY, GROWTH, SMALL, calm, FACING_LIGHT, FRAGMENT_BODY, FRAGMENT_HEAD, SCREEN_BODY, SHADOW_BODY, VERTEX_BODY, VERTEX_HEAD, type TreeUniforms } from './tree-shaders.ts';
 
 export { BAND, DENSITY_GLSL, type TreeUniforms } from './tree-shaders.ts';
 
@@ -136,8 +137,13 @@ export const TREE_BUDGETS: Record<Quality, TreeBudget> = {
 
 /** The cards begin here when they show the trees as they are close by (tree-pictures.ts), m. */
 export const PICTURED = 110;
-/** The budgets with such cards: the same trees, but fewer of them in 3D. */
-export const PICTURE_BUDGETS = Object.fromEntries(Object.entries(TREE_BUDGETS).map(([q, b]) => [q, { ...b, solid: Math.min(b.solid, PICTURED) }])) as Record<Quality, TreeBudget>;
+/** The budgets with such cards: fewer trees in 3D, and all of them out to where one is so small that nobody sees it come. */
+export const PICTURE_BUDGETS: Record<Quality, TreeBudget> = {
+  lowest: { ...TREE_BUDGETS.lowest, solid: PICTURED },
+  low: { ...TREE_BUDGETS.low, solid: PICTURED },
+  medium: { ...TREE_BUDGETS.medium, solid: PICTURED, full: 850, radius: 2400 },
+  high: { ...TREE_BUDGETS.high, solid: PICTURED, full: 1150, radius: 3500 },
+};
 
 /** 3D trees are planted this far, m: also where cards show them, as far as they throw shadows. */
 const planted = (b: TreeBudget): number => Math.max(b.solid, LOD_DISTANCE);
@@ -274,13 +280,27 @@ const smoothstep = (e0: number, e1: number, x: number): number => {
   return t * t * (3 - 2 * t);
 };
 
-/** Share of the trees shown at distance d (the shaders compute the same, `DENSITY_GLSL`). */
-export function treeDensity(d: number, b: TreeBudget): number {
+/** How many trees have begun to grow at distance d, as a share of all: more than 1 where the last of them have grown for a while. */
+function begun(d: number, b: TreeBudget): number {
   const dd = Math.max(d, 1);
-  const near = Math.min(1, (b.full / Math.min(dd, b.radius)) ** 2);
+  const near = (b.full / Math.min(dd, b.radius)) ** 2 * (EARLY + (1 - EARLY) * past(dd, b));
   if (!b.impostors) return dd >= b.solid ? 0 : near * smoothstep(b.solid, b.solid * BAND, dd);
   const far = dd <= b.radius ? near : near * (b.radius / dd) ** IMPOSTOR_FALLOFF;
   return far * smoothstep(b.impostors, b.impostors * 0.8, dd);
+}
+
+/** 0 up to the radius of the budget, 1 from twice as far. */
+const past = (d: number, b: TreeBudget): number => Math.min(1, Math.max(0, d / b.radius - 1));
+
+/** Share of the trees shown at distance d, also those that have only begun to grow. */
+export const treeDensity = (d: number, b: TreeBudget): number => Math.min(1, begun(d, b));
+
+/** How much of its size the tree of a rank has at distance d (the shaders compute the same, `DENSITY_GLSL`). */
+export function treeGrowth(d: number, rank: number, b: TreeBudget): number {
+  const density = begun(d, b);
+  if (rank >= density) return 0;
+  const grown = (1 - rank / density) / (GROWTH[0] + (GROWTH[1] - GROWTH[0]) * past(d, b));
+  return Math.min(1, Math.max(0, (1 - rank) / SMALL)) * Math.min(1, Math.max(0, grown));
 }
 
 /** The smallest rank band holding every rank below r: plant blocks of 2^k points. */
@@ -320,6 +340,18 @@ function rankOf(k: number, bx: number, bz: number, gx: number, gz: number): numb
 
 /** Plants the trees of one square; undefined when the terrain under it is not loaded. */
 export function plantTrees(o: PlantOptions): Planted | undefined {
+  const work = planting(o);
+  for (;;) {
+    const { done, value } = work.next();
+    if (done) return value;
+  }
+}
+
+/** A planting pauses after looking at this many places (about 0.2 ms). */
+const PORTION = 256;
+
+/** The same in portions, so that a large cell does not hold up a frame. */
+function* planting(o: PlantOptions): Generator<undefined, Planted | undefined> {
   const { box } = o;
   const g = o.spacing ?? TREE_SPACING;
   const maxRank = o.maxRank ?? 1;
@@ -363,8 +395,10 @@ export function plantTrees(o: PlantOptions): Planted | undefined {
   const bx1 = Math.floor(Math.floor(box.maxX / g) / step);
   const bz0 = Math.floor(Math.floor(box.minZ / g) / step);
   const bz1 = Math.floor(Math.floor(box.maxZ / g) / step);
+  let looked = 0;
   for (let bz = bz0; bz <= bz1; bz++)
     for (let bx = bx0; bx <= bx1; bx++) {
+      if (++looked % PORTION === 0) yield;
       const [gx, gz] = representative(k0, bx, bz);
       const x = (gx + 0.1 + 0.8 * hash(gx, gz, 101)) * g;
       const z = (gz + 0.1 + 0.8 * hash(gx, gz, 102)) * g;
@@ -410,16 +444,29 @@ export function plantTrees(o: PlantOptions): Planted | undefined {
     if (add(t.x, t.z, 300, rank, 1, undefined, t) === false) return undefined;
     byHand.add(footOf(t.x, t.z));
   }
-  return { broadleaf: sortByRank(lists.broadleaf), conifer: sortByRank(lists.conifer), ...(byHand.size ? { byHand } : {}) };
+  const sorted = {} as Record<Species, Float32Array>;
+  for (const s of SPECIES) {
+    yield;
+    sorted[s] = sortByRank(lists[s]);
+  }
+  yield;
+  return { ...sorted, ...(byHand.size ? { byHand } : {}) };
 }
 
 function sortByRank(list: number[]): Float32Array {
   const count = list.length / STRIDE;
-  const order = Array.from({ length: count }, (_, i) => i).sort((p, q) => list[p * STRIDE + 5]! - list[q * STRIDE + 5]!);
+  // the rank and the place in the list in one number, since plain numbers are sorted much faster (the bits of positive floats are in the order of the floats)
+  const ranks = new Float32Array(count);
+  for (let i = 0; i < count; i++) ranks[i] = list[i * STRIDE + 5]!;
+  const bits = new Uint32Array(ranks.buffer);
+  const order = new Float64Array(count);
+  for (let i = 0; i < count; i++) order[i] = bits[i]! * 2 ** 20 + i;
+  order.sort();
   const arr = new Float32Array(list.length);
-  order.forEach((src, dst) => {
+  for (let dst = 0; dst < count; dst++) {
+    const src = order[dst]! % 2 ** 20;
     for (let k = 0; k < STRIDE; k++) arr[dst * STRIDE + k] = list[src * STRIDE + k]!;
-  });
+  }
   return arr;
 }
 
@@ -1031,6 +1078,8 @@ export class CellSet {
   private readonly mark: number;
   /** Counts the plantings that came, went or were made again. */
   changes = 0;
+  /** The cell that is being planted, over as many frames as it needs. */
+  private work: { id: string; box: Box2; rank: number; detail: number; trees: Generator<undefined, Planted | undefined> } | undefined;
 
   constructor(kind: 'leaf' | 'card', build: (cell: TreeCell) => Mesh[], draw: (cell: TreeCell, near: number) => void, stagger = 1) {
     this.kind = kind;
@@ -1044,9 +1093,15 @@ export class CellSet {
   update(view: TreeView, radius: number, need: (near: number, far: number) => number, src: TreeSource, budgetMs: number): number {
     const t0 = performance.now();
     const { eyes, now, covered } = view;
-    let spent = 0;
+    // a teleport, or another quality: what is in work may not be wanted any more
+    const inWork = this.work?.box;
+    if (inWork && (radius !== this.lastRadius || eyes.every((e) => boxDist(inWork, e) > radius + LOOKAHEAD_MAX + PLANT_MARGIN))) this.giveUp();
+    // (nothing else is looked up before the cell in work stands)
+    const working = !!this.work;
+    const busy = !this.goOn(view, t0 + budgetMs);
+    let spent = working ? performance.now() - t0 : 0;
     const version = src.version();
-    const refreshed = this.pending || version !== this.lastVersion || radius !== this.lastRadius || this.last.moved(eyes, REFRESH_DISTANCE);
+    const refreshed = !busy && (this.pending || version !== this.lastVersion || radius !== this.lastRadius || this.last.moved(eyes, REFRESH_DISTANCE));
     if (refreshed) {
       this.last.take(eyes);
       this.lastVersion = version;
@@ -1077,13 +1132,11 @@ export class CellSet {
         const detail = Math.min(h.level, c.groundLevel);
         if (cell && !cell.stale && cell.rank >= want && detail <= cell.detail) continue;
         const rank = bandTop(Math.max(want, cell && detail <= cell.detail ? cell.rank : 0));
-        const p = plantTrees({ box: c.box, ground: c.ground, heightAt: h.at, maxRank: rank, ...(src.blocked ? { blocked: (x, z) => src.blocked!(x, z) } : {}), ...(edits ? { edits } : {}) });
-        if (p) {
-          const fresh: TreeCell = { id: c.id, box: c.box, planted: p, rank, detail, meshes: [], born: covered ? now - FADE_MS : now, shownRank: 0, fade: new Float32Array([-2, 0]), fadeAttributes: [] };
-          if (cell) this.replace(cell, fresh, now, covered);
-          this.equip(fresh);
-          this.cells.set(c.id, fresh);
-          this.setFade(fresh, now);
+        const trees = planting({ box: c.box, ground: c.ground, heightAt: h.at, maxRank: rank, ...(src.blocked ? { blocked: (x, z) => src.blocked!(x, z) } : {}), ...(edits ? { edits } : {}) });
+        this.work = { id: c.id, box: c.box, rank, detail, trees };
+        if (!this.goOn(view, t0 + budgetMs)) {
+          this.pending = true;
+          break;
         }
         spent = performance.now() - t0;
       }
@@ -1103,6 +1156,32 @@ export class CellSet {
     }
     for (const l of this.leaving.values()) this.draw(l.cell, this.nearestNeed(l.cell.box, eyes, need));
     return spent;
+  }
+
+  /** The cell in work is not finished; what is needed is looked up again. */
+  private giveUp(): void {
+    this.work = undefined;
+    this.pending = true;
+  }
+
+  /** Plants the cell in work until `end` (performance.now); false when it is not ready by then. */
+  private goOn({ now, covered }: TreeView, end: number): boolean {
+    const { work } = this;
+    if (!work) return true;
+    let step = work.trees.next();
+    while (!step.done) {
+      if (performance.now() >= end) return false;
+      step = work.trees.next();
+    }
+    this.work = undefined;
+    if (!step.value) return true;
+    const old = this.cells.get(work.id);
+    const fresh: TreeCell = { id: work.id, box: work.box, planted: step.value, rank: work.rank, detail: work.detail, meshes: [], born: covered ? now - FADE_MS : now, shownRank: 0, fade: new Float32Array([-2, 0]), fadeAttributes: [] };
+    if (old) this.replace(old, fresh, now, covered);
+    this.equip(fresh);
+    this.cells.set(work.id, fresh);
+    this.setFade(fresh, now);
+    return true;
   }
 
   /** The distance of a cell from the nearest eye that needs it, m: the shaders thin what is drawn for each view by its own. */
@@ -1186,8 +1265,11 @@ export class CellSet {
 
   /** Plants the cells over `box` (all without) again at the next update; with `where`, only those with a tree in the box where it is true. */
   replant(box?: Box2, where?: (x: number, z: number) => boolean): void {
+    const apart = (b: Box2) => !!box && (b.maxX < box.minX || b.minX > box.maxX || b.maxZ < box.minZ || b.minZ > box.maxZ);
+    // (what is in work there started from the old rules)
+    if (this.work && !apart(this.work.box)) this.giveUp();
     for (const c of this.cells.values()) {
-      if (box && (c.box.maxX < box.minX || c.box.minX > box.maxX || c.box.maxZ < box.minZ || c.box.minZ > box.maxZ)) continue;
+      if (apart(c.box)) continue;
       if (where && !c.stale && !treeWhere(c.planted, box, where)) continue;
       c.stale = true;
       this.pending = true;
@@ -1217,6 +1299,7 @@ export class CellSet {
   }
 
   clear(): void {
+    this.work = undefined;
     for (const id of [...this.cells.keys()]) this.drop(id);
     for (const l of this.leaving.values()) this.dispose(l.cell);
     this.leaving.clear();
