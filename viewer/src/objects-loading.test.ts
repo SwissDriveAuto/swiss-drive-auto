@@ -364,7 +364,12 @@ test('in a race a vehicle waits for the finest ground under a short bridge of a 
         return height === undefined ? undefined : ground(height);
       },
     });
+    // (real files are unpacked, which takes longer on a busy computer; the clock of the game stands still meanwhile)
+    const loaded = async () => {
+      for (const end = Date.now() + 10_000; Date.now() < end && !w.drivableAt(480, 470).ok; ) await frames();
+    };
     await frames();
+    await loaded();
     assert.equal(w.drivableAt(480, 470).ok, true, 'a free drive waits for nothing');
     race('arcade');
     assert.equal(w.drivableAt(480, 470).ok, false, 'it is not known yet');
@@ -377,6 +382,7 @@ test('in a race a vehicle waits for the finest ground under a short bridge of a 
     answer();
     await frames(1000);
     await frames(1000);
+    await loaded();
     assert.equal(w.drivableAt(480, 470).ok, true);
     assert.equal(hold(w), held, `ground at ${height}`);
     race('free');
