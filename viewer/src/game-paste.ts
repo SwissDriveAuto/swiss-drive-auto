@@ -36,7 +36,7 @@ export interface GamePasteHost {
   coversMap(): boolean;
   /** How many teleports took the player along so far. */
   teleports(): number;
-  plugins: Pick<PluginHost, 'slots' | 'call'>;
+  plugins: Pick<PluginHost, 'slots'>;
   /** The teleport of the map; on the split screen it takes only `seat`. */
   teleport(seat: Seat, x: number, z: number, label: string, arrival?: Arrival): void;
   say(seat: Seat, text: string): void;
@@ -72,6 +72,8 @@ export function makeGamePaste(host: GamePasteHost) {
   const { game, plugins } = host;
   /** The number of the last paste: a newer one wins. */
   let last = 0;
+  /** The last paste that the plugins were asked about, while it counts. */
+  let offered: { valid(): boolean } | undefined;
 
   /** Who pastes: on the split screen the first one with keys, if somebody has them. */
   const who = (): Seat | undefined => (game.seats.length > 1 ? game.seats.find((s) => s.desktop.hasKeys) : game.seats[0]);
@@ -82,29 +84,46 @@ export function makeGamePaste(host: GamePasteHost) {
     return !el || el === host.page.body || host.container.contains(el);
   };
 
-  /**
-   * A new paste: the answer says from then on whether it still counts. Not after a newer one, nor when the player meanwhile
-   * was teleported, got on or off a train, or is in another attempt of a race, which a late answer must not end.
-   */
-  function begin(): () => boolean {
-    const mine = ++last;
+  /** Whether the player still does the same as now: not when they got on or off a train, or are in another attempt of a race, which a late answer must not end. */
+  function asNow(): () => boolean {
     const attempt = game.races?.run;
     const ride = game.ride;
-    const teleports = host.teleports();
-    return () => mine === last && !game.disposed && game.races?.run === attempt && game.ride === ride && host.teleports() === teleports;
+    return () => !game.disposed && game.races?.run === attempt && game.ride === ride;
   }
 
-  /** Gives `text` to the plugins, one after the other; true when one took it. */
-  const taken = (text: string, current: () => boolean): boolean => plugins.slots.get('paste').some((entry) => plugins.call('a paste entry', () => entry.take({ text, current })) === true);
+  /** Forgets the plugins' paste once it does not count: it never counts again, also when what the player opened is closed. */
+  function watch(): void {
+    if (offered && !offered.valid()) offered = undefined;
+  }
 
-  async function toPlace(seat: Seat, name: string, current: () => boolean): Promise<void> {
+  /** Gives `text` to the plugins, one after the other, until one takes it; `open`: the player is where they pasted it. */
+  function taken(text: string, open: () => boolean): boolean {
+    const same = asNow();
+    const teleports = host.teleports();
+    const mine = (offered = { valid: () => same() && host.teleports() === teleports && open() });
+    const current = (): boolean => {
+      watch();
+      return offered === mine;
+    };
+    return plugins.slots.get('paste').some((entry) => {
+      try {
+        return entry.take({ text, current }) === true;
+      } catch {
+        // (not the error itself: it can hold the text)
+        console.error('[plugins] a paste entry failed');
+        return false;
+      }
+    });
+  }
+
+  async function toPlace(seat: Seat, name: string, unchanged: () => boolean): Promise<void> {
     const mine = last;
     const loading = t('map.nav.loading');
     if (!game.nav?.placeIndex) host.say(seat, loading);
     const places = await host.allPlaces();
     if (mine !== last || game.disposed) return;
     host.unsay(loading);
-    if (!current()) return;
+    if (!unchanged()) return;
     if (!places) return host.say(seat, game.worldPkg?.manifest.map && game.nav ? game.nav.status() : t('game.map.none'));
     const from = seatPosition(seat);
     const place = places.named(name, from);
@@ -122,10 +141,11 @@ export function makeGamePaste(host: GamePasteHost) {
     const seat = who();
     if (!seat || host.busy(seat)) return;
     e.preventDefault();
-    const unchanged = begin();
-    // (nor when something was opened, the page has the focus elsewhere, or somebody else has the keys)
-    const current = (): boolean => unchanged() && host.free() && hasFocus() && who() === seat && !host.busy(seat);
-    if (taken(text, current)) return;
+    last++;
+    // (nothing was opened, the page does not have the focus elsewhere, and nobody else has the keys)
+    const open = (): boolean => host.free() && hasFocus() && who() === seat && !host.busy(seat);
+    if (taken(text, open)) return;
+    const same = asNow();
     const at = pastedPosition(text, { origin: game.scenery.origin, projection: host.projection(), mapAt: host.mapAt });
     if (at) {
       if (at.map === 'none') host.say(seat, t('map.noMapThere'));
@@ -133,19 +153,22 @@ export function makeGamePaste(host: GamePasteHost) {
       return;
     }
     const name = pastedName(text);
-    if (name) void toPlace(seat, name, current);
+    if (name) void toPlace(seat, name, () => same() && open());
     else host.say(seat, t('map.paste.nothing'));
   }
 
   host.page.addEventListener('paste', paste, { signal: host.signal });
 
   return {
+    /** Every frame. */
+    watch,
     /** A text pasted into the search of the open map: true when a plugin took it. `same`: the map is open as it was. */
     onMap(pasted: string, same: () => boolean): boolean {
       const text = pasted.trim();
       if (!text || text.length > MOST_TEXT || game.disposed || !game.scenery || host.coversMap()) return false;
-      const unchanged = begin();
-      return taken(text, () => unchanged() && same() && !host.coversMap());
+      if (!taken(text, () => same() && !host.coversMap())) return false;
+      last++;
+      return true;
     },
   };
 }

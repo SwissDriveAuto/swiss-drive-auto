@@ -23,8 +23,7 @@ function setup({ seats = 1, late = false, pads = false }: { seats?: number; late
   const index = new PlaceIndex(checkPlaces({ format: PLACES_FORMAT, version: 1, places }), undefined, { file: checkPlaces({ format: PLACES_FORMAT, version: 1, places: country }), reaches: () => false });
   const log: unknown[] = [];
   const state = { free: true, busy: false, run: undefined as object | undefined, ride: undefined as object | undefined, disposed: false, teleports: 0, mapCovered: false };
-  const errors: string[] = [];
-  const plugins = new PluginHost((message) => errors.push(message));
+  const plugins = new PluginHost();
   let wait = (): void => undefined;
   const read = late ? new Promise<void>((done) => (wait = done)) : Promise.resolve();
   // (on the split screen the first one plays with a gamepad)
@@ -33,7 +32,7 @@ function setup({ seats = 1, late = false, pads = false }: { seats?: number; late
   const inGame = {};
   const page = Object.assign(new EventTarget(), { body, activeElement: body as object | null });
   const gone = new AbortController();
-  const { onMap } = makeGamePaste({
+  const { onMap, watch } = makeGamePaste({
     page,
     container: { contains: (el: object) => el === inGame },
     game: {
@@ -66,7 +65,7 @@ function setup({ seats = 1, late = false, pads = false }: { seats?: number; late
     await new Promise((r) => setTimeout(r));
     return { taken: e.defaultPrevented, did: [...log] };
   };
-  return { paste, state, people, log, wait: () => wait(), gone, page, inGame, plugins, errors, onMap };
+  return { paste, state, people, log, wait: () => wait(), gone, page, inGame, plugins, onMap, watch };
 }
 
 test('coordinates of the map, a link and latitude with longitude teleport there, also to an area that is not loaded', async () => {
@@ -211,14 +210,16 @@ test('a plugin gets a pasted text first; what it takes does nothing else, the re
   assert.equal(got.length, 4, 'no long text, and none for a field of the page');
 });
 
-test('of several plugins the first that takes a text has it, and one that throws takes none', async () => {
+test('of several plugins the first that takes a text has it, and one that throws takes none', async (c) => {
+  const errors = c.mock.method(console, 'error', () => undefined);
   const g = setup();
   const asked: string[] = [];
-  g.plugins.slots.add('paste', { take: () => { throw new Error('broken'); } });
+  g.plugins.slots.add('paste', { take: () => { throw new Error('Örlau'); } });
   g.plugins.slots.add('paste', { take: () => (asked.push('second'), true) });
   g.plugins.slots.add('paste', { take: () => (asked.push('third'), true) });
   assert.deepEqual(await g.paste('Örlau'), { taken: true, did: [] });
-  assert.deepEqual([asked, g.errors], [['second'], ['a paste entry failed']]);
+  assert.deepEqual(asked, ['second']);
+  assert.deepEqual(errors.mock.calls.map((e) => e.arguments), [['[plugins] a paste entry failed']], 'not the error: it can hold the text');
 });
 
 test('a plugin learns that its paste does not count any more', async () => {
@@ -243,14 +244,27 @@ test('a plugin learns that its paste does not count any more', async () => {
   }
 });
 
-test('a teleport while the places are read ends the paste of a name', async () => {
-  const g = setup({ late: true });
-  await g.paste('Örlau');
-  g.state.teleports++;
-  g.log.length = 0;
-  g.wait();
-  await new Promise((r) => setTimeout(r));
-  assert.deepEqual(g.log, []);
+test('what was opened and closed again ends a paste of a plugin for good', async () => {
+  const g = withPlugin();
+  await g.paste('mine:1');
+  g.watch();
+  assert.equal(g.got[0]!.current(), true);
+  g.state.free = false;
+  g.watch();
+  g.state.free = true;
+  assert.equal(g.got[0]!.current(), false);
+});
+
+test('a search on the map leaves a place alone that is still looked up; a text that a plugin takes there does not', async () => {
+  for (const [text, goes] of [['Örlau', true], ['mine:1', false]] as const) {
+    const g = withPlugin({ late: true });
+    await g.paste('Lake Road');
+    g.onMap(text, () => true);
+    g.log.length = 0;
+    g.wait();
+    await new Promise((r) => setTimeout(r));
+    assert.equal(g.log.length > 0, goes, text);
+  }
 });
 
 test('a text pasted into the search of the map goes to the plugins only, until the map changes', () => {

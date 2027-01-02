@@ -323,7 +323,7 @@ export interface PastedText {
   readonly text: string;
   /**
    * Whether the paste still counts. Ask after every wait, before you move the player: false once they pasted again, were
-   * teleported, have something open that was not, closed the map or wrote in its search, got on or off a train, or are in another
+   * teleported, opened something, closed the map or wrote in its search, got on or off a train, or are in another
    * attempt of a race.
    */
   current(): boolean;

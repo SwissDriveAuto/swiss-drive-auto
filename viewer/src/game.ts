@@ -1039,6 +1039,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   let loaded = false;
 
   const frameArea = makeGameFrame({
+    watchPaste: () => gamePaste.watch(),
     options,
     game,
     signal,

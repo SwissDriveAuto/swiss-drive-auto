@@ -781,8 +781,9 @@ export class MapScreen {
       this.find();
     });
     this.search.addEventListener('paste', (e) => {
+      if (e.defaultPrevented) return;
       const steps = ++this.steps;
-      const same = (): boolean => this.open && steps === this.steps && !inputHeld(this.root);
+      const same = (): boolean => this.open && steps === this.steps && !!this.editMenu.isOpen && !inputHeld(this.root);
       if (this.host.paste?.(e.clipboardData?.getData('text/plain') ?? '', same)) e.preventDefault();
     });
     this.search.addEventListener('keydown', (e) => {
@@ -796,6 +797,7 @@ export class MapScreen {
         const h = this.hits[this.selected];
         if (h) this.choose(h);
       } else if (e.key === 'Escape') {
+        this.steps++;
         if (this.search.value) {
           this.search.value = '';
           this.showResults([]);
