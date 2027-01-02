@@ -12,7 +12,7 @@ Copy the new folder `viewer/public/textures/` next to the sounds and models, and
 
 - **A host with its own `paste` listener** claims its texts before the engine does: with `preventDefault()` in a listener that runs earlier (for example in the capture phase), or, better, through the new slot `paste` ([viewer/ENGINE.md](viewer/ENGINE.md#a-pasted-text)).
 - **A new map from OpenStreetMap needs the new viewer.** Put the page with 0.6.0 online before a map that is imported and built with it: an older viewer draws the walls of its palaces and town halls wrongly.
-- **Only for TypeScript hosts that list every case, or build these objects themselves:** `GameHandle` has the new method `openGarages()`, `SlotName` the new `paste`, `RaceGroup` the new `rails`, and `Garage.ramps` can hold the new shape `LevelWay` (`kind: 'level'`).
+- **Only for TypeScript hosts that list every case, or build these objects themselves:** `GameHandle` has the new method `openGarages()`, `SlotName` the new `paste`, `RaceGroup` the new `rails`, and `Garage.ramps` can hold ways in with the new `kind: 'level'`.
 
 ### New for players
 
