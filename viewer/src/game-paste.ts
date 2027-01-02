@@ -22,7 +22,7 @@ export interface GamePasteHost {
   /** Gets the `paste` events, and says what has the focus. */
   page: Pick<Document, 'addEventListener' | 'activeElement' | 'body'>;
   container: Pick<Node, 'contains'>;
-  game: Pick<GameState, 'disposed' | 'scenery' | 'worldPkg' | 'nav' | 'races' | 'ride' | 'seats'>;
+  game: Pick<GameState, 'disposed' | 'scenery' | 'worldPkg' | 'nav' | 'races' | 'seats'>;
   /** The world's own frame; undefined: LV95. */
   projection(): LocalFrame | undefined;
   mapAt: NonNullable<PositionFrame['mapAt']>;
@@ -84,11 +84,11 @@ export function makeGamePaste(host: GamePasteHost) {
     return !el || el === host.page.body || host.container.contains(el);
   };
 
-  /** Whether the player still does the same as now: not when they got on or off a train, or are in another attempt of a race, which a late answer must not end. */
-  function asNow(): () => boolean {
+  /** Whether `seat`, who pasted, still does the same as now: not when they got on or off a train, or are in another attempt of a race, which a late answer must not end. */
+  function asNow(seat: Seat | undefined): () => boolean {
     const attempt = game.races?.run;
-    const ride = game.ride;
-    return () => !game.disposed && game.races?.run === attempt && game.ride === ride;
+    const ride = seat?.ride;
+    return () => !game.disposed && game.races?.run === attempt && seat?.ride === ride;
   }
 
   /** Forgets the plugins' paste once it does not count: it never counts again, also when what the player opened is closed. */
@@ -96,11 +96,14 @@ export function makeGamePaste(host: GamePasteHost) {
     if (offered && !offered.valid()) offered = undefined;
   }
 
-  /** Gives `text` to the plugins, one after the other, until one takes it; `open`: the player is where they pasted it. */
-  function taken(text: string, open: () => boolean): boolean {
-    const same = asNow();
+  /**
+   * Gives `text` of `seat` to the plugins, one after the other, until one takes it; `open`: the player is where they pasted
+   * it. What a plugin does then can move everybody at the screen, so nobody may be busy.
+   */
+  function taken(seat: Seat | undefined, text: string, open: () => boolean): boolean {
+    const same = asNow(seat);
     const teleports = host.teleports();
-    const mine = (offered = { valid: () => same() && host.teleports() === teleports && open() });
+    const mine = (offered = { valid: () => same() && host.teleports() === teleports && open() && !game.seats.some((s) => host.busy(s)) });
     const current = (): boolean => {
       watch();
       return offered === mine;
@@ -137,15 +140,20 @@ export function makeGamePaste(host: GamePasteHost) {
   function paste(e: ClipboardEvent): void {
     if (game.disposed || e.defaultPrevented || isField(e.composedPath()[0] ?? e.target) || !hasFocus() || !host.free() || !game.scenery) return;
     const text = e.clipboardData?.getData('text/plain').trim();
-    if (!text || text.length > MOST_TEXT) return;
+    if (!text) return;
+    if (text.length > MOST_TEXT) {
+      // (nothing for the game, but newer than what a plugin still reads)
+      offered = undefined;
+      return;
+    }
     const seat = who();
     if (!seat || host.busy(seat)) return;
     e.preventDefault();
     last++;
     // (nothing was opened, the page does not have the focus elsewhere, and nobody else has the keys)
     const open = (): boolean => host.free() && hasFocus() && who() === seat && !host.busy(seat);
-    if (taken(text, open)) return;
-    const same = asNow();
+    if (taken(seat, text, open)) return;
+    const same = asNow(seat);
     const at = pastedPosition(text, { origin: game.scenery.origin, projection: host.projection(), mapAt: host.mapAt });
     if (at) {
       if (at.map === 'none') host.say(seat, t('map.noMapThere'));
@@ -166,7 +174,7 @@ export function makeGamePaste(host: GamePasteHost) {
     onMap(pasted: string, same: () => boolean): boolean {
       const text = pasted.trim();
       if (!text || text.length > MOST_TEXT || game.disposed || !game.scenery || host.coversMap()) return false;
-      if (!taken(text, () => same() && !host.coversMap())) return false;
+      if (!taken(game.seats[0], text, () => same() && !host.coversMap())) return false;
       last++;
       return true;
     },

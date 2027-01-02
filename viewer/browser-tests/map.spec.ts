@@ -125,9 +125,16 @@ test.describe('map', () => {
     await context.grantPermissions(['clipboard-read', 'clipboard-write']);
     await game.open({ x: 0, y: -60 });
     await game.vt((vt) => {
-      const w = window as unknown as { pasted: { text: string; current(): boolean }[] };
+      const w = window as unknown as { pasted: { text: string; current(): boolean }[]; acted: string[] };
       w.pasted = [];
-      vt.plugins.slots.add('paste', { take: (p: { text: string; current(): boolean }) => p.text.startsWith('mine:') && w.pasted.push(p) > 0 });
+      w.acted = [];
+      const take = (p: { text: string; current(): boolean }) => {
+        if (!p.text.startsWith('mine:')) return false;
+        w.pasted.push(p);
+        if (p.text === 'mine:2') setTimeout(() => p.current() && w.acted.push(p.text), 500);
+        return true;
+      };
+      vt.plugins.slots.add('paste', { take });
     });
     const pasted = () => game.page.evaluate(() => (window as unknown as { pasted: { text: string; current(): boolean }[] }).pasted.map((p) => [p.text, p.current()]));
     const paste = async (what: string) => {
@@ -142,6 +149,7 @@ test.describe('map', () => {
     await paste('mine:2');
     await expect.poll(pasted).toEqual([['mine:1', false], ['mine:2', true]]);
     await expect(search(game), 'the plugin has the text').toHaveValue('');
+    await expect.poll(() => game.page.evaluate(() => (window as unknown as { acted: string[] }).acted), { message: 'the plugin can act on it half a second later' }).toEqual(['mine:2']);
     await paste('ostwei');
     await expect(search(game)).toHaveValue('ostwei');
     await expect(results(game).first()).toContainText('Ostweiler');

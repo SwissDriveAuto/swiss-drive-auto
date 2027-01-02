@@ -324,7 +324,8 @@ export interface PastedText {
   /**
    * Whether the paste still counts. Ask after every wait, before you move the player: false once they pasted again, were
    * teleported, opened something, closed the map or wrote in its search, got on or off a train, or are in another
-   * attempt of a race.
+   * attempt of a race; on the split screen also once the other one opened their map, a question or the box of their vehicle, or
+   * teleports.
    */
   current(): boolean;
 }

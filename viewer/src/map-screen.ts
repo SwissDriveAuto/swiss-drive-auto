@@ -783,7 +783,7 @@ export class MapScreen {
     this.search.addEventListener('paste', (e) => {
       if (e.defaultPrevented) return;
       const steps = ++this.steps;
-      const same = (): boolean => this.open && steps === this.steps && !!this.editMenu.isOpen && !inputHeld(this.root);
+      const same = (): boolean => this.open && steps === this.steps && !this.editMenu.isOpen && !inputHeld(this.root);
       if (this.host.paste?.(e.clipboardData?.getData('text/plain') ?? '', same)) e.preventDefault();
     });
     this.search.addEventListener('keydown', (e) => {

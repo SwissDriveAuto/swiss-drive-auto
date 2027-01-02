@@ -22,12 +22,12 @@ const country: Place[] = [['Fernwald', k('town'), 90_000, 0, 5]];
 function setup({ seats = 1, late = false, pads = false }: { seats?: number; late?: boolean; pads?: boolean } = {}) {
   const index = new PlaceIndex(checkPlaces({ format: PLACES_FORMAT, version: 1, places }), undefined, { file: checkPlaces({ format: PLACES_FORMAT, version: 1, places: country }), reaches: () => false });
   const log: unknown[] = [];
-  const state = { free: true, busy: false, run: undefined as object | undefined, ride: undefined as object | undefined, disposed: false, teleports: 0, mapCovered: false };
+  const state = { free: true, busy: false, otherBusy: false, run: undefined as object | undefined, disposed: false, teleports: 0, mapCovered: false };
   const plugins = new PluginHost();
   let wait = (): void => undefined;
   const read = late ? new Promise<void>((done) => (wait = done)) : Promise.resolve();
   // (on the split screen the first one plays with a gamepad)
-  const people = Array.from({ length: seats }, (_, i) => ({ desktop: { hasKeys: !pads && i === seats - 1 }, walker: { position: new Vector3() } }));
+  const people = Array.from({ length: seats }, (_, i) => ({ ride: undefined as object | undefined, desktop: { hasKeys: !pads && i === seats - 1 }, walker: { position: new Vector3() } }));
   const body = {};
   const inGame = {};
   const page = Object.assign(new EventTarget(), { body, activeElement: body as object | null });
@@ -41,14 +41,13 @@ function setup({ seats = 1, late = false, pads = false }: { seats?: number; late
       worldPkg: { manifest: { map: {} } },
       nav: { placeIndex: late ? undefined : index, searchOnMap: (text: string) => log.push(['map', text]) },
       races: { get run() { return state.run; } },
-      get ride() { return state.ride; },
       seats: people,
     },
     projection: () => undefined,
     mapAt: (x: number, z: number) => (Math.max(Math.abs(x), Math.abs(z)) < 5000 ? 'here' : x > 0 && x < 20_000 && Math.abs(z) < 5000 ? 'far' : 'none'),
     allPlaces: () => read.then(() => index),
     free: () => state.free,
-    busy: () => state.busy,
+    busy: (seat: object) => (seat === people.find((p) => p.desktop.hasKeys) ? state.busy : state.otherBusy),
     coversMap: () => state.mapCovered,
     teleports: () => state.teleports,
     plugins,
@@ -131,7 +130,7 @@ test('a race that was restarted while the places were read is not ended; the sam
 });
 
 test('a name that was looked up before the player got on a train or gave the keys to another one moves nobody', async () => {
-  for (const change of [(g: ReturnType<typeof setup>) => void (g.state.ride = {}), (g: ReturnType<typeof setup>) => void g.people.push({ ...g.people[0]!, desktop: { hasKeys: true } }) ]) {
+  for (const change of [(g: ReturnType<typeof setup>) => void (g.people[0]!.ride = {}), (g: ReturnType<typeof setup>) => void g.people.push({ ...g.people[0]!, desktop: { hasKeys: true } }) ]) {
     const g = setup({ late: true, pads: true });
     await g.paste('Örlau');
     change(g);
@@ -231,7 +230,7 @@ test('a plugin learns that its paste does not count any more', async () => {
     ['something opened', (g) => (g.state.free = false)],
     ['a question', (g) => (g.state.busy = true)],
     ['another run', (g) => (g.state.run = {})],
-    ['a train', (g) => (g.state.ride = {})],
+    ['a train', (g) => (g.people[0]!.ride = {})],
     ['the focus elsewhere', (g) => (g.page.activeElement = {})],
     ['the end of the game', (g) => (g.state.disposed = true)],
   ];
@@ -242,6 +241,41 @@ test('a plugin learns that its paste does not count any more', async () => {
     await change(g);
     assert.equal(g.got[0]!.current(), false, what);
   }
+});
+
+test('on the split screen the train of who pasted counts, and not that of the other one', async () => {
+  const g = withPlugin({ seats: 2 });
+  await g.paste('mine:1');
+  g.people[0]!.ride = {};
+  assert.equal(g.got[0]!.current(), true);
+  g.people[1]!.ride = {};
+  assert.equal(g.got[0]!.current(), false);
+});
+
+test('on the split screen a plugin moves nobody once the other one has a map or a question open, or is on the way of a teleport', async () => {
+  const g = withPlugin({ seats: 2 });
+  await g.paste('mine:1');
+  assert.equal(g.got[0]!.current(), true);
+  g.state.otherBusy = true;
+  g.watch();
+  g.state.otherBusy = false;
+  assert.equal(g.got[0]!.current(), false);
+  g.state.otherBusy = true;
+  assert.equal((await g.paste('mine:2')).taken, true);
+  assert.equal(g.got[1]!.current(), false, 'already before the paste');
+  assert.deepEqual((await g.paste('Örlau')).did, [['go', 1, 3000, 0, 'Örlau', { aim: 'ground' }]], 'the paste of the engine moves only its own person');
+});
+
+test('a newer paste that is too long ends the one that a plugin still has, and not the place that is looked up', async () => {
+  const g = withPlugin({ late: true });
+  await g.paste('mine:1');
+  assert.equal((await g.paste('x'.repeat(1001))).taken, false);
+  assert.equal(g.got[0]!.current(), false);
+  await g.paste('Örlau');
+  await g.paste('x'.repeat(1001));
+  g.wait();
+  await new Promise((r) => setTimeout(r));
+  assert.deepEqual(g.log, [['go', 0, 3000, 0, 'Örlau', { aim: 'ground' }]]);
 });
 
 test('what was opened and closed again ends a paste of a plugin for good', async () => {
