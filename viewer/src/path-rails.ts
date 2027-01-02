@@ -11,8 +11,24 @@
  * - **The wheels stay on that deck**, also where a part of the body is over the railing.
  * - Over the last `OPENS` m before an open end (the bank, or where a way joins) the railing holds less and less, and at the
  *   end only the middle of the vehicle: like a funnel, it catches nobody who drives on or off.
+ *
+ * **In a race a short and low bridge holds nobody** (`isHarmless`), since who leaves it at its side comes to no harm: it is as
+ * if it had no railing. One answer for the whole bridge (roadnet.ts `harmlessPath`):
+ *
+ * - Its length is that of all pieces of bridges that join end to end, each counted once: also in the next tile, and at a fork
+ *   all arms. So it is the same from everywhere.
+ * - Its height is the greatest one of the deck, in the middle and at both edges, over the finest ground or water of the map
+ *   there, whatever level of it is drawn or stood on.
+ * - Until all pieces and the ground are known it holds. An answer stays as long as the pieces are loaded.
  */
 import { RAIL_HEIGHT, type Push, type Rail } from './bridge.ts';
+
+/** A bridge from this length on holds in every race, m. */
+export const HOLDS_FROM = 25;
+/** So does one whose deck is anywhere higher than this over the ground, m. */
+export const HOLDS_ABOVE = 3;
+/** Whether a whole bridge, shorter than `HOLDS_FROM`, is so low that it holds nobody in a race. `heights`: of its deck over the ground, m. */
+export const isHarmless = (heights: readonly number[]): boolean => heights.every((h) => h <= HOLDS_ABOVE);
 
 /** The length over which the hold of a railing grows from its open end, m. */
 const OPENS = 1.5;

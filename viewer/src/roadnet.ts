@@ -11,7 +11,7 @@ import { ROAD_LINES_FORMAT, twistPieces } from '../../tools/map/types.ts';
 import { BOX_SLAB, BOX_WALL, halfWidthAt, roofAt, tubeSection, type TubeSection } from '../../tools/map/tunnels.ts';
 import { joinTubes } from './tunnel-joints.ts';
 import { exposed, railPush, sweptPush, uncovered, between, unfold, type Bridge, type Deck, type EdgePoint, type PathDeck, type Rail } from './bridge.ts';
-import { holdOnPath, pathDeckAt, railedLine, wheelOnPath, type PathBody, type PathHold, type RailedSpan } from './path-rails.ts';
+import { HOLDS_FROM, holdOnPath, isHarmless, pathDeckAt, railedLine, wheelOnPath, type PathBody, type PathHold, type RailedSpan } from './path-rails.ts';
 import type { Surface } from './vehicle.ts';
 import { isFormat } from '../../tools/lib/format-id.ts';
 
@@ -192,6 +192,9 @@ export function checkRoadLines(json: unknown): RoadLinesFile {
   if (!f || !isFormat(f.format, ROAD_LINES_FORMAT) || f.version !== 1 || !Array.isArray(f.lines)) throw new Error('roads: not a road lines file');
   return f as RoadLinesFile;
 }
+
+/** Heights of the ground at some points, m; undefined: they cannot be known. */
+type GroundHeights = readonly number[] | undefined;
 
 /** What one loaded road file (one tile of a world package) put into the network. */
 interface TileParts {
@@ -1110,6 +1113,81 @@ export class RoadNetwork {
     };
   }
 
+  /** The bridges of paths that are short and low hold nobody, as in a race (path-rails.ts); they are drawn as ever. */
+  lowPathsOpen = false;
+  /** The height of the finest ground of the map at each of the points, or undefined where it cannot be known; at once, or when it is read. Without it every bridge holds. */
+  finestGround: ((points: readonly (readonly [x: number, z: number])[]) => GroundHeights | Promise<GroundHeights>) | undefined;
+  /** Whether the bridge of a path is harmless: for good, while its ground is read, or the state of the roads (`changes`) in which a part of it was missing. */
+  private readonly harmless = new WeakMap<Segment, boolean | 'reading' | number>();
+
+  /** Whether the whole bridge of which segment `s` is a part is so short and low that it holds nobody in a race; undefined while that is not known. */
+  private harmlessPath(s: Segment): boolean | undefined {
+    const known = this.harmless.get(s);
+    if (typeof known === 'boolean') return known;
+    if (known === 'reading' || known === this.changes) return undefined;
+    const { pieces, length, whole } = this.wholeBridge(s);
+    const say = (answer: boolean | 'reading' | number) => void pieces.forEach((p) => this.harmless.set(p, answer));
+    const isLong = length > HOLDS_FROM - 1e-6;
+    if (isLong || !whole || !this.finestGround) {
+      say(isLong || whole ? false : this.changes);
+      return isLong || whole ? false : undefined;
+    }
+    const deck = pieces.flatMap((p) => this.deckPoints(p));
+    const judge = (ground: GroundHeights): boolean => {
+      const low = !!ground && isHarmless(deck.map(({ y }, i) => y - ground[i]!));
+      say(low);
+      return low;
+    };
+    const ground = this.finestGround(deck.map(({ x, z }) => [x, z] as const));
+    if (!(ground instanceof Promise)) return judge(ground);
+    say('reading');
+    ground.then(judge, () => say(false));
+    return undefined;
+  }
+
+  /** The pieces of bridges that join end to end with `s`, and their length together, m; those of a long one only until it is `HOLDS_FROM` long. `whole`: no end of it waits for the next tile. */
+  private wholeBridge(s: Segment): { pieces: Segment[]; length: number; whole: boolean } {
+    const pieces = [s];
+    let length = 0;
+    let whole = true;
+    for (const p of pieces) {
+      length += p.length;
+      if (length > HOLDS_FROM) break;
+      for (const [x, y, z, cap] of [[p.ax, p.ay, p.az, p.capA], [p.bx, p.by, p.bz, p.capB]] as const) {
+        let met = !!cap;
+        this.forEachNear(x, z, 0, (o) => {
+          if (o === p) return;
+          for (const [ox, oy, oz] of [[o.ax, o.ay, o.az], [o.bx, o.by, o.bz]] as const) {
+            if (Math.hypot(ox - x, oz - z) >= 0.03) continue;
+            met = true;
+            if (o.carried && !o.tunnel && Math.abs(oy - y) < 0.3 && !pieces.includes(o)) pieces.push(o);
+          }
+        });
+        whole &&= met;
+      }
+    }
+    return { pieces, length, whole };
+  }
+
+  /** Points of the deck of a segment at most 1 m apart along it: its middle and its two edges. */
+  private deckPoints(s: Segment): { x: number; y: number; z: number }[] {
+    const n = Math.ceil(s.length);
+    return Array.from({ length: n + 1 }, (_, i) => i / n).flatMap((t) => {
+      const half = this.drawnHalf(s, t);
+      const [nx, nz] = [0, 1].map((k) => s.ma[k]! + (s.mb[k]! - s.ma[k]!) * t) as [number, number];
+      return [-half, 0, half].map((u) => ({ x: s.ax + (s.bx - s.ax) * t + nx * u, y: this.surfaceOn(s, t, u), z: s.az + (s.bz - s.az) * t + nz * u }));
+    });
+  }
+
+  /** Asks about the short bridges of paths within `ahead` m of (x, z) whether they are low, and says whether the ground of one within `near` m is still being read. */
+  lowPathsAwaited(x: number, z: number, near: number, ahead: number): boolean {
+    let awaited = false;
+    this.forEachNear(x, z, ahead, (s) => {
+      if (this.pathOwners.has(s) && this.harmlessPath(s) === undefined && this.harmless.get(s) === 'reading' && RoadNetwork.project(s, x, z).distance <= near) awaited = true;
+    });
+    return awaited;
+  }
+
   /** The railings of the bridges of paths near (x, z), where a vehicle may stand on them or come from beside them, also from (ox, oz). */
   private railedNear(x: number, z: number, ox = x, oz = z): RailedSpan[] {
     const near: RailedSpan[] = [];
@@ -1120,7 +1198,7 @@ export class RoadNetwork {
     for (const list of cells) for (const i of list) {
       const s = this.segments[i]!;
       const tile = this.pathOwners.get(s);
-      if (!tile || RoadNetwork.project(s, x, z).distance > PATH_NEAR) continue;
+      if (!tile || RoadNetwork.project(s, x, z).distance > PATH_NEAR || (this.lowPathsOpen && this.harmlessPath(s))) continue;
       this.buildPaths(tile);
       const railed = this.railed.get(s);
       if (railed) near.push(railed);

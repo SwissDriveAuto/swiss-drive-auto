@@ -362,6 +362,8 @@ const DRIVE_LINES_REACH = 100;
 const DRIVE_WALLS_REACH = 60;
 /** … and for the buildings this near, on whose roofs it can land, m. */
 const DRIVE_BUILDINGS_REACH = 40;
+/** In a race a vehicle waits until it is known whether the short bridges of paths so near to it are low, and so much further ahead that is asked, m. Asked again after so many metres. */
+const LOW_PATHS = { near: 60, ahead: 250, again: 20 };
 /** The walls are drawn as far as the roads, but no farther than this, m: beyond, they are a pixel high. */
 const WALLS_RADIUS = 800;
 /**
@@ -1065,6 +1067,7 @@ export class WorldStreamer implements Scenery {
     this.street = new StreetLife((mat) => opts.graphics.fadeAtEdge(mat), opts.graphics.night.vtStreetLight);
     this.root.add(this.street.root);
     this.speedTables = new SpeedTables(this.network);
+    this.network.finestGround = this.finestGround;
     this.network.paved = (x, z) => this.airports.pavedAt(x, z);
     this.network.hardGround = (x, z) => this.hardGroundAt(x, z);
     this.speedTableLayer = new SpeedTableLayer(this.speedTables, this.network, this.roadMats.textured, (mat) => opts.graphics.fadeAtEdge(mat));
@@ -1570,6 +1573,28 @@ export class WorldStreamer implements Scenery {
     return this.sharedHeights(n, signal).then(from);
   }
 
+  /** The heights of the finest ground that can be drawn at some points, the same whatever is loaded (`RoadNetwork.finestGround`). Undefined when one of its tiles is not there or cannot be read. */
+  private readonly finestGround = (points: readonly (readonly [number, number])[]): number[] | undefined | Promise<number[] | undefined> => {
+    const nodes = points.map(([x, z]) => this.tree.loadableAt(x, z));
+    const own = new Map<TileNode, HeightField>();
+    const reads: Promise<void>[] = [];
+    for (const n of new Set(nodes)) {
+      if (!n) return undefined;
+      const it = this.items.get(`terrain:${n.id}`);
+      const heights = (it?.state === 'ready' ? ownHeights(it) : undefined) ?? this.groundReads.get(n.file)?.heights;
+      if (heights) own.set(n, heights);
+      else reads.push(this.sharedHeights(n, this.ended.signal).then((read) => void (read.heights && own.set(n, read.heights))));
+    }
+    const all = () => {
+      const heights = points.map(([x, z], i) => own.get(nodes[i]!)?.at(x, z));
+      return heights.every((h) => h !== undefined) ? heights : undefined;
+    };
+    return reads.length ? Promise.all(reads).then(all) : all();
+  };
+
+  /** Ends with the world: what was read for it stops. */
+  private readonly ended = new AbortController();
+
   /** The heights of a tile, read once for all who want them at the same time, and stopped when none of them does any more. */
   private async sharedHeights(n: TileNode, signal: AbortSignal): Promise<GroundRead> {
     signal.throwIfAborted();
@@ -1851,6 +1876,7 @@ export class WorldStreamer implements Scenery {
     this.lampShare = rules.streetLamps.share;
     for (const lights of this.lights) lights.setShare(this.lampShare);
     this.network.railsSolid = rules.bridgeRails.solid;
+    this.network.lowPathsOpen = rules.bridgeRails.solid && !rules.lowPathRails.solid;
     this.setIslands(rules.roundabouts.solid);
     if (rules.speedTables.solid !== this.speedTables.on) {
       this.speedTables.on = rules.speedTables.solid;
@@ -3520,6 +3546,7 @@ export class WorldStreamer implements Scenery {
   /** Stops streaming for good: aborts the loads in flight, frees every tile, lets waiting `settled` calls go and leaves the scene. */
   dispose(): void {
     this.closed = true;
+    this.ended.abort();
     for (const { timer } of this.rereads.values()) clearTimeout(timer);
     this.rereads.clear();
     for (const it of this.items.values()) it.abort?.abort();
@@ -3682,7 +3709,7 @@ export class WorldStreamer implements Scenery {
   /**
    * Whether a vehicle may drive at (x, z): the terrain under it is loaded at the level the roads are fitted to (or the
    * finest built there, if coarser), and so are the road centrelines near it (the driving surface, bridge decks,
-   * tunnels), the walls beside them and the buildings close to it (it can land on a roof, and must not stand inside one that comes later), in a race the land cover too, and in a realistic one for a while (`OBJECTS_WAIT_MS`) the mapped street objects, and the tunnels and rails that keep places clear of parked cars. A file that is missing or broken for good
+   * tunnels), the walls beside them and the buildings close to it (it can land on a roof, and must not stand inside one that comes later), in a race the land cover and the ground under short bridges of paths too, and in a realistic one for a while (`OBJECTS_WAIT_MS`) the mapped street objects, and the tunnels and rails that keep places clear of parked cars. A file that is missing or broken for good
    * is not waited for. The lists of the landmarks and the extra objects are waited for too, as long as they are tried. Outside the package's tiles there is nothing to wait for. `seat`: whose vehicle asks (each waits for itself).
    */
   drivableAt(x: number, z: number, seat = 0): DriveData {
@@ -3730,6 +3757,7 @@ export class WorldStreamer implements Scenery {
       const key = `buildings:${bt.id}`;
       if (has(key) && this.isLost(key)) data.lost.push(key);
     }
+    if (this.lowPathsAwaited(x, z, seat)) data.ok = false;
     if (this.coverAwaited)
       for (const n of this.coverNear(x, z, DRIVE_COVER_REACH)) {
         const key = groundKey(n.id);
@@ -3741,6 +3769,21 @@ export class WorldStreamer implements Scenery {
       else if (performance.now() - (this.objectsWait[seat] ??= performance.now()) < OBJECTS_WAIT_MS) for (const k of waiting) has(k);
     }
     return data;
+  }
+
+  /** Where the bridges of paths were last asked whether they are low, per seat. */
+  private readonly lowPathsAsked: ({ x: number; z: number; changes: number } | undefined)[] = [];
+
+  /** Whether a vehicle at (x, z) waits for the ground under a short bridge of a path: its railings must not change while somebody is on it, and be the same for all racers. */
+  private lowPathsAwaited(x: number, z: number, seat: number): boolean {
+    const { network } = this;
+    if (!network.lowPathsOpen) return false;
+    const { near, ahead, again } = LOW_PATHS;
+    const asked = this.lowPathsAsked[seat];
+    if (asked && asked.changes === network.changes && Math.hypot(x - asked.x, z - asked.z) < again) return false;
+    const awaited = network.lowPathsAwaited(x, z, near + again, ahead);
+    this.lowPathsAsked[seat] = awaited ? undefined : { x, z, changes: network.changes };
+    return awaited;
   }
 
   private objectsNear(x: number, z: number): LayerTile[] {
