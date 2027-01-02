@@ -325,7 +325,7 @@ describe('trees over a tunnel', () => {
     const box = { minX: -100, maxX: 100, minZ: -100, maxZ: 100 };
     const n = GROUND_SIZE;
     const ground: GroundTile = { size: n, a: new Uint8Array(n * n * 4).map((_, i) => (i % 4 ? 0 : 255)), b: new Uint8Array(n * n * 4), trees: new Uint16Array(0) };
-    const forest: TreeSource = { cellsNear: () => [{ id: 'c', box, ground: [{ box, ground }], groundLevel: 5 }], heights: () => ({ at: () => DECK + 2, level: 5 }), levelOver: () => 5, version: () => 0 };
+    const forest: TreeSource = { cellsNear: () => [{ id: 'c', box, ground: [{ box, ground }], groundLevel: 5 }], heights: () => ({ at: () => DECK + 2, level: 5 }), version: () => 0 };
     const planted = (treesFirst: boolean) => {
       const roads = new RoadNetwork([]);
       const tunnels = new Tunnels(roads, () => DECK + 2);

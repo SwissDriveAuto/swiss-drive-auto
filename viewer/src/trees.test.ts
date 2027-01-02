@@ -4,7 +4,7 @@ import { GROUND_SIZE, type GroundTile } from '../../tools/map/world/ground-forma
 import { impostorAtlas } from './tree-impostors.ts';
 import { clearanceField, type ClearLine } from '../../tools/map/world/ground.ts';
 import { Vector3, type InstancedBufferGeometry, type Mesh } from 'three';
-import { CellSet, BAND, CLEARANCE_MARGIN, DENSITY_GLSL, IMPOSTOR_FALLOFF, PICTURE_BUDGETS, CROWN_RADIUS, FADE_MS, STRIDE, ROADSIDE, TREE_BUDGETS, TRUNK_RADIUS, TreeLayer, TrunkCollision, boxDist, coniferShare, countBelow, plantTrees, representative, treeDensity, treeGrowth, treeSpread, TREE_HEIGHT, visibleCount, type Box2, type TreeBudget, type Planted, type Species, type TreeEdits, type TreeSource, type TreeView } from './trees.ts';
+import { CellSet, BAND, CLEARANCE_MARGIN, DENSITY_GLSL, IMPOSTOR_FALLOFF, PICTURE_BUDGETS, CROWN_RADIUS, FADE_MS, STRIDE, ROADSIDE, TREE_BUDGETS, TRUNK_RADIUS, TreeLayer, TrunkCollision, boxDist, cardsFrom, coniferShare, quarterOf, countBelow, plantTrees, representative, treeDensity, treeGrowth, treeSpread, TREE_HEIGHT, visibleCount, type Box2, type TreeBudget, type Planted, type Species, type TreeEdits, type TreeSource, type TreeView } from './trees.ts';
 import { SMALL } from './tree-shaders.ts';
 
 /** A 200 m ground tile: forest in the west half, with a strip of water in it, open grass in the east. */
@@ -131,8 +131,8 @@ function shader(b: TreeBudget) {
     const t = clamp((x - a) / (z - a), 0, 1);
     return t * t * (3 - 2 * t);
   };
-  const make = new Function('vtTreeBudget', 'vtTreeSolidTo', 'clamp', 'mix', 'smoothstep', 'min', 'max', 'pow', `${body}; return { growth: vtTreeGrowth, solid: vtTreeSolid, card: vtTreeCard };`);
-  return make({ x: b.full, y: b.radius, z: b.impostors, w: IMPOSTOR_FALLOFF }, b.solid, clamp, mix, smoothstep, Math.min, Math.max, Math.pow) as { growth(d: number, rank: number): number; solid(d: number): number; card(d: number): number };
+  const make = new Function('vtTreeBudget', 'vtTreeSolidTo', 'vtTreeSolidFrom', 'clamp', 'mix', 'smoothstep', 'min', 'max', 'pow', `${body}; return { growth: vtTreeGrowth, solid: vtTreeSolid, card: vtTreeCard };`);
+  return make({ x: b.full, y: b.radius, z: b.impostors, w: IMPOSTOR_FALLOFF }, b.solid, cardsFrom(b), clamp, mix, smoothstep, Math.min, Math.max, Math.pow) as { growth(d: number, rank: number): number; solid(d: number): number; card(d: number): number };
 }
 const ranks = Array.from({ length: 200 }, (_, i) => (i + 0.5) / 200);
 
@@ -150,7 +150,7 @@ test('the shaders let a tree grow as treeGrowth says, and it is drawn exactly wh
 test('a large cell is planted over several frames, and has the same trees as one planted at once', () => {
   const ground = tile();
   const box = { minX: 0, maxX: 1000, minZ: 0, maxZ: 1000 };
-  const src: TreeSource = { cellsNear: () => [{ id: 'c', box, ground: [{ box, ground }], groundLevel: 5 }], heights: () => ({ at: () => 500, level: 5 }), levelOver: () => 5, version: () => 0 };
+  const src: TreeSource = { cellsNear: () => [{ id: 'c', box, ground: [{ box, ground }], groundLevel: 5 }], heights: () => ({ at: () => 500, level: 5 }), version: () => 0 };
   const view: TreeView = { eyes: [{ x: 500, z: 500, ahead: { x: 500, z: 500 } }], now: 0 };
   const cells = new CellSet('card', () => [], () => {});
   const frames = () => {
@@ -192,18 +192,18 @@ function quartered() {
   const bare = (): GroundTile => ({ size: GROUND_SIZE, a: new Uint8Array(GROUND_SIZE ** 2 * 4), b: new Uint8Array(GROUND_SIZE ** 2 * 4), trees: new Uint16Array() });
   const box = { minX: 0, maxX: 1000, minZ: 0, maxZ: 1000 };
   const quarter = (i: number) => ({ box: { minX: (i % 2) * 500, maxX: (i % 2) * 500 + 500, minZ: i < 2 ? 0 : 500, maxZ: i < 2 ? 500 : 1000 }, ground: { ...bare(), trees: new Uint16Array([20000, 30000, 40000, 50000]) } });
-  const state = { fine: 0, version: 0 };
+  const state = { fine: 0, terrain: 0, version: 0 };
   const src: TreeSource = {
     cellsNear: () => [{ id: 'c', box, ground: [...[0, 1, 2, 3].filter((i) => state.fine & (1 << i)).map(quarter), ...(state.fine < 15 ? [{ box, ground: bare() }] : [])], groundLevel: state.fine < 15 ? 4 : 5, fineQuarters: state.fine }],
-    heights: () => ({ at: () => 500, level: 4 }),
-    levelOver: () => 4,
+    heights: () => ({ at: (x, z) => (state.terrain & (1 << ((x >= 500 ? 1 : 0) + (z >= 500 ? 2 : 0))) ? 501 : 500), level: 4, fineQuarters: state.terrain }),
+   
     version: () => state.version,
   };
   const cells = new CellSet('card', () => [], () => {});
   /** Loads these quarters, and gives the quarters that have trees then. */
-  const at = (now: number, fine: number) => {
-    if (fine !== state.fine) state.version++;
-    state.fine = fine;
+  const at = (now: number, fine: number, terrain = 0) => {
+    if (fine !== state.fine || terrain !== state.terrain) state.version++;
+    Object.assign(state, { fine, terrain });
     // (all ranks from the start, as far away as the land cover is still coarse)
     cells.update({ eyes: [{ x: 500, z: 500, ahead: { x: 500, z: 500 } }], now }, 1000, () => 1, src, Infinity);
     const { broadleaf, conifer } = cells.cells.get('c')!.planted;
@@ -223,10 +223,60 @@ test('a cell with cards gets every single tree of the finer land cover, quarter 
   assert.equal(cells.cells.get('c'), planted);
 });
 
+test('the trees of a cell go up and down with the terrain that is loaded, without being planted again', () => {
+  const { cells, at } = quartered();
+  at(0, 15);
+  const planted = cells.cells.get('c');
+  // (also when fine terrain leaves, and without the land cover it was planted from: no tree goes)
+  for (const [i, [fine, terrain]] of ([[15, 1], [15, 9], [2, 15], [2, 6], [0, 0]] as const).entries()) {
+    assert.equal(at(2000 + i * 100, fine, terrain), 15);
+    const { broadleaf, conifer } = cells.cells.get('c')!.planted;
+    let trees = 0;
+    for (const list of [broadleaf, conifer]) for (let k = 0; k < list.length; k += STRIDE, trees++) assert.equal(list[k + 1], terrain & quarterOf({ minX: 0, maxX: 1000, minZ: 0, maxZ: 1000 }, list[k]!, list[k + 2]!) ? 501 : 500);
+    assert.equal(trees, 8);
+  }
+  assert.equal(cells.cells.get('c'), planted);
+});
+
+test('the meshes of a cell follow the terrain too, and can still be culled', () => {
+  const box = { minX: 0, maxX: 500, minZ: 0, maxZ: 500 };
+  const ground = { size: GROUND_SIZE, a: new Uint8Array(GROUND_SIZE ** 2 * 4), b: new Uint8Array(GROUND_SIZE ** 2 * 4), trees: new Uint16Array([20000, 30000, 40000, 50000]) };
+  const state = { height: 500, version: 0 };
+  const src: TreeSource = { cellsNear: () => [{ id: 'c', box, ground: [{ box, ground }], groundLevel: 5 }], heights: () => ({ at: () => state.height, level: state.height > 500 ? 5 : 4 }), version: () => state.version };
+  const layer = new TreeLayer();
+  const view = (now: number): TreeView => ({ eyes: [{ x: 250, z: 250, ahead: { x: 250, z: 250 } }], now });
+  layer.update(view(0), TREE_BUDGETS.high, src, Infinity);
+  Object.assign(state, { height: 700, version: 1 });
+  layer.update(view(2000), TREE_BUDGETS.high, src, Infinity);
+  Object.assign(state, { height: 400, version: 2 });
+  layer.update(view(4000), TREE_BUDGETS.high, src, Infinity);
+  const meshes = layer.root.children.filter((m): m is Mesh => m.name.startsWith('trees/'));
+  assert.ok(meshes.length > 0);
+  for (const mesh of meshes) {
+    const at = mesh.geometry.getAttribute('vtTree');
+    for (let i = 0; i < at.count; i++) assert.equal(at.getY(i), 400);
+    assert.ok(Math.abs(mesh.geometry.boundingSphere!.center.y - 400) < 30);
+  }
+  layer.dispose();
+});
+
+test('finer land cover in one quarter takes no tree from another one whose own has gone', () => {
+  const { cells, at } = quartered();
+  assert.equal(at(0, 1), 1);
+  assert.equal(at(2000, 8), 9);
+  const both = cells.cells.get('c');
+  assert.equal(at(4000, 9), 9);
+  assert.equal(cells.cells.get('c'), both, 'nothing new in it');
+  assert.equal(at(6000, 6), 15);
+  const { broadleaf, conifer } = cells.cells.get('c')!.planted;
+  assert.equal((broadleaf.length + conifer.length) / STRIDE, 8);
+  for (const list of [broadleaf, conifer]) for (let i = STRIDE; i < list.length; i += STRIDE) assert.ok(list[i + 5]! >= list[i - STRIDE + 5]!);
+});
+
 test('a cell with cards is planted again for another finer quarter, also when one goes as it comes', () => {
   const { at } = quartered();
   assert.equal(at(0, 1), 1);
-  assert.equal(at(2000, 8), 8);
+  assert.equal(at(2000, 8) & 8, 8);
 });
 
 test('finer quarters that come one after the other wait for the fade: the trees that one sees stay', () => {
@@ -290,7 +340,7 @@ test('a tree is never see-through between its card and its 3D shape: one of the 
   for (const b of [...Object.values(TREE_BUDGETS), ...Object.values(PICTURE_BUDGETS)]) {
     const { solid, card } = shader(b);
     for (let d = 0; d < b.solid * 1.2; d += 0.5) assert.ok(Math.max(solid(d), card(d)) > 1 - 1e-9, `${d} m`);
-    assert.deepEqual([solid(b.solid), card(b.solid), solid(b.solid * BAND), card(b.solid * BAND)], [0, 1, 1, 0]);
+    assert.deepEqual([solid(b.solid), card(b.solid), solid(cardsFrom(b)), card(cardsFrom(b))], [0, 1, 1, 0]);
   }
 });
 
@@ -434,7 +484,7 @@ function oneCell(level: { ground: number }): TreeSource {
   return {
     cellsNear: () => [{ id: 'c', box, ground: [{ box, ground: tile() }], groundLevel: level.ground }],
     heights: () => ({ at: () => 500, level: 5 }),
-    levelOver: () => 5,
+   
     version: () => version++,
   };
 }

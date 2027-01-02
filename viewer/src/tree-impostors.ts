@@ -49,7 +49,7 @@ import { BARE_ALPHA_GLSL, bareCrown, crownStrokes, paintStrokes, twigColour } fr
 import { SNOW_GLSL } from './ground-material.ts';
 import { hash } from './procedural.ts';
 import { SNOW_UP_GLSL } from './snow-cover.ts';
-import { BAND, CROWN_LOBES, CellSet, DENSITY_GLSL, STRIDE, TWIG_SNOW, cellSphere, coniferTiers, countBelow, instanceAttributes, leafColour, needleColour, treeDensity, type Box2, type TreeBudget, type TreeCell, type TreeSource, type TreeUniforms, type TreeView } from './trees.ts';
+import { CROWN_LOBES, CellSet, DENSITY_GLSL, STRIDE, TWIG_SNOW, cardsFrom, cellSphere, coniferTiers, countBelow, instanceAttributes, leafColour, needleColour, treeDensity, type Box2, type TreeBudget, type TreeCell, type TreeSource, type TreeUniforms, type TreeView } from './trees.ts';
 import { patchPictureCards, type TreePictures } from './tree-pictures.ts';
 import { still } from './still.ts';
 
@@ -565,7 +565,7 @@ export class ImpostorLayer {
       return 0;
     }
     if (!this.atlas.vtAtlasC.value) this.showPictures();
-    const inner = b.solid * BAND;
+    const inner = cardsFrom(b);
     return this.cells.update(view, b.impostors, (near, far) => (far < inner || near >= b.impostors ? 0 : treeDensity(Math.max(near, inner), b)), src, budgetMs);
   }
 
@@ -599,7 +599,7 @@ export class ImpostorLayer {
     // (only the pictures of the near trees ask for shadows)
     mesh.receiveShadow = true;
     mesh.matrixAutoUpdate = false;
-    mesh.userData.list = list;
+    Object.assign(mesh.userData, { list, grow: 4 });
     this.root.add(mesh);
     return [mesh];
   }
@@ -608,7 +608,7 @@ export class ImpostorLayer {
     const b = this.budget!;
     for (const mesh of cell.meshes) {
       const geo = mesh.geometry as InstancedBufferGeometry;
-      geo.instanceCount = near >= b.impostors ? 0 : countBelow(mesh.userData.list as Float32Array, treeDensity(Math.max(near, b.solid * BAND), b));
+      geo.instanceCount = near >= b.impostors ? 0 : countBelow(mesh.userData.list as Float32Array, treeDensity(Math.max(near, cardsFrom(b)), b));
       mesh.visible = geo.instanceCount > 0;
     }
   }
