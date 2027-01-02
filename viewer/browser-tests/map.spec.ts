@@ -1,3 +1,4 @@
+import { LV95 } from '../../tools/lib/crs.ts';
 import { expect, test, text, type Game, type Vt } from './game.ts';
 
 const search = (game: Game) => game.page.locator('#map-screen .map-search');
@@ -84,6 +85,40 @@ test.describe('map', () => {
     });
     const look = await game.vt((vt) => vt.camera.getWorldDirection(vt.camera.position.clone()));
     expect((Math.atan2(look.x, -look.z) * 180) / Math.PI, 'the heading, degrees from north').toBeCloseTo(90, 0);
+  });
+
+  test('a paste into the game teleports to coordinates and to a place; a part of a name opens the map', async ({ game, context }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    await game.open({ x: 0, y: -60 });
+    const screen = game.page.locator('#map-screen');
+    const paste = async (what: string) => {
+      await game.until('no jump holds the input', () => !document.querySelector('.input-held'));
+      await game.page.evaluate((copied) => navigator.clipboard.writeText(copied), what);
+      await game.press('ControlOrMeta+KeyV');
+    };
+    const { lat, lon } = LV95.toWgs84({ e: 2601000 - 200, n: 1201000 - 250 });
+    for (const [what, x, y] of [['2601300, 1200800', 300, -200], [`${lat.toFixed(6)} ${lon.toFixed(6)}`, -200, -250]] as const) {
+      await paste(what);
+      await game.until(`the player is at ${what}`, (vt, p) => Math.hypot(vt.walker.position.x - p.x, vt.walker.position.z + p.y) < 5, { x, y });
+      await expect(screen, 'the map stays closed').toBeHidden();
+    }
+    await paste('ostweiler');
+    await game.until('the player is at a place with this name', (vt) => vt.nav.search('ostweiler').some((p: { name: string; x: number; z: number }) => p.name === 'Ostweiler' && Math.hypot(vt.walker.position.x - p.x, vt.walker.position.z - p.z) < 60));
+    await expect(screen).toBeHidden();
+    const at = () => game.vt((vt) => [vt.walker.position.x, vt.walker.position.z].map(Math.round));
+    await paste('see you at Ostweiler');
+    await game.note(text('map.paste.nothing'));
+    const before = await at();
+    await paste('ostwei');
+    await expect(screen).toBeVisible();
+    await expect(search(game)).toHaveValue('ostwei');
+    await expect(results(game).first()).toContainText('Ostweiler');
+    // the field has the focus: the browser pastes into it, and the game does nothing
+    await search(game).fill('');
+    await paste('2601300, 1200800');
+    await expect(search(game)).toHaveValue('2601300, 1200800');
+    await expect(screen).toBeVisible();
+    expect(await at(), 'the player has not moved').toEqual(before);
   });
 
   test('"Copy" gives a text that the search reads back to the same place', async ({ game, context }) => {

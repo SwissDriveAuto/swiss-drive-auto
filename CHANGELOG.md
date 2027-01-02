@@ -10,6 +10,8 @@ Copy the new folder `viewer/public/textures/` next to the sounds and models, and
 
 ### New for players
 
+- **Paste a place or coordinates, and you are there.** Ctrl+V (Cmd+V) while you play, with the map closed, teleports at once to the coordinates, the link or the exact name of a place that you copied. A part of a name opens the map with it in the search.
+- **Latitude and longitude** (`46.8000, 8.2000`) work in the map's search too, also on maps outside Switzerland.
 - **Vehicles land on roofs.** A car, a motorbike or a go-kart that comes from above lands on a roof, drives on it, and falls over the edge, in free driving and in races. A roof grips like a road. It throws a vehicle only as a hill does: after a few metres up on a slope, at the top. From the street, buildings stop vehicles as before.
 - Who gets out on a roof stands on the roof. After a crash on a roof the motorbike stands up there again. The reset key (U) goes to the nearest road, as everywhere.
 - **The little hill to jump from (G) also stands on roofs**, flat or sloping up to 40 degrees, for who drives up there. It lies nearer to the vehicle than on the ground (from 6 m), and only where the roof has room for all of it.
@@ -54,6 +56,7 @@ Copy the new folder `viewer/public/textures/` next to the sounds and models, and
 
 ### New for hosts and people who make objects
 
+- The engine listens to the `paste` event of the document while the player plays. A paste into a field, one while a host holds the input, and one that a host has already taken with `preventDefault()` are not for it. Nothing to change.
 - **The menu has an icon before each entry.** `PluginPage` and `PluginAction` have the optional `icon` (a name of the engine's icons, or an `<svg>` string), and an action with `last: true` stays the last entry and is set apart, for example "Sign out". A host needs to change nothing: an entry without an icon keeps its place empty.
 - **An object can bring an underground garage, as numbers.** `object.json` has the new optional field `garage` ([how to write it](docs/make-an-object.md#an-underground-garage)). The check explains each mistake (rule `garage`), a release keeps the field, and `garageKey(object)` gives a key that is the same as long as the garage is the same. New in `./tools/object-check`: `garageKey`, `GARAGE_LIMITS` and the type `ObjectGarage`. The game opens the garage with its object and closes it again, but never around somebody ([viewer/ENGINE.md](viewer/ENGINE.md#garages-of-objects)). `handle.openGarages()` says which garages are open and which may be, and plugins have `objects.heightAt`. `ExtraObject` has the optional `garage` too, and it is checked. An engine from before shows the object without its garage.
 - **A garage can have ramps from floor to floor.** The new optional list `ramps` of the field `garage` ([how to write it](docs/make-an-object.md#an-underground-garage)) puts a straight ramp inside the halls, with its hole and low walls. The key of a garage without it stays the same. An older version of the check refuses a garage with it.
@@ -63,10 +66,16 @@ Copy the new folder `viewer/public/textures/` next to the sounds and models, and
 
 ### Better and corrected
 
+- **A preview of a building is no longer drawn through the building object that stands there.** An object of a plugin with `hidesBuildings` now also takes the place of an extra object of the kind `landmark` or `structure` that is mostly under it, as with `insteadOf`: that one is neither drawn nor solid while the preview is drawn, and its garage goes when the preview has one. In a race, and when the preview moves away or goes, it is back. Benches, fountains, gardens and buildings beside it stay ([viewer/ENGINE.md](viewer/ENGINE.md#objects-of-a-plugin)).
+- **A race starts at the same places with and without a preview that has an underground garage**, alone and on the split screen, also when somebody is in that garage as the race begins. Before, its ramp was still there then: a vehicle could start on it, below the street, or in a second row.
 - **Nobody starts under the map any more** when the page loads in a tab behind another one. Such a tab draws nothing, so the start waits until somebody looks at it. Above an underground garage they then rose only slowly out of the rock.
-- **Small bridges of paths look like bridges:** a closed deck of planks on two beams, a railing on both sides and clean ends. Before, they were a thin strip with faded edges. They are driven as before: no height changes, and the railing stops no vehicle.
+- **Small bridges of paths look like bridges:** a closed deck of planks on two beams, a railing on both sides and clean ends. Before, they were a thin strip with faded edges. No road comes through the planks, and the posts stand evenly. No height changes. The railing holds a vehicle on the bridge, as the guardrail of a road bridge does: in every race, and in a free drive when the setting for guardrails is on. On a bridge that is too narrow for the vehicle, it is held at the middle and drives on or back.
 - **Underground garages look like real ones:** ramps, ways in and halls have a floor of dark asphalt, and the walls are concrete with the seams of its formwork, stains and a darker foot. At the two low qualities, and without "Real surfaces", they have plain colours, dark ones too.
 - **The edges of a level way into an underground garage do not flicker any more**, nor do the low walls around the ramps.
+- **The car stays in sight when it drives out of a garage by a level way:** the camera follows it through the door, under the ceiling. Before, it jumped over the roof or into the hill, which hid the car for a moment.
+- **Who flies close to a wall, a pillar or the ceiling of an underground garage sees it**, and no longer a strip of the street and the sky through it.
+- **The walls of a building's model do not hang from the ceiling of the garage below it any more, nor do they cover the walls of its ramp.** They reach a little below the ground, and that part is not drawn there.
+- **The round ramp of a garage stays whole where the ground at its mouth dips:** the ceiling below it no longer comes out of its floor, and the wall at its edge does not flicker.
 - **Underground garages:** buildings, walls and solid objects that stand over a hall stop nobody in it any more. At the door between a round ramp and a hall, a wheel no longer falls through a hairline gap, and at a ramp that is open all around it no longer jumps to the height of the street.
 - **The note after a teleport while flying does not name the safe height of an area that still loads.** It says how many metres higher you are only when you arrive at the right height at once; a tree that appears later can still lift you.
 

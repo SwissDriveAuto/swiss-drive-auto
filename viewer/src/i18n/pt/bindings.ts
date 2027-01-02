@@ -235,6 +235,7 @@ export const bindings: Messages<typeof en> = {
   'bindings.pad.axis': 'Eixo {n}',
   'bindings.pad.axisDir': 'Eixo {n} {dir}',
   'bindings.help.levels': 'Saltar para um piso da casa (ficas nele)',
+  'bindings.help.paste': 'Teletransportar-se para o local ou as coordenadas que copiaste',
   'bindings.help.bikeLean': 'mota: inclinar (baixo: cavalinho)',
   'bindings.help.getOut': 'sair',
   'bindings.help.whileOpen': '{group}, enquanto está aberto',

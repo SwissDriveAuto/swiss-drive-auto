@@ -190,6 +190,8 @@ export class Races {
   private builds: { of: unknown; list: readonly RaceBuild[]; map: RunBuild } | undefined;
   /** A run is being placed on the line (its race rules apply already). */
   private arming: 'arcade' | 'realistic' | undefined;
+  /** The vehicles that are being put on the line: all of them leave where they are now. */
+  private placing: readonly Driving[] = [];
   /** A run waits for the host's `beforeRun` (a second start is refused meanwhile). */
   private holding = false;
   /** `obstacleMode` as last told to the host. */
@@ -872,6 +874,11 @@ export class Races {
     return { vehicle, trees: this.host.trees(), realistic: this.host.realistic() && this.host.obstaclesStand() };
   }
 
+  /** Whether this vehicle is being put on the line of a race now: `rulesChanged` comes before it is there. */
+  isPlacing(d: Driving): boolean {
+    return this.placing.includes(d);
+  }
+
   /** Whether the race rules count for this vehicle: of several people who is at the finish, or has given up, drives freely again. */
   private racesWith(d: Driving): boolean {
     return !!this.arming || this.running.some((r) => r.driving === d && !r.finished && !r.out);
@@ -1183,11 +1190,13 @@ export class Races {
     // (the choice of the setting is made here: a change during the run counts for the next one)
     const { realistic } = this.classNow(d.kind);
     this.arming = realistic ? 'realistic' : 'arcade';
-    this.syncRules();
+    this.placing = [d];
     try {
+      this.syncRules();
       return this.arm(race, opts, d, d.kind, realistic);
     } finally {
       this.arming = undefined;
+      this.placing = [];
       this.syncRules();
     }
   }
@@ -1207,8 +1216,9 @@ export class Races {
     this.choice.choose(undefined);
     const { trees, realistic } = this.classNow(this.host.vehicle());
     this.arming = realistic ? 'realistic' : 'arcade';
-    this.syncRules();
+    this.placing = racers.map((r) => r.driving);
     try {
+      this.syncRules();
       racers.forEach(({ driving }) => this.attach(driving));
       this.host.placeObstacles?.(race.start!.x, race.start!.z);
       const poses = places();
@@ -1225,6 +1235,7 @@ export class Races {
       return this.running;
     } finally {
       this.arming = undefined;
+      this.placing = [];
       this.syncRules();
     }
   }

@@ -252,7 +252,8 @@ test('every race waits for the land cover, which says where a square is; free dr
   await frames();
   assert.equal(w.drivableAt(500, 500).ok, false);
   up = true;
-  for (let i = 0; i < 20 && !w.drivableAt(500, 500).ok; i++) await frames(3000);
+  // (the file is unpacked beside the test: on a busy computer that takes many more rounds)
+  for (const end = Date.now() + 10_000; Date.now() < end && !w.drivableAt(500, 500).ok; ) await frames(3000);
   assert.equal(w.drivableAt(500, 500).ok, true);
   const at = (x: number, r: boolean) => w.network.surfaceAt(x, 300, r);
   assert.deepEqual([at(400, true), at(600, true), at(400, false)], ['paved', 'off', 'off']);

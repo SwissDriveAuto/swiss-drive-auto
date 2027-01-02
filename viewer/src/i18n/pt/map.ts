@@ -2,7 +2,7 @@ import type { Messages } from '../../i18n.ts';
 import type { map as en } from '../en/map.ts';
 
 export const map: Messages<typeof en> = {
-  'map.search.placeholder': 'Procurar locais, estações, ruas, coordenadas',
+  'map.search.placeholder': 'Local, rua, E,N ou latitude, longitude',
   'map.button.clear.title': 'Limpar o destino (Delete; comando X)',
   'map.button.teleport.title': 'Teletransportar para {place}',
   'map.button.teleport.titleKeys': 'Teletransportar para {place} ({keys})',
@@ -31,6 +31,7 @@ export const map: Messages<typeof en> = {
   'map.near': 'Perto de {place}',
   'map.noMap': 'Ainda não há mapa em {place}: nada foi publicado lá',
   'map.noMapThere': 'Ainda não há mapa lá: nada foi publicado',
+  'map.paste.nothing': 'O texto colado não é o nome de um local nem coordenadas',
   'map.result.farTeleport': 'ainda não carregado: teletransporta',
   'map.result.far': 'ainda não carregado',
   'map.result.noMap': 'ainda sem mapa',
@@ -43,6 +44,7 @@ export const map: Messages<typeof en> = {
   'map.kind.lift': 'teleférico',
   'map.kind.street': 'rua',
   'map.kind.position': 'coordenadas do mapa',
+  'map.kind.degrees': 'latitude, longitude',
 
   'map.compass.n': 'N',
   'map.compass.ne': 'NE',

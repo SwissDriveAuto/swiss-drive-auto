@@ -62,6 +62,9 @@ export function keyHelpRows(b: Bindings, group: GroupId, layout?: ReadonlyMap<st
   return rows;
 }
 
+/** The paste into the game (game-paste.ts): a combination of the browser, which nobody can bind. */
+export const pasteRow = (): HelpRow => ({ chips: [['Ctrl+V']], label: t('bindings.help.paste') });
+
 /** Placing the house by hand (house-placer.ts). */
 export const HOUSE_PLACE_ACTIONS: readonly ActionId[] = SPECS.filter((a) => a.group === 'place').map((a) => a.id as ActionId);
 
@@ -209,6 +212,7 @@ export function renderHelp(table: HTMLTableElement, drive: HTMLElement, lock: HT
   table.replaceChildren();
   for (const group of ['foot', 'general', 'map', 'design', 'place'] as const) {
     const rows = keyHelpRows(b, group, layout, ['mouse-lock', ...hide]);
+    if (group === 'general') rows.push(pasteRow());
     if (rows.length && group !== 'foot' && group !== 'general') {
       const tr = table.insertRow();
       const th = tr.appendChild(document.createElement('th'));

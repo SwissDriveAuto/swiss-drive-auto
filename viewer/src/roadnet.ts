@@ -7,10 +7,11 @@
  * checkpoints of a run.
  */
 import type { RoadCentreline, RoadJunction, RoadLinesFile, RoadSurface } from '../../tools/map/types.ts';
-import { ROAD_LINES_FORMAT } from '../../tools/map/types.ts';
+import { ROAD_LINES_FORMAT, twistPieces } from '../../tools/map/types.ts';
 import { BOX_SLAB, BOX_WALL, halfWidthAt, roofAt, tubeSection, type TubeSection } from '../../tools/map/tunnels.ts';
 import { joinTubes } from './tunnel-joints.ts';
 import { exposed, railPush, sweptPush, uncovered, between, unfold, type Bridge, type Deck, type EdgePoint, type PathDeck, type Rail } from './bridge.ts';
+import { holdOnPath, pathDeckAt, railedLine, wheelOnPath, type PathBody, type PathHold, type RailedSpan } from './path-rails.ts';
 import type { Surface } from './vehicle.ts';
 import { isFormat } from '../../tools/lib/format-id.ts';
 
@@ -178,9 +179,11 @@ export const DRIVABLE_WIDTH = 3;
 const hasRaceMargin = (s: Segment) => s.surface !== 'paved' || s.half * 2 < DRIVABLE_WIDTH;
 export const isDrivable = (s: Segment) => s.surface === 'paved' || (s.surface === 'track' && s.half * 2 >= DRIVABLE_WIDTH);
 
-/** Yaw of the direction (dx, dz): forward is (−sin yaw, −cos yaw). */
 /** A road or path this much lower than the bridge of a path, or more, passes under it and does not meet it, m. */
 const JOINS_BELOW = 0.5;
+/** The bridge of a path is asked for its railings when a vehicle is this near to its middle, m: half the widest one and half a car that stands across. */
+const PATH_NEAR = 6;
+/** Yaw of the direction (dx, dz): forward is (−sin yaw, −cos yaw). */
 export const yawOf = (dx: number, dz: number) => Math.atan2(-dx, -dz);
 
 /** Checks a parsed road lines file. */
@@ -231,6 +234,7 @@ export class RoadNetwork {
   private readonly tiles = new Map<string, TileParts>();
   private readonly free = { segments: [] as number[], lines: [] as number[], junctions: [] as number[] };
   private readonly bridgeOwners = new WeakMap<Segment, TileParts>();
+  private readonly pathOwners = new WeakMap<Segment, TileParts>();
   /** Counts the files added and removed: who keeps what the network said looks again when it changed. */
   changes = 0;
   /** What lies on the roads and lifts who is on them (speed-tables.ts): how much at (x, z), where the ground without it is at `y`, m. */
@@ -384,7 +388,10 @@ export class RoadNetwork {
         if (s.carried && !s.tunnel && isDrivable(s) && s.half * 2 >= DRIVABLE_WIDTH) {
           parts.bridges.push(s);
           this.bridgeOwners.set(s, parts);
-        } else if (s.carried && !s.tunnel) parts.footbridges.push(s);
+        } else if (s.carried && !s.tunnel) {
+          parts.footbridges.push(s);
+          this.pathOwners.set(s, parts);
+        }
         added.push(s);
       }
     });
@@ -1033,12 +1040,15 @@ export class RoadNetwork {
   }
 
   /**
-   * The bridges of the paths of a tile. Only to draw (their railings stop nobody: the decks are hardly wider than a car),
-   * and worked out when asked for, which takes time: at most one tile in a frame.
+   * The bridges of the paths of a tile, worked out when asked for, which takes time: to draw them at most one tile in a
+   * frame, or when a vehicle comes to one (`pathHold`).
    */
   pathDecks(id: string): readonly PathDeck[] {
     const tile = this.tiles.get(id);
-    if (!tile) return [];
+    return tile ? this.buildPaths(tile) : [];
+  }
+
+  private buildPaths(tile: TileParts): readonly PathDeck[] {
     if (tile.paths) return tile.paths;
     const paths: PathDeck[] = [];
     for (let i = 0, j; i < tile.footbridges.length; i = j) {
@@ -1046,9 +1056,10 @@ export class RoadNetwork {
       const line = tile.footbridges.slice(i, j);
       const parts = line.map((s) => this.deckOf(s, false).slabs);
       unfold(parts, line.map((s) => [(s.bx - s.ax) / s.length, (s.bz - s.az) / s.length]));
+      const edges = line.map((s, k) => parts[k]!.map(this.pathRails(s)));
       const pieces = line.map((s, k): PathDeck => ({
         slabs: parts[k]!.flatMap((slab) => uncovered(slab, (x, y, z) => this.roadOver(s, x, y, z))),
-        rails: parts[k]!.flatMap(this.pathRails(s)).filter(([p, q]) => p !== q).flatMap(([p, q]) => exposed(p, q, (at) => this.roadAcross(s, at, true))),
+        rails: edges[k]!.flat().filter(([p, q]) => p !== q).flatMap(([p, q]) => exposed(p, q, (at) => this.roadAcross(s, at, true))),
         width: s.half * 2, on: [], railsOn: [],
       }));
       const ends = [[line[0]!, true, pieces[0]!, parts[0]![0]!.slice(0, 2)], [line.at(-1)!, false, pieces.at(-1)!, parts.at(-1)!.at(-1)!.slice(2)]] as const;
@@ -1060,9 +1071,80 @@ export class RoadNetwork {
         piece.railsOn.push(left![start ? 0 : 1], right![start ? 0 : 1]);
       }
       paths.push(...pieces);
+      const solid = pieces.map(({ rails }, k) => {
+        const points = [0, 1].flatMap((side) => {
+          const all = edges[k]!.map((e) => e[side]!);
+          return all.filter(([p, q]) => p === q && !this.roadAcross(line[k]!, p, true)).map(([p]) => ({ a: p, b: p, alone: all.every(([a, b]) => a === b) }));
+        });
+        return [...rails, ...points];
+      });
+      railedLine(line.map((s) => this.pathSpan(s)), solid, [this.pathGoesOn(line[0]!, true), this.pathGoesOn(line.at(-1)!, false)]).forEach((r, k) => this.railed.set(line[k]!, r));
     }
     tile.paths = paths;
     return paths;
+  }
+
+  /** Whether the bridge of another path goes on straight where segment `s` has the end of its line: not that of a road, which is wider. */
+  private pathGoesOn(s: Segment, start: boolean): boolean {
+    if (!(start ? s.first : s.last) || this.deckGoesOn(s, start) !== 'straight') return false;
+    const [x, z] = start ? [s.ax, s.az] : [s.bx, s.bz];
+    let on = false;
+    this.forEachNear(x, z, 0, (o) => {
+      if (o.line !== s.line && this.pathOwners.has(o) && ((o.first && Math.hypot(x - o.ax, z - o.az) < 0.03) || (o.last && Math.hypot(x - o.bx, z - o.bz) < 0.03))) on = true;
+    });
+    return on;
+  }
+
+  /** What holds a vehicle on the segments of the bridges of paths: of those whose tile has its `paths`. */
+  private readonly railed = new WeakMap<Segment, RailedSpan>();
+
+  private pathSpan(s: Segment): RailedSpan['span'] {
+    return {
+      ...s,
+      at: (x, z) => {
+        const at = RoadNetwork.station(s, x, z);
+        return at?.past ? undefined : at;
+      },
+      heightAt: (t, u) => this.surfaceOn(s, t, u),
+      halfAt: (t) => this.drawnHalf(s, t),
+    };
+  }
+
+  /** The railings of the bridges of paths near (x, z), where a vehicle may stand on them or come from beside them, also from (ox, oz). */
+  private railedNear(x: number, z: number, ox = x, oz = z): RailedSpan[] {
+    const near: RailedSpan[] = [];
+    // (a cell lists what is up to the width of a bridge beside it)
+    const cells = [this.grid.get(this.key(Math.floor(x / this.cell), Math.floor(z / this.cell))) ?? []];
+    const before = this.grid.get(this.key(Math.floor(ox / this.cell), Math.floor(oz / this.cell)));
+    if (before && before !== cells[0]) cells.push(before.filter((i) => !cells[0]!.includes(i)));
+    for (const list of cells) for (const i of list) {
+      const s = this.segments[i]!;
+      const tile = this.pathOwners.get(s);
+      if (!tile || RoadNetwork.project(s, x, z).distance > PATH_NEAR) continue;
+      this.buildPaths(tile);
+      const railed = this.railed.get(s);
+      if (railed) near.push(railed);
+    }
+    return near;
+  }
+
+  /** The railings of the bridges of paths hold a vehicle that moves from (ox, oz) to (x, z) at height y (path-rails.ts), by the same setting as the rails of roads. */
+  pathHold(ox: number, oz: number, x: number, y: number, z: number, body: PathBody, dt: number): PathHold | undefined {
+    if (!this.railsSolid) return undefined;
+    const spans = this.railedNear(x, z, ox, oz);
+    return spans.length ? holdOnPath(spans, ox, oz, x, y, z, body, dt) : undefined;
+  }
+
+  /** The height of the deck for the wheel at (wx, wz) of a vehicle with its middle at (x, z), y when that wheel is over the railing of the path's bridge that carries it; else undefined. */
+  pathWheel(x: number, y: number, z: number, wx: number, wz: number): number | undefined {
+    if (!this.railsSolid) return undefined;
+    const spans = this.railedNear(x, z);
+    return spans.length ? wheelOnPath(spans, x, y, z, wx, wz) : undefined;
+  }
+
+  /** The height of the bridge of a path that (x, z), y is on, or undefined. */
+  pathDeckAt(x: number, y: number, z: number): number | undefined {
+    return pathDeckAt(this.railedNear(x, z), x, y, z);
   }
 
   /** The lines of the railings of a slab of a path's bridge: its edges, and further in towards a narrower bridge that goes on. */
@@ -1141,8 +1223,16 @@ export class RoadNetwork {
       const d = k - s.s0;
       if (d > 0.02 && d < s.length - 0.02) cuts.push(d);
     }
-    for (const d of new Set(cuts.sort((a, b) => a - b))) append(d / s.length);
-    append(1);
+    const stations = [...new Set(cuts.sort((a, b) => a - b))].map((d) => d / s.length);
+    stations.push(1);
+    let from = 0;
+    for (const t of stations) {
+      // the planks of a path lie close over the road of the package, which has more pieces where the cross-fall changes
+      const pieces = railed || !profile ? 1 : twistPieces(profileAt(profile, s.s0 + from * s.length).b, profileAt(profile, s.s0 + t * s.length).b, profile.ext);
+      for (let i = 1; i < pieces; i++) append(from + ((t - from) * i) / pieces);
+      append(t);
+      from = t;
+    }
     return { slabs, rails };
   }
 
@@ -1199,7 +1289,7 @@ export class RoadNetwork {
     return blocked;
   }
 
-  /** The guardrails of bridges stop the vehicle (obstacles.ts `bridgeRails`); they are drawn either way. */
+  /** The guardrails of bridges stop the vehicle, and the railings of the bridges of paths hold it (obstacles.ts `bridgeRails`); they are drawn either way. */
   railsSolid = true;
 
   railPush(x: number, y: number, z: number, radius: number, dx = 0, dz = 0) {

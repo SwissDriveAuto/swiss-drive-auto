@@ -2,7 +2,7 @@ import type { Messages } from '../../i18n.ts';
 import type { map as en } from '../en/map.ts';
 
 export const map: Messages<typeof en> = {
-  'map.search.placeholder': 'Orte, Bahnhöfe, Strassen, Koordinaten suchen',
+  'map.search.placeholder': 'Ort, Strasse, E,N oder Breite, Länge',
   'map.button.clear.title': 'Das Ziel löschen (Entf; Gamepad X)',
   'map.button.teleport.title': 'Nach {place} teleportieren',
   'map.button.teleport.titleKeys': 'Nach {place} teleportieren ({keys})',
@@ -31,6 +31,7 @@ export const map: Messages<typeof en> = {
   'map.near': 'Bei {place}',
   'map.noMap': 'Noch keine Karte bei {place}: dort ist nichts veröffentlicht',
   'map.noMapThere': 'Dort noch keine Karte: nichts veröffentlicht',
+  'map.paste.nothing': 'Der eingefügte Text ist kein Ortsname und keine Koordinate',
   'map.result.farTeleport': 'noch nicht geladen: teleportiert',
   'map.result.far': 'noch nicht geladen',
   'map.result.noMap': 'noch keine Karte',
@@ -43,6 +44,7 @@ export const map: Messages<typeof en> = {
   'map.kind.lift': 'Seilbahn',
   'map.kind.street': 'Strasse',
   'map.kind.position': 'Kartenkoordinaten',
+  'map.kind.degrees': 'Breite, Länge',
 
   'map.compass.n': 'N',
   'map.compass.ne': 'NO',

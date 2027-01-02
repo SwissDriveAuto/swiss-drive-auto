@@ -519,6 +519,8 @@ function roundRamp(b: Builder, g: Garage, r: RoundRamp, at: (depth: number) => n
   // (the walls are also cut where the lanes meet the floors, and where the outline of a floor leaves the circle; such a corner lies on the straight side of the circle, as the floor's outline does)
   const onSide = (radius: number, degrees: number): Vec2 => (corners.has(degrees) ? point(radius, degrees) : onSteps(around, radius, degrees));
   const cover = at(STREET);
+  /** The ceiling under the flat part: also where the ground dips, it stays below the asphalt. */
+  const flat = (x: number, y: number): number => Math.min(cover, ground(x, y) - SLAB);
   const h = (degrees: number, [x, y]: Vec2): number => {
     const depth = spiral.depthAt(degrees);
     const w = Math.min(1, Math.max(0, (degrees - r.top[1]) / JOIN));
@@ -554,7 +556,7 @@ function roundRamp(b: Builder, g: Garage, r: RoundRamp, at: (depth: number) => n
       if (cell.length < 3) continue;
       b.sheet(cell, [], heightOf, true, COLOURS.ramp, KIND.asphalt, (x, y) => lightAt(angleOf([x, y])));
       // (the flat part at the ground has one ceiling with the street)
-      if (s + 360 < spiral.end) b.sheet(cell, [], (x, y) => (t <= r.top[1] + 1 ? cover : Math.min(heightOf(x, y) - SLAB, s < r.top[1] + 30 ? cover : Infinity)), false, COLOURS.ceiling, KIND.boards, { sky: 0.15, lamp: 0.45 });
+      if (s + 360 < spiral.end) b.sheet(cell, [], (x, y) => (t <= r.top[1] + 1 ? flat(x, y) : Math.min(heightOf(x, y) - SLAB, s < r.top[1] + 30 ? cover : Infinity)), false, COLOURS.ceiling, KIND.boards, { sky: 0.15, lamp: 0.45 });
     }
     spiral.landings.forEach(([l0, l1], n) => {
       if (t <= l0 || s >= l1) return;
@@ -654,7 +656,7 @@ function roundRamp(b: Builder, g: Garage, r: RoundRamp, at: (depth: number) => n
     return degrees;
   };
   const first = street ? clipLine(point(r.core, spiral.start), point(r.outside, spiral.start), street) : ([point(r.core, spiral.start), point(r.outside, spiral.start)] as [Vec2, Vec2]);
-  closing(spiral.start, () => cover, (p) => ground(...p), { sky: 0.7, lamp: 0 }, false, first);
+  closing(spiral.start, (p) => flat(...p), (p) => ground(...p), { sky: 0.7, lamp: 0 }, false, first);
   parapet(b, first[1], first[0], g.parapet, ground);
   const above = (p: Vec2): number => (spiral.end - 360 > spiral.start ? h(spiral.end - 360, p) - SLAB : ground(...p));
   closing(spiral.end, (p) => h(spiral.end, p), above, { sky: 0, lamp: 0.45 }, false, [point(r.core, spiral.end), point(r.outside, spiral.end)]);
@@ -670,7 +672,8 @@ function roundRamp(b: Builder, g: Garage, r: RoundRamp, at: (depth: number) => n
       const n = 24;
       for (let i = 0; i < n; i++) {
         const [p, q] = [mix(west, east, i / n), mix(west, east, (i + 1) / n)];
-        b.wall(q, p, cover, [edgeAt(...q), edgeAt(...p)], COLOURS.concrete, { sky: 0.6, lamp: 0 }, true);
+        const [low, high] = [q, p].map((e) => (degreesOf(e, around) < r.top[0] ? cover : flat(...e))) as Vec2;
+        b.wall(q, p, [low, high], [edgeAt(...q), edgeAt(...p)], COLOURS.concrete, { sky: 0.6, lamp: 0 }, true);
         if (degreesOf(q, around) < r.top[0]) parapet(b, q, p, g.parapet, edgeAt, undefined, 0.05);
       }
     }

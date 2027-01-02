@@ -16,9 +16,10 @@ import { MapPainter, type MapData, type MapView } from './map-tiles.ts';
 import { drawPerson, mppForAll, type Person } from './people.ts';
 import type { LabelKind } from './place-label.ts';
 import type { OutlineLayer } from './map-overview.ts';
-import { kindLabel, type PlaceHit, type PlaceIndex } from './places.ts';
-import { copyWithFeedback, lv95Of, parsePosition, positionText, yawOf } from './location.ts';
+import { kindLabel, placeName, type PlaceHit, type PlaceIndex } from './places.ts';
+import { copyWithFeedback, findPosition, lv95Of, positionText } from './location.ts';
 import type { Route } from './route.ts';
+import type { LocalFrame } from '../../tools/lib/tmerc.ts';
 import { creditLine, type MapCredits } from './credits.ts';
 import { t } from './locale.ts';
 import { pinch } from './touch-mapper.ts';
@@ -29,7 +30,7 @@ import type { Arrival } from './teleport.ts';
 export type MapAt = 'here' | 'far' | 'none';
 
 /** A search result: a place, or the position written in the field (a pasted link or coordinates). */
-type SearchHit = Omit<PlaceHit, 'kind'> & ({ kind: PlaceHit['kind'] } | { kind: 'position'; arrival: Arrival });
+type SearchHit = Omit<PlaceHit, 'kind'> & ({ kind: PlaceHit['kind'] } | { kind: 'position'; degrees: boolean; arrival: Arrival });
 
 export interface MapScreenHost {
   data: MapData;
@@ -74,6 +75,8 @@ export interface MapScreenHost {
   outline?(): OutlineLayer | undefined;
   /** The package origin: with it the panel shows the LV95 coordinates of the player and the destination with Copy buttons. */
   origin?: { e0: number; n0: number };
+  /** The package's own frame (absent: LV95), for a position in latitude and longitude. */
+  projection?: LocalFrame;
   /** The player's height and height above the ground, for the copied position. */
   playerHeight?(): { y: number; aboveGround?: number } | undefined;
   onClose(): void;
@@ -576,7 +579,7 @@ export class MapScreen {
   private choose(hit: SearchHit): void {
     // a block may have joined since the position was typed
     if (hit.kind === 'position') hit = this.positionHit(this.search.value) ?? hit;
-    const name = hit.area ? `${hit.name}, ${hit.area}` : hit.name;
+    const name = placeName(hit);
     // nothing published there: shown on the country outline, no destination (no map or route there)
     if (hit.noMap) {
       this.show(hit.x, hit.z);
@@ -617,13 +620,23 @@ export class MapScreen {
   /** The position written in the search field (a link, or coordinates), as its one result; undefined: a name. */
   private positionHit(text: string): SearchHit | undefined {
     const origin = this.host.origin;
-    const p = origin && parsePosition(text);
+    const p = origin && findPosition(text, { origin, projection: this.host.projection, mapAt: (x, z) => this.host.mapAt?.(x, z) ?? 'here' });
     if (!p) return undefined;
-    const x = p.e - origin.e0;
-    const z = origin.n0 - p.n;
-    const map = this.host.mapAt?.(x, z) ?? 'here';
-    const arrival: Arrival = { ...(p.above !== undefined ? { above: p.above } : {}), ...(p.heading !== undefined ? { yaw: yawOf(p.heading) } : {}) };
-    return { name: `${p.e}, ${p.n}`, kind: 'position', x, z, rank: 0, arrival, ...(map === 'far' ? { far: true } : map === 'none' ? { noMap: true } : {}) };
+    const { map, ...at } = p;
+    return { ...at, kind: 'position', rank: 0, ...(map === 'far' ? { far: true } : map === 'none' ? { noMap: true } : {}) };
+  }
+
+  /** Shows what the text in the search field finds. */
+  private find(): void {
+    const position = this.positionHit(this.search.value);
+    this.showResults(position ? [position] : (this.host.places()?.search(this.search.value, 8, this.host.player()) ?? []));
+  }
+
+  /** Searches for `text`, as if the player had typed it. */
+  searchFor(text: string): void {
+    this.search.value = text;
+    this.find();
+    this.search.focus();
   }
 
   private showResults(hits: SearchHit[]): void {
@@ -646,7 +659,7 @@ export class MapScreen {
 
   /** The kind, area and state of a search result ("station, Area · not loaded yet"). */
   private resultNote(h: SearchHit): string {
-    const kind = h.kind === 'position' ? t('map.kind.position') : kindLabel(h.kind);
+    const kind = h.kind === 'position' ? t(h.degrees ? 'map.kind.degrees' : 'map.kind.position') : kindLabel(h.kind);
     const what = h.area ? `${kind}, ${h.area}` : kind;
     const state = h.far ? t(this.host.teleport ? 'map.result.farTeleport' : 'map.result.far') : h.noMap ? t('map.result.noMap') : '';
     return state ? `${what} · ${state}` : what;
@@ -756,12 +769,7 @@ export class MapScreen {
       },
       { passive: false },
     );
-    this.search.addEventListener('input', () => {
-      const position = this.positionHit(this.search.value);
-      if (position) return this.showResults([position]);
-      const p = this.host.player();
-      this.showResults(this.host.places()?.search(this.search.value, 8, p) ?? []);
-    });
+    this.search.addEventListener('input', () => this.find());
     this.search.addEventListener('keydown', (e) => {
       e.stopPropagation();
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {

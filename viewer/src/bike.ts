@@ -39,7 +39,7 @@ import { onSlope, openGround, raceGround, steepness } from './car-specs.ts';
 import { RoofRide, type RoofGround } from './roofs.ts';
 import { StepMotion, wrapAngle } from './step-motion.ts';
 import { TakeOff } from './take-off.ts';
-import { airSpeed, CAR, collideBody, underRoof, landsTooFast, slides, stepParts, type DriveVehicle, type Surface, type SurfaceGrip, type VehicleEnv, type VehicleInput, type VehiclePose } from './vehicle.ts';
+import { airSpeed, CAR, collideBody, groundUnder, underRoof, landsTooFast, slides, stepParts, type DriveVehicle, type Surface, type SurfaceGrip, type VehicleEnv, type VehicleInput, type VehiclePose } from './vehicle.ts';
 import { SLIDE, WallSlide } from './wall-slide.ts';
 
 /** The bike on each surface as slow as it can be (car-specs.ts `SURFACES`): lower top speeds than the car on roads, more grip off them. */
@@ -419,7 +419,7 @@ export class Bike implements DriveVehicle {
     p.z += this.vz * dt;
     const fast = Math.hypot(this.vx, this.vz);
     const along = slides(this);
-    const impact = collideBody(this, this.env, ox, oz, this.bottom, this.top, BIKE, BIKE.bodyCircles, 0.1, this.roof.rise, along ? this.slide : undefined);
+    const impact = collideBody(this, this.env, ox, oz, this.bottom, this.top, BIKE, BIKE.bodyCircles, 0.1, this.roof.rise, along ? this.slide : undefined, dt);
     if (impact > BIKE.crash.wallSpeed && !(along && impact < fast * SLIDE.thrownFrom)) {
       this.startCrash('wall');
       return;
@@ -490,12 +490,12 @@ export class Bike implements DriveVehicle {
     const fx = -Math.sin(this.yaw);
     const fz = -Math.cos(this.yaw);
     const h = BIKE.wheelbase / 2;
-    const front = this.env.groundAt(x + fx * h, z + fz * h, nearY, this.level, !this.grounded);
-    const rear = this.env.groundAt(x - fx * h, z - fz * h, nearY, this.level, !this.grounded);
+    const front = groundUnder(this.env, this, nearY, x + fx * h, z + fz * h, x, z);
+    const rear = groundUnder(this.env, this, nearY, x - fx * h, z - fz * h, x, z);
     if (front === undefined || rear === undefined) return undefined;
     const back = this.speed < 0 ? -STEEP_BASE : STEEP_BASE;
     const rise = (at: number, ground: number) => {
-      const before = this.env.groundAt(x + fx * (at - back), z + fz * (at - back), nearY, this.level, !this.grounded);
+      const before = groundUnder(this.env, this, nearY, x + fx * (at - back), z + fz * (at - back), x, z);
       return before === undefined ? 0 : (ground - before) / STEEP_BASE;
     };
     const steep = Math.max(rise(h, front), rise(-h, rear));
@@ -507,8 +507,8 @@ export class Bike implements DriveVehicle {
     if (this.surface === 'paved') return 0;
     const { x, y, z } = this.position;
     const [rx, rz] = [(Math.cos(this.yaw) * BIKE.wheelbase) / 2, (-Math.sin(this.yaw) * BIKE.wheelbase) / 2];
-    const right = this.env.groundAt(x + rx, z + rz, y, this.level, false);
-    const left = this.env.groundAt(x - rx, z - rz, y, this.level, false);
+    const right = groundUnder(this.env, this, y, x + rx, z + rz);
+    const left = groundUnder(this.env, this, y, x - rx, z - rz);
     return right === undefined || left === undefined ? 0 : Math.atan2(right - left, BIKE.wheelbase);
   }
 
@@ -620,7 +620,7 @@ export class Bike implements DriveVehicle {
     const oz = p.z;
     p.x += this.vx * dt;
     p.z += this.vz * dt;
-    collideBody(this, this.env, ox, oz, this.bottom, this.top, BIKE, BIKE.bodyCircles, 0.1, this.roof.rise);
+    collideBody(this, this.env, ox, oz, this.bottom, this.top, BIKE, BIKE.bodyCircles, 0.1, this.roof.rise, undefined, dt);
     this.level = this.env.levelAt?.(p.x, p.z, p.y, this.level, !this.grounded);
     const bare = this.wheelGround(p.y + 1);
     const roof = bare && this.roof.step(this, dt, bare.height);
