@@ -150,6 +150,8 @@ test.describe('map', () => {
     await expect.poll(pasted).toEqual([['mine:1', false], ['mine:2', true]]);
     await expect(search(game), 'the plugin has the text').toHaveValue('');
     await expect.poll(() => game.page.evaluate(() => (window as unknown as { acted: string[] }).acted), { message: 'the plugin can act on it half a second later' }).toEqual(['mine:2']);
+    await game.vt((vt) => vt.nav.map.say('Not here.'));
+    await expect(game.page.locator('#map-screen .map-status'), 'what a plugin says is seen on the map, which covers the notes').toHaveText('Not here.');
     await paste('ostwei');
     await expect(search(game)).toHaveValue('ostwei');
     await expect(results(game).first()).toContainText('Ostweiler');

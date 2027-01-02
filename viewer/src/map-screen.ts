@@ -581,6 +581,12 @@ export class MapScreen {
     this.dirty = true;
   }
 
+  /** Shows `text` for a few seconds in the line under the place of the player: the map covers the notes of the game. */
+  say(text: string): void {
+    this.notice = { text, until: performance.now() + 6000 };
+    this.redraw();
+  }
+
   /** Sets the destination at a search result; a far one (an area not loaded yet: no map or route there) is teleported to at once. */
   private choose(hit: SearchHit): void {
     this.steps++;
@@ -596,8 +602,7 @@ export class MapScreen {
       this.search.value = hit.name;
       this.showResults([]);
       this.search.blur();
-      this.notice = { text: t('map.noMap', { place: name }), until: performance.now() + 6000 };
-      this.redraw();
+      this.say(t('map.noMap', { place: name }));
       return;
     }
     if (hit.kind === 'position') {

@@ -560,7 +560,7 @@ export interface PluginContext<Handle = unknown> {
   readonly settings: PluginSettings;
   /** 3D objects of the plugin's own. The engine always sets it; it is optional so that a host's own test doubles of `PluginContext` stay valid. */
   readonly objects?: PluginObjects;
-  /** Shows a note at the top of the screen (the engine's own notes). */
+  /** Shows a note at the top of the screen (the engine's own notes), and for a few seconds on the large map while it is open. */
   note(text: string): void;
   /**
    * Opens the `menu.pages` entry with this `id` (for a link in a hint); the map and an open list of times close first.

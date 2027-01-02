@@ -1123,7 +1123,10 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       races: raceArea.forPlugins,
       // copies both ways: a plugin changes the engine's settings only through apply
       settings: { get: () => cloneSettings(prefs.settings), options: () => prefs.own(), apply: (s) => applySettings(cloneSettings(s)) },
-      note: (text) => hud.setNote(text),
+      note: (text) => {
+        hud.setNote(text);
+        if (game.nav?.mapOpen) game.nav.mapScreen?.say(text);
+      },
       openMenuPage,
       position() {
         const p = scenery && playerPosition();
