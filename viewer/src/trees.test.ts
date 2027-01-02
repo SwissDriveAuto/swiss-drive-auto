@@ -187,6 +187,26 @@ test('a large cell is planted over several frames, and has the same trees as one
   assert.equal(cells.cells.get('c')!.rank, 1);
 });
 
+test('a cell with cards gets every single tree of the finer land cover, piece by piece, also where the terrain is no finer', () => {
+  const bare = (): GroundTile => ({ size: GROUND_SIZE, a: new Uint8Array(GROUND_SIZE ** 2 * 4), b: new Uint8Array(GROUND_SIZE ** 2 * 4), trees: new Uint16Array() });
+  const box = { minX: 0, maxX: 1000, minZ: 0, maxZ: 1000 };
+  const quarter = (i: number) => ({ box: { minX: (i % 2) * 500, maxX: (i % 2) * 500 + 500, minZ: i < 2 ? 0 : 500, maxZ: i < 2 ? 500 : 1000 }, ground: { ...bare(), trees: new Uint16Array([20000, 30000, 40000, 50000]) } });
+  let loaded = 0;
+  const src: TreeSource = {
+    cellsNear: () => [{ id: 'c', box, ground: [...Array.from({ length: loaded }, (_, i) => quarter(i)), ...(loaded < 4 ? [{ box, ground: bare() }] : [])], groundLevel: 4 + loaded / 4 }],
+    heights: () => ({ at: () => 500, level: 4 }),
+    levelOver: () => 4,
+    version: () => loaded,
+  };
+  const cells = new CellSet('card', () => [], () => {});
+  for (; loaded <= 4; loaded++) {
+    // (all ranks from the start, as far away as the land cover is still coarse)
+    cells.update({ eyes: [{ x: 500, z: 500, ahead: { x: 500, z: 500 } }], now: loaded * 2000 }, 1000, () => 1, src, Infinity);
+    const { broadleaf, conifer } = cells.cells.get('c')!.planted;
+    assert.equal((broadleaf.length + conifer.length) / STRIDE, loaded * 2);
+  }
+});
+
 test('the trees of a cell are in the order of their ranks as they are stored', () => {
   const ground = tile();
   const box = { minX: 0, maxX: 1000, minZ: 0, maxZ: 1000 };

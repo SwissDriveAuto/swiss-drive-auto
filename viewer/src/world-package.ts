@@ -2570,8 +2570,8 @@ export class WorldStreamer implements Scenery {
         if (pieces.length < 4) {
           let a: TileNode | undefined = t;
           while (a && !this.readyGround(a.id)) a = a.parent;
+          groundLevel = a ? a.level + pieces.length / 4 : -1;
           if (a) pieces.push({ box: a.box, ground: this.readyGround(a.id)! });
-          groundLevel = a?.level ?? -1;
         }
         out.push({ id: t.id, box: t.box, ground: groundLevel >= 0 ? pieces : undefined, groundLevel });
       }

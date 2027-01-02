@@ -943,6 +943,8 @@ export interface TreeCell {
   rank: number;
   /** Quality of the inputs (the coarser of the terrain and land-cover levels): planted again when finer ones are loaded. */
   detail: number;
+  /** How fine its land cover was (`CellRequest.groundLevel`): only the finest has every single tree, also where the terrain is no finer. */
+  cover: number;
   meshes: Mesh[];
   /** When it started to fade in (ms, performance.now), and the rank below which its trees were already shown before (planted again with more ranks: only the new ones fade in). */
   born: number;
@@ -984,7 +986,7 @@ export interface CellRequest {
   box: Box2;
   /** Land cover, finest first; undefined while none is loaded. */
   ground: GroundPiece[] | undefined;
-  /** Level of the coarsest land cover used. */
+  /** Level of the coarsest land cover used, and a part of a level more for each finer piece. */
   groundLevel: number;
 }
 
@@ -1079,7 +1081,7 @@ export class CellSet {
   /** Counts the plantings that came, went or were made again. */
   changes = 0;
   /** The cell that is being planted, over as many frames as it needs. */
-  private work: { id: string; box: Box2; rank: number; detail: number; trees: Generator<undefined, Planted | undefined> } | undefined;
+  private work: { id: string; box: Box2; rank: number; detail: number; cover: number; trees: Generator<undefined, Planted | undefined> } | undefined;
 
   constructor(kind: 'leaf' | 'card', build: (cell: TreeCell) => Mesh[], draw: (cell: TreeCell, near: number) => void, stagger = 1) {
     this.kind = kind;
@@ -1122,7 +1124,7 @@ export class CellSet {
         // the rank needed soon, by the eye that needs the most: as if the camera were already a little closer
         const want = eyes.reduce((rank, e) => Math.max(rank, need(Math.max(0, dist(c.box, e) - soon), Math.max(farDist(c.box, e), farDist(c.box, e.ahead)) + soon)), 0);
         const cell = this.cells.get(c.id);
-        if (!(want > 0) || !c.ground || (cell && !cell.stale && cell.rank >= want && Math.min(c.groundLevel, src.levelOver(c.box)) <= cell.detail)) continue;
+        if (!(want > 0) || !c.ground || (cell && !cell.stale && cell.rank >= want && c.groundLevel <= cell.cover && Math.min(c.groundLevel, src.levelOver(c.box)) <= cell.detail)) continue;
         if (spent >= budgetMs) {
           this.pending = true;
           break;
@@ -1130,10 +1132,11 @@ export class CellSet {
         const h = src.heights(c.box);
         if (!h) continue;
         const detail = Math.min(h.level, c.groundLevel);
-        if (cell && !cell.stale && cell.rank >= want && detail <= cell.detail) continue;
-        const rank = bandTop(Math.max(want, cell && detail <= cell.detail ? cell.rank : 0));
+        const finer = !cell || detail > cell.detail || c.groundLevel > cell.cover;
+        if (!finer && !cell.stale && cell.rank >= want) continue;
+        const rank = bandTop(Math.max(want, finer ? 0 : cell.rank));
         const trees = planting({ box: c.box, ground: c.ground, heightAt: h.at, maxRank: rank, ...(src.blocked ? { blocked: (x, z) => src.blocked!(x, z) } : {}), ...(edits ? { edits } : {}) });
-        this.work = { id: c.id, box: c.box, rank, detail, trees };
+        this.work = { id: c.id, box: c.box, rank, detail, cover: c.groundLevel, trees };
         if (!this.goOn(view, t0 + budgetMs)) {
           this.pending = true;
           break;
@@ -1176,7 +1179,7 @@ export class CellSet {
     this.work = undefined;
     if (!step.value) return true;
     const old = this.cells.get(work.id);
-    const fresh: TreeCell = { id: work.id, box: work.box, planted: step.value, rank: work.rank, detail: work.detail, meshes: [], born: covered ? now - FADE_MS : now, shownRank: 0, fade: new Float32Array([-2, 0]), fadeAttributes: [] };
+    const fresh: TreeCell = { id: work.id, box: work.box, planted: step.value, rank: work.rank, detail: work.detail, cover: work.cover, meshes: [], born: covered ? now - FADE_MS : now, shownRank: 0, fade: new Float32Array([-2, 0]), fadeAttributes: [] };
     if (old) this.replace(old, fresh, now, covered);
     this.equip(fresh);
     this.cells.set(work.id, fresh);
@@ -1230,7 +1233,7 @@ export class CellSet {
   /** A cell planted again: with more ranks from the same inputs, the new one keeps the old one's fade and fades in only its new ranks; from other inputs it crossfades. */
   private replace(old: TreeCell, fresh: TreeCell, now: number, covered?: boolean): void {
     const t = fadeAt(old.born, now);
-    if (!old.stale && fresh.detail === old.detail) {
+    if (!old.stale && fresh.detail === old.detail && fresh.cover === old.cover) {
       if (t >= 1) fresh.shownRank = old.rank;
       else {
         fresh.born = old.born;
