@@ -1952,9 +1952,13 @@ export class WorldStreamer implements Scenery {
 
   /** The trees' budget at their detail level (they have no level off: `showTrees` switches them off). */
   private treeBudget(): TreeBudget {
+    return (this.cards.likeNear ? PICTURE_BUDGETS : TREE_BUDGETS)[this.treeLevel()];
+  }
+
+  private treeLevel(): Quality {
     const q = this.opts.quality();
     const level = detailLevel(this.treeDetail, q, this.opts.graphics.inXr);
-    return (this.cards.likeNear ? PICTURE_BUDGETS : TREE_BUDGETS)[level === 'off' ? q : level];
+    return level === 'off' ? q : level;
   }
 
   private get plantsTrees(): boolean {
@@ -2801,12 +2805,12 @@ export class WorldStreamer implements Scenery {
             if ((wanted.get(groundKey(n.id))?.priority ?? Infinity) > priority) want(n, priority);
           }
       if (this.plantsTrees) {
-        // the land cover of the 3D trees' cells, a margin beyond their radius and ahead of the motion
-        const tb = this.treeBudget();
+        // the land cover of the 3D trees' cells, a margin beyond their radius and ahead of the motion (also where cards show the trees: lamps and grass stand in it too)
+        const { radius } = TREE_BUDGETS[this.treeLevel()];
         for (const v of this.views)
           for (const [at, r] of [
-            [v, tb.radius + PLANT_MARGIN],
-            [v.ahead, tb.radius],
+            [v, radius + PLANT_MARGIN],
+            [v.ahead, radius],
           ] as const)
             for (const c of this.treeCellsNear(at.x, at.z, r, 'leaf')) {
               // the tile the cell is a part of

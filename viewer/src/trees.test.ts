@@ -4,7 +4,7 @@ import { GROUND_SIZE, type GroundTile } from '../../tools/map/world/ground-forma
 import { impostorAtlas } from './tree-impostors.ts';
 import { clearanceField, type ClearLine } from '../../tools/map/world/ground.ts';
 import { Vector3, type InstancedBufferGeometry, type Mesh } from 'three';
-import { BAND, CLEARANCE_MARGIN, DENSITY_GLSL, IMPOSTOR_FALLOFF, PICTURE_BUDGETS, CROWN_RADIUS, FADE_MS, STRIDE, ROADSIDE, TREE_BUDGETS, TRUNK_RADIUS, TreeLayer, TrunkCollision, boxDist, coniferShare, countBelow, plantTrees, representative, treeDensity, treeGrowth, treeSpread, TREE_HEIGHT, visibleCount, type Box2, type Planted, type Species, type TreeEdits, type TreeSource, type TreeView } from './trees.ts';
+import { BAND, CLEARANCE_MARGIN, DENSITY_GLSL, IMPOSTOR_FALLOFF, PICTURE_BUDGETS, CROWN_RADIUS, FADE_MS, STRIDE, ROADSIDE, TREE_BUDGETS, TRUNK_RADIUS, TreeLayer, TrunkCollision, boxDist, coniferShare, countBelow, plantTrees, representative, treeDensity, treeGrowth, treeSpread, TREE_HEIGHT, visibleCount, type Box2, type TreeBudget, type Planted, type Species, type TreeEdits, type TreeSource, type TreeView } from './trees.ts';
 import { SMALL } from './tree-shaders.ts';
 
 /** A 200 m ground tile: forest in the west half, with a strip of water in it, open grass in the east. */
@@ -144,6 +144,19 @@ test('the shaders let a tree grow as treeGrowth says, and it is drawn exactly wh
         assert.ok(Math.abs(growth(d, r) - treeGrowth(d, r, b)) < 1e-9, `${d} m, rank ${r}`);
         assert.equal(treeGrowth(d, r, b) > 0, r < treeDensity(d, b), `${d} m, rank ${r}`);
       }
+  }
+});
+
+test('a tree that comes is small: under 14 pixels high on a screen with 1080 rows', () => {
+  const focal = 540 / Math.tan((35 * Math.PI) / 180);
+  for (const q of ['medium', 'high'] as const) {
+    const b = PICTURE_BUDGETS[q];
+    // (the last fifth of the trees stays small anyway: `SMALL`)
+    for (const r of ranks.filter((r) => r < 1 - SMALL)) {
+      let d = b.impostors;
+      while (treeGrowth(d, r, b) < 0.5) d -= 10;
+      assert.ok((14 * focal) / d < 14, `${q}, rank ${r}: ${d} m`);
+    }
   }
 });
 

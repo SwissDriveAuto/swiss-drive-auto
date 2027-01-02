@@ -245,7 +245,7 @@ Use the quality "High", if the test says nothing else.
 |---|---|---|
 | L1 | Look at a meadow, a field, rock and a forest floor, from your feet and from 300 m. | They look natural. You see no pattern of equal squares. |
 | L2 | Stand in a forest. Look at the trees from near. | Leaves and trunks look natural and move a little in the wind. |
-| L3 | Drive a road through a forest at 100 km/h. | Trees do not pop up or change their shape in front of you. |
+| L3 | Drive a road through a forest at 100 km/h. Then fly over it, low and high, slowly and fast. | Trees do not pop up or change their shape in front of you. They look as if they had always stood there. |
 | L4 | Stand at a lake and at a river. | The water moves softly and mirrors the sky. The shore looks right. |
 | L5 | Walk through a town. Look at the fronts of the houses. | Windows, doors and walls look believable. Nothing is cut in the middle. |
 | L6 | Fly over the town. Look at the roofs, near and far. | Colours and tiles look real. Far houses fit the near ones. |

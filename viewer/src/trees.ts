@@ -136,8 +136,13 @@ export const TREE_BUDGETS: Record<Quality, TreeBudget> = {
 
 /** The cards begin here when they show the trees as they are close by (tree-pictures.ts), m. */
 export const PICTURED = 110;
-/** The budgets with such cards: the same trees, but fewer of them in 3D. */
-export const PICTURE_BUDGETS = Object.fromEntries(Object.entries(TREE_BUDGETS).map(([q, b]) => [q, { ...b, solid: Math.min(b.solid, PICTURED) }])) as Record<Quality, TreeBudget>;
+/** The budgets with such cards: fewer trees in 3D, and all of them out to where one is so small that nobody sees it come. */
+export const PICTURE_BUDGETS: Record<Quality, TreeBudget> = {
+  lowest: { ...TREE_BUDGETS.lowest, solid: PICTURED },
+  low: { ...TREE_BUDGETS.low, solid: PICTURED },
+  medium: { ...TREE_BUDGETS.medium, solid: PICTURED, full: 850, radius: 2400 },
+  high: { ...TREE_BUDGETS.high, solid: PICTURED, full: 1150, radius: 3500 },
+};
 
 /** 3D trees are planted this far, m: also where cards show them, as far as they throw shadows. */
 const planted = (b: TreeBudget): number => Math.max(b.solid, LOD_DISTANCE);
