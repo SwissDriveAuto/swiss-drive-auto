@@ -230,6 +230,7 @@ export async function takeTreePictures(renderer: WebGLRenderer, leaves: DataText
     vtTreeEye: { value: new Vector3() },
     vtTreeBudget: { value: new Vector4(1e5, 1e6, 0, 1) },
     vtTreeSolidTo: { value: 1e6 },
+    vtTreeSolidFrom: { value: 1e6 },
     vtTreeShadow: { value: 0 },
     vtTreeTime: { value: 0 },
     vtTreeLow: { value: 0 },
@@ -340,10 +341,9 @@ export const CARD_VERTEX = /* glsl */ `
     float fir = vtTree.w < 0.0 ? 1.0 : 0.0;
     float r = vtTree2.x / 6.28318530718;
     float d = max(distance(vtTree.xz, vtTreeEye.xz), 1.0);
-    float density = vtTreeDensity(d);
-    float grow = clamp((density - vtTree2.y) / max(density * 0.2, 1e-4), 0.0, 1.0);
-    // faded in where the 3D trees dither out, and with the cell (its new ranks only; out while it is replaced)
-    float fade = (1.0 - vtTreeSolid(d)) * (vtTree2.y < vtCell.y ? 1.0 : abs(vtCell.x));
+    float grow = vtTreeGrowth(d, vtTree2.y);
+    // it goes where a 3D tree stands whole, and comes with the cell (its new ranks only; out while it is replaced)
+    float fade = vtTreeCard(d) * (vtTree2.y < vtCell.y ? 1.0 : abs(vtCell.x));
     vec3 axes = vtTreeAxes(r) * (abs(vtTree.w) * grow * vtTreeScale(d) * mix(1.0, vtTree2.z, vtTreeLow));
     vec4 frame = fir > 0.5 ? ${frame(FRAMES.conifer)} : ${frame(FRAMES.broadleaf)};
     vec3 base = vtTree.xyz - vec3(0.0, 0.3, 0.0);
@@ -441,14 +441,16 @@ export const CARD_NORMAL = /* glsl */ `
   normal = normalize(vtFromCard(vtFace.xyz) + 1e-4);
   vtRound = vtFromCard(vtRound);`;
 
-/** The sun on a tree, as on the near ones: on its leaves, through them from behind, and less where the crown is in its own way. */
+/** The sun on a tree, as on the near ones: on its leaves, through them from behind, and less where the crown is in its own way. The numbers are fitted to the near trees on the ground, which throw shadows on themselves, from all sides with the sun of the day and of the evening. */
 export const CARD_LIGHT = /* glsl */ `
 void vtCardDirect(const in IncidentLight light, const in vec3 at, const in vec3 n, const in vec3 eye, const in vec3 coat, const in LambertMaterial material, inout ReflectedLight reflected) {
   float nl = dot(n, light.direction);
   float against = saturate(-dot(eye, light.direction));
   vec3 lit = saturate(nl) * material.diffuseColor;
-  lit += saturate(0.3 - 0.8 * nl) * (0.45 + 0.9 * against * against * against) * material.diffuseColor * ${THROUGH_LEAVES};
-  reflected.directDiffuse += mix(0.12, 1.0, smoothstep(-0.55, 0.35, dot(vtRound, light.direction))) * lit * light.color * RECIPROCAL_PI;
+  bool fir = vtKind.y > 0.5;
+  lit += (fir ? 0.8 : 0.7) * saturate(0.3 - 0.8 * nl) * (0.45 + 0.9 * against * against * against) * material.diffuseColor * ${THROUGH_LEAVES};
+  float side = dot(vtRound, light.direction);
+  reflected.directDiffuse += (fir ? mix(0.5, 1.0, smoothstep(-0.5, 0.4, side)) : mix(0.22, 1.09, smoothstep(-0.8, 0.1, side))) * lit * light.color * RECIPROCAL_PI;
 }
 #undef RE_Direct
 #define RE_Direct vtCardDirect`;
@@ -465,5 +467,5 @@ export function patchPictureCards(shader: WebGLProgramParametersWithUniforms, ms
     .replace('#include <map_fragment>', `#include <map_fragment>${CARD_COLOUR}`)
     .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>${CARD_NORMAL}`)
     .replace('#include <lights_lambert_pars_fragment>', `#include <lights_lambert_pars_fragment>${CARD_LIGHT}`)
-    .replace('#include <aomap_fragment>', '#include <aomap_fragment>\n  reflectedLight.indirectDiffuse *= vtFace.w;');
+    .replace('#include <aomap_fragment>', '#include <aomap_fragment>\n  reflectedLight.indirectDiffuse *= vtFace.w * (vtKind.y > 0.5 ? 1.0 : 0.93);');
 }

@@ -592,6 +592,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     openHousePlacer: (placer) => houseArea.openPlacer(placer),
     hasMap: (x, z) => loadArea.hasMap(x, z),
     mapAt: (x, z) => loadArea.mapAt(x, z),
+    paste: (text, same) => gamePaste.onMap(text, same),
     sayTo: (s, text) => splitMaps.say(s, text),
     choosing: (s) => splitMaps.busy(s),
   });
@@ -851,8 +852,10 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     playerPosition,
   });
 
-  /** Whether something (the map, a page, a dialog) is over the view and takes the keys. */
-  const viewCovered = (): boolean => inputHold.held || !!game.nav?.mapOpen || settingsPage.isOpen || menu.isOpen || confirmDialog.isOpen || boardDialog.isOpen || !!playersDialog?.isOpen || split.dialog.isOpen || splitRace.result.isOpen;
+  /** Whether something of the game (a page, a dialog) is over the view and the map, and takes the keys. */
+  const mapCovered = (): boolean => inputHold.held || settingsPage.isOpen || menu.isOpen || confirmDialog.isOpen || boardDialog.isOpen || !!playersDialog?.isOpen || split.dialog.isOpen || splitRace.result.isOpen;
+  /** The same, or the map. */
+  const viewCovered = (): boolean => !!game.nav?.mapOpen || mapCovered();
 
   // ---------------------------------------------------------------- teleport (teleport.ts)
 
@@ -989,7 +992,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     startMeasuring: () => frameArea.startMeasuring(),
   });
   const { showHint } = controlArea;
-  makeGamePaste({
+  const gamePaste = makeGamePaste({
     page: document,
     container,
     game,
@@ -998,6 +1001,9 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
     allPlaces: mapArea.allPlaces,
     free: () => loaded && !!jumps.teleporter && !renderer.xr.isPresenting && !viewCovered() && !pause.on && !bench.running && !game.designer?.on && !houseArea.placingHouse(),
     busy: (s) => splitMaps.busy(s) || splitMaps.asked(s) || splitVehicles.busy(s),
+    coversMap: () => mapCovered() || pause.on || bench.running,
+    teleports: () => jumps.count,
+    plugins,
     teleport: (s, ...at) => (split.on ? splitMaps.teleport(s, at[0], at[1], at[2]) : jumps.to(...at)),
     say: (s, text) => void (splitMaps.say(s, text) || hud.setNote(text)),
     unsay: (text) => hud.replaceNote(text, ''),
@@ -1033,6 +1039,7 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
   let loaded = false;
 
   const frameArea = makeGameFrame({
+    watchPaste: () => gamePaste.watch(),
     options,
     game,
     signal,
@@ -1116,7 +1123,10 @@ export async function startGame(options: GameOptions): Promise<GameHandle> {
       races: raceArea.forPlugins,
       // copies both ways: a plugin changes the engine's settings only through apply
       settings: { get: () => cloneSettings(prefs.settings), options: () => prefs.own(), apply: (s) => applySettings(cloneSettings(s)) },
-      note: (text) => hud.setNote(text),
+      note: (text) => {
+        hud.setNote(text);
+        if (game.nav?.mapOpen) game.nav.mapScreen?.say(text);
+      },
       openMenuPage,
       position() {
         const p = scenery && playerPosition();

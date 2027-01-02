@@ -27,7 +27,7 @@ import { insideModel } from './building-plans.ts';
 import { groundReach, mostlyUnder, type ObjectGround } from './buildings-under.ts';
 import type { CollisionWorld } from './collider.ts';
 import { LastEyes, nearestEye, type Eye } from './eyes.ts';
-import { fetchExtraModel, ObjectAreas, type CheckedObject, type ExtraObject, type ExtraObjects, type PluginObject } from './extra-objects.ts';
+import { BUILDING_KINDS, fetchExtraModel, ObjectAreas, type CheckedObject, type ExtraObject, type ExtraObjects, type PluginObject } from './extra-objects.ts';
 import type { ObjectsGarage } from './garages.ts';
 import { FOOT, LandmarkSolid, onShapes, shapesGeometry, turnOf } from './landmark-solid.ts';
 import { inWorld, type BuildingBox } from './landmarks.ts';
@@ -83,8 +83,6 @@ export const BUDGET: Readonly<ModelCost> = { objects: 100, triangles: 600_000, p
 const EXTRA_LOADS = 3;
 /** In the console. */
 const EXTRA = 'extra objects';
-/** The extra objects that are buildings: an own object that hides the buildings under it hides these too, and no bench, fountain or garden. */
-const BUILDINGS: ReadonlySet<ModelKind> = new Set<ModelKind>(['landmark', 'structure']);
 /** The area of the player's own objects (no area of a host has this name). */
 const OWN = 'own';
 /** The extra objects are chosen again when the player has moved this far, m. */
@@ -344,7 +342,7 @@ export class LandmarkLayer {
     const { entry, ground } = own.extra!;
     if (entry.insteadOf === id) return true;
     const there = extra!.ground;
-    if (!BUILDINGS.has(extra!.entry.kind) || !this.hiders.has(own) || Math.hypot(there.x - ground.x, there.z - ground.z) >= groundReach(there) + groundReach(ground)) return false;
+    if (!BUILDING_KINDS.has(extra!.entry.kind) || !this.hiders.has(own) || Math.hypot(there.x - ground.x, there.z - ground.z) >= groundReach(there) + groundReach(ground)) return false;
     let known = this.under.get(ground);
     if (!known) this.under.set(ground, (known = new WeakMap()));
     let under = known.get(there);

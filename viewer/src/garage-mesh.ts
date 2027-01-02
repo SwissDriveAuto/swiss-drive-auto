@@ -25,6 +25,8 @@ const RISER = 0.17;
 /** The ramp follows the real ground on this many degrees of the spiral, or metres of a straight ramp, and leaves it slowly. */
 const JOIN = 20;
 const JOIN_STRAIGHT = 4;
+/** The ground at the edge of an opening is looked at on pieces of at most this length, m. */
+const SEAM = 0.5;
 /** Beside a level way in there is a low wall from this height of the ground on, m. */
 const LOW_EDGE = 0.5;
 
@@ -64,7 +66,7 @@ class Builder {
   private readonly at: number[] = [];
   private readonly kind: number[] = [];
   private readonly on: number[] = [];
-  private readonly index = { floors: [] as number[], walls: [] as number[], paint: [] as number[] };
+  private readonly index = { floors: [] as number[], walls: [] as number[], solid: [] as number[], paint: [] as number[] };
   private readonly toWorld: (x: number, y: number) => Vec2;
   /** The ends of low walls so far, by their place. */
   private readonly ends = new Map<string, () => void>();
@@ -81,7 +83,7 @@ class Builder {
   }
 
   /** A flat convex ring of points; seen from the front they go against the clock. */
-  face(part: 'floors' | 'walls' | 'paint', points: readonly P[], colour: Colour, kind: number, light: Lighting, on?: readonly On[]): void {
+  face(part: 'floors' | 'walls' | 'solid' | 'paint', points: readonly P[], colour: Colour, kind: number, light: Lighting, on?: readonly On[]): void {
     if (points.length < 3) return;
     const first = this.pos.length / 3;
     for (const [i, [px, py, h]] of points.entries()) {
@@ -108,15 +110,16 @@ class Builder {
     }
   }
 
-  /** A wall over the line from `a` to `b`: seen from its left (it stops from both sides). `hangs`: no floor is at its foot. */
-  wall(a: Vec2, b: Vec2, low: number | Vec2, high: number | Vec2, colour: Colour, light: Lighting, hangs = false): void {
+  /** A wall over the line from `a` to `b`: seen from its left (it stops from both sides). `hangs`: no floor is at its foot. `part`: of `paint` it is only seen, of `solid` it only stops. */
+  wall(a: Vec2, b: Vec2, low: number | Vec2, high: number | Vec2, colour: Colour, light: Lighting, hangs = false, part: 'walls' | 'solid' | 'paint' = 'walls'): void {
     const [l0, l1] = typeof low === 'number' ? [low, low] : low;
     const [h0, h1] = typeof high === 'number' ? [high, high] : high;
     if (h0 - l0 < 1e-3 && h1 - l1 < 1e-3) return;
     const [u, v] = this.along(a, b);
     const over = hangs ? CLEAN : 0;
     const on: On[] = [[v, l1 - this.base, over], [u, l0 - this.base, over], [u, h0 - this.base, over + h0 - l0], [v, h1 - this.base, over + h1 - l1]];
-    this.face('walls', [[b[0], b[1], l1], [a[0], a[1], l0], [a[0], a[1], h0], [b[0], b[1], h1]], colour, colour === COLOURS.concrete ? KIND.wall : KIND.plain, light, on);
+    const kind = colour === COLOURS.concrete ? KIND.wall : colour === COLOURS.ramp ? KIND.asphalt : KIND.plain;
+    this.face(part, [[b[0], b[1], l1], [a[0], a[1], l0], [a[0], a[1], h0], [b[0], b[1], h1]], colour, kind, light, on);
   }
 
   /** How far along its wall each end of a piece is: the next piece goes on there. */
@@ -156,7 +159,7 @@ class Builder {
     drawn.setAttribute('vtGarage', new BufferAttribute(new Float32Array(this.at), 4));
     drawn.setAttribute('vtGarageKind', new BufferAttribute(new Float32Array(this.kind), 1));
     drawn.setAttribute('vtGarageOn', new BufferAttribute(new Float32Array(this.on), 3));
-    const { floors, walls, paint } = this.index;
+    const { floors, walls, solid: unseen, paint } = this.index;
     drawn.setIndex(new BufferAttribute(new Uint32Array([...floors, ...walls, ...paint]), 1));
     drawn.computeBoundingSphere();
     const solid = (index: number[]) => {
@@ -165,7 +168,7 @@ class Builder {
       g.setIndex(new BufferAttribute(new Uint32Array(index), 1));
       return g;
     };
-    return { drawn, floors: solid(floors), walls: solid(walls) };
+    return { drawn, floors: solid(floors), walls: solid([...walls, ...unseen]) };
   }
 }
 
@@ -246,6 +249,7 @@ function shell(b: Builder, g: Garage, ring: readonly Vec2[], holes: readonly (re
   });
 }
 
+const apart = (p: Vec2, q: Vec2): number => Math.hypot(q[0] - p[0], q[1] - p[1]);
 const mix = (p: Vec2, q: Vec2, t: number): Vec2 => [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t];
 
 function inHall(ring: readonly Vec2[], x: number, y: number): boolean {
@@ -296,8 +300,8 @@ function pillar(b: Builder, [x, y]: P, low: number, high: number): void {
   for (let i = 0; i + 1 < ring.length; i++) for (const [h0, h1, colour] of bands) b.wall(ring[i + 1]!, ring[i]!, h0, h1, colour, HALL);
 }
 
-/** A low wall around an opening, outside the line from `a` to `c` (the opening is on its left), standing on the ground; `outer`: its other side, where the line bends; `foot`: how deep it goes into the ground (not through the ceiling of a lane); `hidden`: up to these heights its ends at `a` and `c` are in the wall of a hall. */
-function parapet(b: Builder, a: Vec2, c: Vec2, height: number, ground: (x: number, y: number) => number, outer?: readonly [Vec2, Vec2], foot = 0.4, hidden: Vec2 = [-Infinity, -Infinity]): void {
+/** A low wall around an opening, outside the line from `a` to `c` (the opening is on its left), standing on the ground; `outer`: its other side, where the line bends; `foot`: how deep it goes into the ground (not through the ceiling of a lane); `hidden`: up to these heights its ends at `a` and `c` are in the wall of a hall; `lid`: the ceiling of a room under it, where its foot must not be seen. */
+function parapet(b: Builder, a: Vec2, c: Vec2, height: number, ground: (x: number, y: number) => number, outer?: readonly [Vec2, Vec2], foot = 0.4, hidden: Vec2 = [-Infinity, -Infinity], lid = -Infinity): void {
   if (!height) return;
   const length = Math.hypot(c[0] - a[0], c[1] - a[1]);
   const [nx, ny] = [((c[1] - a[1]) / length) * 0.25, (-(c[0] - a[0]) / length) * 0.25];
@@ -305,11 +309,59 @@ function parapet(b: Builder, a: Vec2, c: Vec2, height: number, ground: (x: numbe
   const [ga, gc] = [ground(...a), ground(...c)];
   const day: Light = { sky: 0.9, lamp: 0 };
   b.wall(a, c, [ga, gc], [ga + height, gc + height], COLOURS.concrete, day);
-  b.wall(c2, a2, [gc - foot, ga - foot], [gc + height, ga + height], COLOURS.concrete, day);
+  const feet: Vec2 = [gc - foot, ga - foot];
+  const seen = [gc, ga].map((h, i) => (h > lid ? Math.max(feet[i]!, lid) : feet[i]!)) as Vec2;
+  const cut = seen[0] > feet[0] || seen[1] > feet[1];
+  b.wall(c2, a2, feet, [gc + height, ga + height], COLOURS.concrete, day, false, cut ? 'solid' : 'walls');
+  if (cut) b.wall(c2, a2, seen, [gc + height, ga + height], COLOURS.concrete, day, false, 'paint');
   b.face('walls', [[a[0], a[1], ga + height], [a2[0], a2[1], ga + height], [c2[0], c2[1], gc + height], [c[0], c[1], gc + height]], COLOURS.concrete, KIND.concrete, { sky: 1, lamp: 0 });
   // its ends, where no other piece goes on
   if (ga + height > hidden[0]) b.end(a2, a, Math.max(ga, hidden[0]), ga + height, COLOURS.concrete, day);
   if (gc + height > hidden[1]) b.end(c, c2, Math.max(gc, hidden[1]), gc + height, COLOURS.concrete, day);
+}
+
+/** The parts of a metre, 0 to 1, in which the ground is a straight line: it bends at the edges of the map's triangles, which are not known here. */
+function straightParts(ground: (w: number) => number, from = 0, to = 1): Vec2[] {
+  const at = (t: number): number => ground(from + (to - from) * t);
+  const [first, last] = [at(0), at(1)];
+  if (to - from < 1 / 64 || [0.25, 0.5, 0.75].every((t) => Math.abs(at(t) - first - (last - first) * t) < 0.002)) return [[from, to]];
+  const middle = (from + to) / 2;
+  return [...straightParts(ground, from, middle), ...straightParts(ground, middle, to)];
+}
+
+/** What an edge of an opening has already, at each part of its length (0 … 1): from which height to which. */
+interface Closed { low?: (w: number) => number; high: (w: number) => number }
+const line = ([p, q]: Vec2) => (w: number): number => p + (q - p) * w;
+
+/** A wall from `foot` up to `top`, the ground at the ends of its piece, with a low wall on that. */
+function closedBy(foot: Vec2, top: Vec2, parapet: number): Closed {
+  const [f, t] = [line(foot), line(top)];
+  // (where the foot is higher there is no wall)
+  if (!parapet && top[0] - foot[0] < 1e-3 && top[1] - foot[1] < 1e-3) return { low: f, high: f };
+  return { low: (w) => Math.min(f(w), t(w)), high: (w) => Math.max(f(w), t(w) + parapet) };
+}
+
+/**
+ * Closes an edge of an opening from `a` to `c` where the ground of the map is higher or lower than what was built from its height at the
+ * two ends, or one sees below the ground there. Only for the eye: what carries and stops stays as it is.
+ */
+function seam(b: Builder, a: Vec2, c: Vec2, ground: (x: number, y: number) => number, { low, high }: Closed, colour: Colour, light: Lighting): void {
+  const n = Math.ceil(Math.hypot(c[0] - a[0], c[1] - a[1]) / SEAM);
+  const groundAt = (w: number): number => ground(...mix(a, c, w));
+  for (const [built, up] of low ? [[high, 1], [low, -1]] as const : [[high, 1]] as const) {
+    const open = (w: number): number => (groundAt(w) - built(w)) * up;
+    for (let i = 0; i < n; i++) for (const [u, v] of straightParts((w) => open((i + w) / n))) {
+      let [s, t] = [(i + u) / n, (i + v) / n];
+      let [p, q] = [open(s), open(t)];
+      if (Math.max(p, q) < 1e-3) continue;
+      // (only as far as the ground is beyond what is there)
+      const zero = s + ((t - s) * p) / (p - q);
+      if (p < 0) [s, p] = [zero, 0];
+      if (q < 0) [t, q] = [zero, 0];
+      const [x, y] = [built(s), built(t)];
+      b.wall(mix(a, c, s), mix(a, c, t), up > 0 ? [x, y] : [x - p, y - q], up > 0 ? [x + p, y + q] : [x, y], colour, light, true, 'paint');
+    }
+  }
 }
 
 // ---------------------------------------------------------------- ramps
@@ -346,8 +398,12 @@ function straightRamp(b: Builder, g: Garage, r: StraightRamp, at: (depth: number
     else {
       parapet(b, a, c, g.parapet, ground);
       parapet(b, d, e, g.parapet, ground);
+      seam(b, a, c, ground, closedBy([h(s, -half), h(t, -half)], [ground(...a), ground(...c)], g.parapet), COLOURS.concrete, light);
+      seam(b, d, e, ground, closedBy([h(t, half), h(s, half)], [ground(...d), ground(...e)], g.parapet), COLOURS.concrete, light);
     }
   }
+  const top = line([h(0, half), h(0, -half)]);
+  seam(b, point(0, half), point(0, -half), ground, { low: top, high: top }, COLOURS.ramp, { sky: 1, lamp: 0.1 });
   const sill = at(f.depth) - SILL.below;
   b.sheet([point(length - SILL.half, -half), point(length + SILL.half, -half), point(length + SILL.half, half), point(length - SILL.half, half)], [], () => sill, true, COLOURS.ramp, KIND.asphalt, HALL);
   // the end of the opening: the street's edge
@@ -355,16 +411,8 @@ function straightRamp(b: Builder, g: Garage, r: StraightRamp, at: (depth: number
     const [p, q] = [point(open, -half), point(open, half)];
     b.wall(p, q, ceiling, [ground(...p), ground(...q)], COLOURS.concrete, { sky: 0.6, lamp: 0 }, true);
     parapet(b, p, q, g.parapet, ground, undefined, 0.05);
+    seam(b, p, q, ground, closedBy([ceiling, ceiling], [ground(...p), ground(...q)], g.parapet), COLOURS.concrete, { sky: 0.6, lamp: 0 });
   }
-}
-
-/** The parts of a metre, 0 to 1, in which the ground is a straight line: it bends at the edges of the map's triangles, which are not known here. */
-function straightParts(ground: (w: number) => number, from = 0, to = 1): Vec2[] {
-  const at = (t: number): number => ground(from + (to - from) * t);
-  const [first, last] = [at(0), at(1)];
-  if (to - from < 1 / 64 || [0.25, 0.5, 0.75].every((t) => Math.abs(at(t) - first - (last - first) * t) < 0.002)) return [[from, to]];
-  const middle = (from + to) / 2;
-  return [...straightParts(ground, from, middle), ...straightParts(ground, middle, to)];
 }
 
 /** The floor from the open ground to a hall, the walls beside it where the ground is higher, and the wall over the door. */
@@ -416,7 +464,13 @@ function levelWay(b: Builder, g: Garage, r: LevelWay, at: (depth: number) => num
   const [p, q] = [point(length, -half), point(length, half)];
   const over = [p, q].map((c) => Math.max(ceiling + ROOF, ground(...c))) as [number, number];
   b.wall(p, q, ceiling, over, COLOURS.concrete, day, true);
-  if (Math.max(ground(...p), ground(...q)) > ceiling + ROOF) parapet(b, p, q, g.parapet, (x, y) => Math.max(ceiling + ROOF, ground(x, y)), undefined, 0.05);
+  const walled = Math.max(ground(...p), ground(...q)) > ceiling + ROOF;
+  seam(b, p, q, ground, { high: line([over[0] + (walled ? g.parapet : 0), over[1] + (walled ? g.parapet : 0)]) }, COLOURS.concrete, day);
+  for (const [l0, l1] of [[half, 0], [0, -half]] as const) {
+    const top = line([h(0, l0), h(0, l1)]);
+    seam(b, point(0, l0), point(0, l1), ground, { low: top, high: top }, COLOURS.ramp, day);
+  }
+  if (walled) parapet(b, p, q, g.parapet, (x, y) => Math.max(ceiling + ROOF, ground(x, y)), undefined, 0.05);
 }
 
 /** The hole over a ramp inside the halls. */
@@ -493,12 +547,21 @@ function roundRamp(b: Builder, g: Garage, r: RoundRamp, at: (depth: number) => n
   b.base = at(g.floors[0]!.depth);
   b.around = around;
   // the rim around the hole is as high as the ground at its outer edge, and so are the walls on it
-  const { rim } = roundOpening(r);
+  const { hole, rim } = roundOpening(r);
+  const rimEdge = (p: Vec2, q: Vec2, at: Vec2): void => seam(b, p, q, ground, { low: line(at), high: line(at) }, COLOURS.paving, { sky: 0.95, lamp: 0 });
   rim.forEach(([a, c], i) => {
     const next = rim[i + 1];
     if (!next) return;
     const [h0, h1] = [ground(...c), ground(...next[1])];
     b.face('floors', [[...a, h0], [...c, h0], [...next[1], h1], [...next[0], h1]], COLOURS.paving, KIND.concrete, { sky: 0.95, lamp: 0 });
+    rimEdge(c, next[1], [h0, h1]);
+    if (i === 0) rimEdge(a, c, [h0, h0]);
+    // (without a street, the wall at the beginning of the lanes reaches a little over the straight side of the circle)
+    if (i === rim.length - 2) rimEdge(street ? next[0] : onCircle(around, r.outside, r.top[0]), next[1], [h1, h1]);
+  });
+  const onRim = (p: Vec2): boolean => rim.some(([a], i) => {
+    const c = rim[i + 1]?.[0];
+    return !!c && apart(a, p) + apart(p, c) - apart(a, c) < 0.01;
   });
   /** The ground at the edge of the hole. */
   const edgeAt = (x: number, y: number): number => {
@@ -635,7 +698,9 @@ function roundRamp(b: Builder, g: Garage, r: RoundRamp, at: (depth: number) => n
       draw(low, top, day);
       if (radius === r.outside && !covered) {
         // (the flat part is open to the square)
-        if (!exposed && !(middle > r.top[0] && middle < r.top[1] - 6)) parapet(b, p, q, g.parapet, edgeAt, [onSide(r.outside + 0.25, s), onSide(r.outside + 0.25, t)]);
+        const railed = !exposed && !(middle > r.top[0] && middle < r.top[1] - 6);
+        if (railed) parapet(b, p, q, g.parapet, edgeAt, [onSide(r.outside + 0.25, s), onSide(r.outside + 0.25, t)], undefined, undefined, cover);
+        if (!onRim(mix(p, q, 0.5))) seam(b, p, q, ground, { high: line(railed ? [top[0] + g.parapet, top[1] + g.parapet] : top) }, COLOURS.concrete, day);
       }
     }
   }
@@ -657,7 +722,7 @@ function roundRamp(b: Builder, g: Garage, r: RoundRamp, at: (depth: number) => n
   };
   const first = street ? clipLine(point(r.core, spiral.start), point(r.outside, spiral.start), street) : ([point(r.core, spiral.start), point(r.outside, spiral.start)] as [Vec2, Vec2]);
   closing(spiral.start, (p) => flat(...p), (p) => ground(...p), { sky: 0.7, lamp: 0 }, false, first);
-  parapet(b, first[1], first[0], g.parapet, ground);
+  parapet(b, first[1], first[0], g.parapet, ground, undefined, undefined, undefined, cover);
   const above = (p: Vec2): number => (spiral.end - 360 > spiral.start ? h(spiral.end - 360, p) - SLAB : ground(...p));
   closing(spiral.end, (p) => h(spiral.end, p), above, { sky: 0, lamp: 0.45 }, false, [point(r.core, spiral.end), point(r.outside, spiral.end)]);
   // the street over the other part of the disc
@@ -665,6 +730,18 @@ function roundRamp(b: Builder, g: Garage, r: RoundRamp, at: (depth: number) => n
     const disc = arc(around, r.outside, 0, 360).slice(1);
     const under = clip(disc, street.from, street.to, true);
     b.sheet(under, [], () => cover, false, COLOURS.ceiling, KIND.boards, { sky: 0.15, lamp: 0.45 });
+    // (where the street cuts a step of the circle, the wall below it ends under the street along the whole step)
+    hole.forEach((p, i) => {
+      const q = hole[(i + 1) % hole.length]!;
+      const middle = mix(p, q, 0.5);
+      const step = point(r.outside, (Math.floor(degreesOf(middle, around) / ARC_STEP) + 0.5) * ARC_STEP);
+      if (Math.abs(apart(middle, around) - r.outside) > 0.05 || !isStreet(step) || isStreet(middle)) return;
+      seam(b, p, q, ground, { high: () => cover }, COLOURS.concrete, { sky: 0.6, lamp: 0 });
+      // (and its corner lies on the circle, a little beyond the straight side where the floor ends)
+      const low = Math.floor(degreesOf(middle, around) / ARC_STEP) * ARC_STEP;
+      const ring = clip([point(r.outside, low), p, q, point(r.outside, low + ARC_STEP)], street.from, street.to);
+      b.face('paint', ring.map((c): P => [...c, ground(...c)]), COLOURS.ramp, KIND.asphalt, { sky: 1, lamp: 0.08 });
+    });
     const ends = clip(disc, street.from, street.to).filter((p) => Math.abs(Math.hypot(p[0] - around[0], p[1] - around[1]) - r.outside) < 0.2 && nearLine(p, street));
     if (ends.length === 2) {
       const [west, east] = ends[0]![0] < ends[1]![0] ? [ends[0]!, ends[1]!] : [ends[1]!, ends[0]!];
@@ -673,8 +750,11 @@ function roundRamp(b: Builder, g: Garage, r: RoundRamp, at: (depth: number) => n
       for (let i = 0; i < n; i++) {
         const [p, q] = [mix(west, east, i / n), mix(west, east, (i + 1) / n)];
         const [low, high] = [q, p].map((e) => (degreesOf(e, around) < r.top[0] ? cover : flat(...e))) as Vec2;
-        b.wall(q, p, [low, high], [edgeAt(...q), edgeAt(...p)], COLOURS.concrete, { sky: 0.6, lamp: 0 }, true);
-        if (degreesOf(q, around) < r.top[0]) parapet(b, q, p, g.parapet, edgeAt, undefined, 0.05);
+        const top: Vec2 = [edgeAt(...q), edgeAt(...p)];
+        b.wall(q, p, [low, high], top, COLOURS.concrete, { sky: 0.6, lamp: 0 }, true);
+        const railed = degreesOf(q, around) < r.top[0];
+        if (railed) parapet(b, q, p, g.parapet, edgeAt, undefined, 0.05);
+        if (!onRim(mix(p, q, 0.5))) seam(b, q, p, ground, { high: line(railed ? [top[0] + g.parapet, top[1] + g.parapet] : top) }, COLOURS.concrete, { sky: 0.6, lamp: 0 });
       }
     }
   }
@@ -760,11 +840,20 @@ function stairs(b: Builder, g: Garage, s: Stair, at: (depth: number) => number, 
   b.sheet([[x0, oy1], [ox1, oy1], [ox1, y1], [x0, y1]], [], () => lid, false, COLOURS.ceiling, KIND.boards, lit);
   const day: Light = { sky: 0.7, lamp: 0 };
   const corners: Vec2[] = [[ox0, oy0], [ox1, oy0], [ox1, oy1], [ox0, oy1]];
+  // (the room below goes up to the lid: only above that is an edge open)
+  const overLid = (x: number, y: number): number => Math.max(lid, ground(x, y));
   corners.forEach((p, i) => {
-    if (i === 0) return; // the way in
     const q = corners[(i + 1) % 4]!;
-    b.wall(p, q, lid, [ground(...p), ground(...q)], COLOURS.concrete, day);
-    parapet(b, p, q, g.parapet, ground);
+    if (i === 0) {
+      // the way in: the first step is level, as high as the ground in its middle
+      const step = overLid((ox0 + ox1) / 2, oy0);
+      seam(b, p, q, overLid, { low: () => step, high: () => step }, COLOURS.step, day);
+      return;
+    }
+    const top: Vec2 = [ground(...p), ground(...q)];
+    b.wall(p, q, lid, top, COLOURS.concrete, day);
+    parapet(b, p, q, g.parapet, ground, undefined, undefined, undefined, lid);
+    seam(b, p, q, overLid, closedBy([lid, lid], top, g.parapet), COLOURS.concrete, day);
   });
 }
 

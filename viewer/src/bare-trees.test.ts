@@ -74,7 +74,7 @@ test('a change of season keeps every planted tree, what is drawn, the fades and 
   const n = GROUND_SIZE;
   const ground: GroundTile = { size: n, a: new Uint8Array(n * n * 4).map((_, i) => (i % 4 ? 0 : 255)), b: new Uint8Array(n * n * 4), trees: new Uint16Array() };
   const box = { minX: 0, maxX: 200, minZ: 0, maxZ: 200 };
-  const src: TreeSource = { cellsNear: () => [{ id: 'c', box, ground: [{ box, ground }], groundLevel: 5 }], heights: () => ({ at: () => 500, level: 5 }), levelOver: () => 5, version: () => 0 };
+  const src: TreeSource = { cellsNear: () => [{ id: 'c', box, ground: [{ box, ground }], groundLevel: 5 }], heights: () => ({ at: () => 500, level: 5 }), version: () => 0 };
   const view = (now: number): TreeView => ({ eyes: [{ x: 50, z: 100, ahead: { x: 50, z: 100 } }], now });
   // winter chosen before anything is planted (or while no trees show) makes nothing yet
   const layer = new TreeLayer();
@@ -91,20 +91,20 @@ test('a change of season keeps every planted tree, what is drawn, the fades and 
   layer.setBare(true);
   assert.equal(inside.winter, undefined);
   layer.setBare(false);
-  layer.update(view(0), TREE_BUDGETS.high, src);
-  layer.update(view(300), TREE_BUDGETS.high, src);
+  layer.update(view(0), TREE_BUDGETS.high, src, Infinity);
+  layer.update(view(300), TREE_BUDGETS.high, src, Infinity);
   const summer = state();
   assert.ok(summer.count > 100 && summer.trunks.length > 0);
   assert.equal(inside.winter, undefined, 'summer makes nothing for the winter');
   assert.deepEqual([...materials()], ['trees']);
   layer.setBare(true);
-  layer.update(view(300), TREE_BUDGETS.high, src);
+  layer.update(view(300), TREE_BUDGETS.high, src, Infinity);
   assert.deepEqual([...materials()], ['trees-bare']);
   const winter = state();
   assert.equal(winter.planted, summer.planted, 'not planted again');
   assert.deepEqual(winter, summer);
   layer.setBare(false);
-  layer.update(view(300), TREE_BUDGETS.high, src);
+  layer.update(view(300), TREE_BUDGETS.high, src, Infinity);
   assert.deepEqual([...materials()], ['trees']);
   assert.deepEqual(state(), summer);
   layer.dispose();

@@ -295,7 +295,7 @@ test('each vehicle waits for its own ground, and the panel is about the one that
   const said: (string | undefined)[] = [];
   const game = {
     seats,
-    races: { dataReady: () => ready++ },
+    races: { dataReady: () => ready++, onLine: () => false },
     worldPkg: { drivableAt: (x: number) => ({ ok: !missing.has(x), failed: false, networkErrors: 0, reason: undefined, lost: [] }), placeObstacles: (x: number, _z: number, seat: number) => placed.push([x, seat]) },
   } as unknown as GameDataWaitHost['game'];
   /** Who is on the way of a teleport of their own. */

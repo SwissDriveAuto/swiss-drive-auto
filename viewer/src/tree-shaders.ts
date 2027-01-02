@@ -5,8 +5,17 @@
 import type { Vector3, Vector4 } from 'three';
 import { NEAR_GLSL } from './tree-near.ts';
 
-/** The 3D trees dither out, and the cards fade in, from this share of the 3D radius to the radius. */
-export const BAND = 0.85;
+/**
+ * A 3D tree takes the place of its card between the 3D radius and this share of it. First the 3D tree comes in over the
+ * whole card, then the card goes behind the whole tree: with both of them half there, one saw through the tree.
+ */
+export const BAND = 0.7;
+/** So many times more trees than the cover needs have begun to grow, out to the radius of the budget; at twice the radius no more. */
+export const EARLY = 1.67;
+/** Each grows over this share of the density at its distance (and at twice the radius over the last number): slowly, so that nobody sees one come. */
+export const GROWTH = [0.7, 0.2] as const;
+/** The last trees to be planted stay small, also close by: those with a rank above 1 less this. */
+export const SMALL = 0.2;
 
 /** Uniforms shared by the 3D trees and the cards. */
 export interface TreeUniforms {
@@ -15,7 +24,10 @@ export interface TreeUniforms {
   /** How the trees thin out with distance (`TreeBudget`): full, radius, card radius (0: none), falloff. */
   vtTreeBudget: { value: Vector4 };
   /** The 3D trees end here and the cards begin, m (`TreeBudget.solid`). */
+  /** The 3D trees end here, m. */
   vtTreeSolidTo: { value: number };
+  /** Nearer than this there are no cards any more, m. */
+  vtTreeSolidFrom: { value: number };
   /** Trees cast shadows within this distance, fading out over its last fifth, m. */
   vtTreeShadow: { value: number };
   /** Seconds, for the wind. */
@@ -31,22 +43,32 @@ export const DENSITY_GLSL = /* glsl */ `
 uniform vec3 vtTreeEye;
 uniform vec4 vtTreeBudget;
 uniform float vtTreeSolidTo;
+uniform float vtTreeSolidFrom;
 uniform float vtTreeLow;
-float vtTreeDensity(float d) {
-  d = max(d, 1.0);
-  float near = min(1.0, pow(vtTreeBudget.x / min(d, vtTreeBudget.y), 2.0));
-  if (vtTreeBudget.z <= 0.0) return near * smoothstep(vtTreeSolidTo, vtTreeSolidTo * ${BAND.toFixed(2)}, d);
+float vtTreeShare(float d) {
+  float near = pow(vtTreeBudget.x / min(d, vtTreeBudget.y), 2.0);
+  if (vtTreeBudget.z <= 0.0) return near * (1.0 - smoothstep(vtTreeSolidFrom, vtTreeSolidTo, d));
   float far = d <= vtTreeBudget.y ? near : near * pow(vtTreeBudget.y / d, vtTreeBudget.w);
-  return far * smoothstep(vtTreeBudget.z, vtTreeBudget.z * 0.8, d);
+  return far * (1.0 - smoothstep(vtTreeBudget.z * 0.8, vtTreeBudget.z, d));
+}
+// how much of its size the tree of a rank has at the distance d (treeGrowth in trees.ts)
+float vtTreeGrowth(float d, float rank) {
+  float t = clamp(d / vtTreeBudget.y - 1.0, 0.0, 1.0);
+  float density = vtTreeShare(d) * mix(${EARLY.toFixed(2)}, 1.0, t);
+  if (rank >= density) return 0.0;
+  return clamp((1.0 - rank) * ${(1 / SMALL).toFixed(2)}, 0.0, 1.0) * clamp((1.0 - rank / density) / mix(${GROWTH[0].toFixed(2)}, ${GROWTH[1].toFixed(2)}, t), 0.0, 1.0);
 }
 // the remaining trees grow with distance: 1.4 × at the radius of the budget, then as their density falls (the canopy keeps its cover)
 float vtTreeScale(float d) {
   float s = 1.0 + 0.4 * smoothstep(vtTreeBudget.x, vtTreeBudget.y, d);
   return d <= vtTreeBudget.y ? s : s * pow(d / vtTreeBudget.y, 0.5 * vtTreeBudget.w);
 }
-// 3D trees: 1 inside, dithered out over the band before their end when there are cards
+// how much of a 3D tree is there, and of its card: one of them is always whole (BAND)
 float vtTreeSolid(float d) {
-  return vtTreeBudget.z > 0.0 ? smoothstep(vtTreeSolidTo, vtTreeSolidTo * ${BAND.toFixed(2)}, d) : 1.0;
+  return vtTreeBudget.z > 0.0 ? 1.0 - smoothstep(0.5 * (vtTreeSolidFrom + vtTreeSolidTo), vtTreeSolidTo, d) : 1.0;
+}
+float vtTreeCard(float d) {
+  return smoothstep(vtTreeSolidFrom, 0.5 * (vtTreeSolidFrom + vtTreeSolidTo), d);
 }
 // the tree's own variation of size and colour, from its turn
 vec3 vtTreeAxes(float r) {
@@ -90,8 +112,7 @@ export const VERTEX_BODY = /* glsl */ `
   else {
     float vtR = vtTree2.x / 6.28318530718;
     float vtD = max(distance(vtTree.xz, vtTreeEye.xz), 1.0);
-    float vtDensity = vtTreeDensity(vtD);
-    float vtGrow = clamp((vtDensity - vtTree2.y) / max(vtDensity * 0.2, 1e-4), 0.0, 1.0);
+    float vtGrow = vtTreeGrowth(vtD, vtTree2.y);
     float vtSize = vtTree.w * vtGrow * vtTreeScale(vtD) * mix(1.0, vtTree2.z, vtTreeLow);
     transformed = vtTurn(transformed * vtTreeAxes(vtR) * vtSize, vtTree2.x) + vtTree.xyz - vec3(0.0, 0.3, 0.0);
     vtTwigUv = uv;

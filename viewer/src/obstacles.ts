@@ -9,7 +9,7 @@
 import { PARKED_CARS_CHOICES } from './graphics.ts';
 import type { Options } from './settings.ts';
 
-/** What the vehicle drives in: a free drive, an arcade race (a clear road) or a realistic one (every object stands). */
+/** What the vehicle drives in: a free drive, an arcade race (a clear road) or a realistic one (the objects stand). */
 export type ObstacleMode = 'free' | 'arcade' | 'realistic';
 
 /** How the objects of a kind are now. */
@@ -37,8 +37,10 @@ export type ObstacleOptions = Pick<Options, 'parkedCars' | 'guardrails' | 'roadH
 interface ObstacleKindSpec {
   /** In a free drive (default: it stands). */
   free?: (o: ObstacleOptions) => ObstacleRule;
-  /** In an arcade race (default: it is gone). In a realistic race every kind stands. */
+  /** In an arcade race (default: it is gone). */
   arcade?: ObstacleRule | ((o: Pick<ObstacleOptions, 'night'>) => ObstacleRule);
+  /** In a realistic race (default: it stands). */
+  realistic?: ObstacleRule;
 }
 
 const SPECS = {
@@ -53,6 +55,8 @@ const SPECS = {
   speedTables: { free: (o) => (o.roadHumps ? STANDS : GONE) },
   /** They keep the vehicle on the bridge in every race. */
   bridgeRails: { free: (o) => ({ share: 1, solid: o.guardrails }), arcade: STANDS },
+  /** The railings of the bridges of paths that are short and low (path-rails.ts): in every race one can leave such a bridge at its side. */
+  lowPathRails: { free: (o) => ({ share: 1, solid: o.guardrails }), arcade: SHOWN, realistic: SHOWN },
   /** The walls beside the roads keep the vehicle on the road too (walls.ts), and so does the fence of an airport (airport-fences.ts). The default for races: with `arcade: GONE` an arcade race has none. */
   walls: { free: (o) => ({ share: 1, solid: o.guardrails }), arcade: STANDS },
   /** The guardrails, concrete and noise barriers, and the fences of a motorway (tools/map/road-barriers.ts), as the walls. */
@@ -69,6 +73,6 @@ export type ObstacleRules = Readonly<Record<ObstacleKind, ObstacleRule>>;
 /** Every kind's rule in `mode`; the settings `o` count in a free drive only, but for the night. */
 export function obstacleRules(mode: ObstacleMode, o: ObstacleOptions): ObstacleRules {
   const arcade = (r: NonNullable<ObstacleKindSpec['arcade']>): ObstacleRule => (typeof r === 'function' ? r(o) : r);
-  const rule = (s: ObstacleKindSpec): ObstacleRule => (mode === 'realistic' ? STANDS : mode === 'arcade' ? arcade(s.arcade ?? GONE) : (s.free?.(o) ?? STANDS));
+  const rule = (s: ObstacleKindSpec): ObstacleRule => (mode === 'realistic' ? (s.realistic ?? STANDS) : mode === 'arcade' ? arcade(s.arcade ?? GONE) : (s.free?.(o) ?? STANDS));
   return Object.fromEntries(Object.entries(OBSTACLES).map(([kind, spec]) => [kind, rule(spec)])) as Record<ObstacleKind, ObstacleRule>;
 }

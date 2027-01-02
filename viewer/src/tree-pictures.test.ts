@@ -3,10 +3,10 @@ import { test } from 'node:test';
 import type { InstancedBufferGeometry, Mesh } from 'three';
 import { GROUND_SIZE, type GroundTile } from '../../tools/map/world/ground-format.ts';
 import { ImpostorLayer } from './tree-impostors.ts';
-import { LOD_DISTANCE, STEP } from './tree-near.ts';
+import { LOD_BAND, LOD_DISTANCE, STEP } from './tree-near.ts';
 import { fbm } from './procedural.ts';
 import { coverMips, sameMips, shrink, type TreePictures } from './tree-pictures.ts';
-import { BAND, PICTURE_BUDGETS, PICTURED, TREE_BUDGETS, TreeLayer, treeDensity, type TreeSource, type TreeView } from './trees.ts';
+import { PICTURE_BUDGETS, PICTURED, TREE_BUDGETS, TreeLayer, cardsFrom, treeDensity, type TreeSource, type TreeView } from './trees.ts';
 
 test('a picture is made smaller from what is covered alone, and what is empty has its mean colour', () => {
   // one pixel out of 2 × 2, twice: the left one half covered by two colours, the right one empty
@@ -70,22 +70,26 @@ const wood = (): GroundTile => {
   return { size: n, a, b: new Uint8Array(n * n * 4), trees: new Uint16Array() };
 };
 const box = { minX: 0, maxX: 800, minZ: 0, maxZ: 800 };
-const src: TreeSource = { cellsNear: () => [{ id: 'c', box, ground: [{ box, ground: wood() }], groundLevel: 5 }], heights: () => ({ at: () => 500, level: 5 }), levelOver: () => 5, version: () => 0 };
+const src: TreeSource = { cellsNear: () => [{ id: 'c', box, ground: [{ box, ground: wood() }], groundLevel: 5 }], heights: () => ({ at: () => 500, level: 5 }), version: () => 0 };
 const view = (now: number): TreeView => ({ eyes: [{ x: 400, z: 400, ahead: { x: 400, z: 400 } }], now, covered: true });
 
-test('with such pictures the same trees stand, but only those close by in 3D; the others there throw their shadows', () => {
-  for (const q of ['low', 'high'] as const) for (let d = 0; d < 8000; d += 37) assert.equal(treeDensity(d, PICTURE_BUDGETS[q]), treeDensity(d, TREE_BUDGETS[q]));
+test('with such pictures no tree is missing that stood there without, but only those close by are in 3D; the others there throw their shadows', () => {
+  for (const q of ['low', 'medium', 'high'] as const) for (let d = 0; d < 8000; d += 37) assert.ok(treeDensity(d, PICTURE_BUDGETS[q]) >= treeDensity(d, TREE_BUDGETS[q]), `${q}, ${d} m`);
   const layer = new TreeLayer();
   for (let i = 0; i < 3; i++) layer.update(view(i * 1000), PICTURE_BUDGETS.high, src, Infinity);
   assert.equal(layer.uniforms.vtTreeSolidTo.value, PICTURED);
   assert.equal(layer.count, 0, 'none in the shape of the cells');
   const middle = layer.root.children.find((m) => m.name === 'trees-near/broadleaf/middle') as Mesh<InstancedBufferGeometry>;
+  // what one sees has its twigs, out to the cards: a tree changes its shape once
+  const close = layer.root.children.find((m) => m.name === 'trees-near/broadleaf/close') as Mesh<InstancedBufferGeometry>;
+  assert.ok(close.geometry.instanceCount > 100 && middle.geometry.instanceCount === 0, `${close.geometry.instanceCount} and ${middle.geometry.instanceCount}`);
+  assert.ok(layer.uniforms.vtTreeLods.value.x - LOD_BAND[0] >= PICTURED + STEP);
   const list = (middle.geometry.getAttribute('vtTree') as unknown as { data: { array: Float32Array } }).data.array;
   const far = (i: number) => Math.hypot(list[i * 9]! - 400, list[i * 9 + 2]! - 400);
   const seen = middle.geometry.instanceCount;
   let all = 0;
   while (list[all * 9 + 3]! > 0 && all * 9 < list.length) all++;
-  assert.ok(seen > 100 && seen < all / 4, `${seen} of ${all}`);
+  assert.ok(all > 400, `${all}`);
   // every tree that a step of the camera can bring into the 3D part is there
   for (let i = seen; i < all; i++) assert.ok(far(i) >= PICTURED + STEP);
   const args = [undefined, undefined, undefined, { left: -400, right: 400 }] as unknown as Parameters<Mesh['onBeforeShadow']>;
@@ -114,7 +118,7 @@ test('the cards begin where the 3D trees end, with the pictures of the near tree
   assert.equal(cards.likeNear, true);
   cards.update(view(1), PICTURE_BUDGETS.high, src, Infinity);
   assert.equal(material().customProgramCacheKey(), 'vt-tree-cards-photo');
-  assert.ok(PICTURED * BAND < 100 && cards.count > 1000, `${cards.count} cards`);
+  assert.ok(cardsFrom(PICTURE_BUDGETS.high) < 100 && cards.count > 1000, `${cards.count} cards`);
   cards.setBare(true);
   assert.equal(cards.likeNear, false, 'bare trees have their own');
   assert.equal(material().customProgramCacheKey(), 'vt-tree-cards-bare');

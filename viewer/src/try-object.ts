@@ -7,7 +7,7 @@
  * checks them, with the check of the object standard.
  */
 import { idbStore } from './content-cache.ts';
-import type { ExtraObject } from './extra-objects.ts';
+import { BUILDING_KINDS, type ExtraObject, type PluginObject } from './extra-objects.ts';
 import { t } from './locale.ts';
 import type { OwnModel, OwnProblem } from './own-object-file.ts';
 import type { GamePlugin, PluginContext } from './plugins.ts';
@@ -45,9 +45,9 @@ export function browserOwnObjects(): OwnObjectStore {
   };
 }
 
-/** As an entry of the engine. A GLB alone does not say who made it: nobody but the player sees it. */
-export function entryOf({ id, kind, name, size, author, licence, sources, place, sha256, reality, garage }: OwnObject, model: string): ExtraObject {
-  return { id, kind, name, size, author: author ?? '?', licence: licence ?? 'CC0-1.0', sources, collision: place.replaces ? 'replaced' : 'none', place, model, sha256, state: 'preview', ...(reality ? { reality } : {}), ...(garage ? { garage } : {}) };
+/** As an entry of the engine. A GLB alone does not say who made it: nobody but the player sees it. A building is drawn in the place of what stands there; a bench or a garden can stand on a roof. */
+export function entryOf({ id, kind, name, size, author, licence, sources, place, sha256, reality, garage }: OwnObject, model: string): PluginObject {
+  return { id, kind, name, size, author: author ?? '?', licence: licence ?? 'CC0-1.0', sources, collision: place.replaces ? 'replaced' : 'none', place, model, sha256, state: 'preview', ...(reality ? { reality } : {}), ...(garage ? { garage } : {}), ...(BUILDING_KINDS.has(kind) && !place.replaces ? { hidesBuildings: true } : {}) };
 }
 
 export const problemText = (p: OwnProblem): string => t(`edit.own.problem.${p.why}`, { ...p });
