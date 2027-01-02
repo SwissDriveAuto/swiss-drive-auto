@@ -2,11 +2,17 @@
 
 The engine's public API is what `viewer/src/engine.ts` exports (the package's `./engine` entry) plus the stylesheets exported next to it; see [viewer/ENGINE.md](viewer/ENGINE.md). Versions follow the `version` in `package.json`. While it is 0.x, a minor version (0.1 → 0.2) may break hosts and a patch version (0.1.0 → 0.1.1) does not. Every breaking change is listed here with what a host has to change.
 
-## Unreleased
+## 0.6.0 — 2027-01-02
+
+Towns, streets, water and woods that look real, underground garages, vehicles on roofs, and a place or a link that one pastes to be there. Everything here is compared with 0.5.0.
 
 ### What a host must do
 
 Copy the new folder `viewer/public/textures/` next to the sounds and models, and, only if it builds a whole `Options` object itself, add the new fields (the point "`Options` has the new fields" below). Maps that are built already, objects, races and times stay as they are; a map from OpenStreetMap shows its new roofs, looks, yards and tracks after a new import and build. `RACE_RULES_VERSION` stays 1, and old times and ghosts stay as they are. In realistic races no car is parked and no lamp stands on rail ballast any more; the race build of a map has a new id for that, `rails`. The next build of a map writes it by itself; until then nothing is missing and no time is marked. A race can now have a shorter way over the roofs; all its gates must be passed as before.
+
+- **A host with its own `paste` listener** claims its texts before the engine does: with `preventDefault()` in a listener that runs earlier (for example in the capture phase), or, better, through the new slot `paste` ([viewer/ENGINE.md](viewer/ENGINE.md#a-pasted-text)).
+- **A new map from OpenStreetMap needs the new viewer.** Put the page with 0.6.0 online before a map that is imported and built with it: an older viewer draws the walls of its palaces and town halls wrongly.
+- **Only for TypeScript hosts that list every case, or build these objects themselves:** `GameHandle` has the new method `openGarages()`, `SlotName` the new `paste`, `RaceGroup` the new `rails`, and `Garage.ramps` can hold ways in with the new `kind: 'level'`.
 
 ### New for players
 
@@ -56,13 +62,13 @@ Copy the new folder `viewer/public/textures/` next to the sounds and models, and
 
 ### New for hosts and people who make objects
 
-- The engine listens to the `paste` event of the document while the player plays. A paste into a field, one while a host holds the input, and one that a host has already taken with `preventDefault()` are not for it. Nothing to change.
+- The engine listens to the `paste` event of the document while the player plays. A paste into a field, one while a host holds the input, and one that a host has already taken with `preventDefault()` are not for it. A host with its own handling of pastes: see "What a host must do".
 - **A plugin can take a pasted text first**, for example a link of the host's own: the new slot `paste` ([viewer/ENGINE.md](viewer/ENGINE.md#a-pasted-text)), while the player plays and in the search of the map. New type `PastedText`.
 - **The menu has an icon before each entry.** `PluginPage` and `PluginAction` have the optional `icon` (a name of the engine's icons, or an `<svg>` string), and an action with `last: true` stays the last entry and is set apart, for example "Sign out". A host needs to change nothing: an entry without an icon keeps its place empty.
 - **An object can bring an underground garage, as numbers.** `object.json` has the new optional field `garage` ([how to write it](docs/make-an-object.md#an-underground-garage)). The check explains each mistake (rule `garage`), a release keeps the field, and `garageKey(object)` gives a key that is the same as long as the garage is the same. New in `./tools/object-check`: `garageKey`, `GARAGE_LIMITS` and the type `ObjectGarage`. The game opens the garage with its object and closes it again, but never around somebody ([viewer/ENGINE.md](viewer/ENGINE.md#garages-of-objects)). `handle.openGarages()` says which garages are open and which may be, and plugins have `objects.heightAt`. `ExtraObject` has the optional `garage` too, and it is checked. An engine from before shows the object without its garage.
-- **A garage can have ramps from floor to floor.** The new optional list `ramps` of the field `garage` ([how to write it](docs/make-an-object.md#an-underground-garage)) puts a straight ramp inside the halls, with its hole and low walls. The key of a garage without it stays the same. An older version of the check refuses a garage with it.
-- **A garage can have a level way in.** The new shape `level` in `ways` is a road at the height of a hall: at the side of a hill, or below a building. Where the ground of the map is lower than the ceiling, the hall has a plain roof and walls. An older version refuses the shape.
-- **The halls at a round ramp can lie on different sides of it.** A round way in can have `landings`, one for each floor, in place of `landing`. An older version refuses that too.
+- **A garage can have ramps from floor to floor.** The new optional list `ramps` of the field `garage` ([how to write it](docs/make-an-object.md#an-underground-garage)) puts a straight ramp inside the halls, with its hole and low walls. The key of a garage without it stays the same. The check of 0.5.0 knows no garages: it lets the object through and does not look at this field.
+- **A garage can have a level way in.** The new shape `level` in `ways` is a road at the height of a hall: at the side of a hill, or below a building. Where the ground of the map is lower than the ceiling, the hall has a plain roof and walls.
+- **The halls at a round ramp can lie on different sides of it.** A round way in can have `landings`, one for each floor, in place of `landing`.
 - A vehicle waits for the buildings within 40 m of it, as it waits for the terrain and the roads: it never stands inside a building that loads a moment later, and nobody falls through a roof that is not there yet. A teleport into a dense town can take a little longer.
 
 ### Better and corrected
