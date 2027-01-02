@@ -100,7 +100,7 @@ import { STREET_REACH, crossingsNear, StreetLife, type Crossing, type StreetGrou
 import { SpeedTableLayer, SpeedTables } from './speed-tables.ts';
 import { readStreetObjects, StreetObjects } from './street-objects.ts';
 import type { TreeSeason } from './settings.ts';
-import { PICTURE_BUDGETS, PLANT_MARGIN, TREE_BUDGETS, TreeLayer, type TreeBudget, TrunkCollision, type Box2, type CellRequest, type GroundPiece, type PickedTree, type PlacedTree, type TreeEdits, type TreeSource, type TreeView } from './trees.ts';
+import { PICTURE_BUDGETS, PLANT_MARGIN, TREE_BUDGETS, quarterOf, TreeLayer, type TreeBudget, TrunkCollision, type Box2, type CellRequest, type GroundPiece, type PickedTree, type PlacedTree, type TreeEdits, type TreeSource, type TreeView } from './trees.ts';
 import { Collider, type CollisionWorld } from './collider.ts';
 import { createWallMaterial, type WallMaterial } from './wall-material.ts';
 import { cutWalls, type GoneWalls } from './gone-walls.ts';
@@ -2563,11 +2563,11 @@ export class WorldStreamer implements Scenery {
         }
         const pieces: GroundPiece[] = [];
         let fineQuarters = 0;
-        for (const [i, c] of t.children.entries()) {
+        for (const c of t.children) {
           const g = this.readyGround(c.id);
           if (!g) continue;
           pieces.push({ box: c.box, ground: g });
-          fineQuarters |= 1 << i;
+          fineQuarters |= quarterOf(t.box, (c.box.minX + c.box.maxX) / 2, (c.box.minZ + c.box.maxZ) / 2);
         }
         let groundLevel = leaf;
         if (pieces.length < 4) {

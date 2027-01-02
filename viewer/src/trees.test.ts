@@ -4,7 +4,7 @@ import { GROUND_SIZE, type GroundTile } from '../../tools/map/world/ground-forma
 import { impostorAtlas } from './tree-impostors.ts';
 import { clearanceField, type ClearLine } from '../../tools/map/world/ground.ts';
 import { Vector3, type InstancedBufferGeometry, type Mesh } from 'three';
-import { CellSet, BAND, CLEARANCE_MARGIN, DENSITY_GLSL, IMPOSTOR_FALLOFF, PICTURE_BUDGETS, CROWN_RADIUS, FADE_MS, STRIDE, ROADSIDE, TREE_BUDGETS, TRUNK_RADIUS, TreeLayer, TrunkCollision, boxDist, cardsFrom, coniferShare, countBelow, plantTrees, representative, treeDensity, treeGrowth, treeSpread, TREE_HEIGHT, visibleCount, type Box2, type TreeBudget, type Planted, type Species, type TreeEdits, type TreeSource, type TreeView } from './trees.ts';
+import { CellSet, BAND, CLEARANCE_MARGIN, DENSITY_GLSL, IMPOSTOR_FALLOFF, PICTURE_BUDGETS, CROWN_RADIUS, FADE_MS, STRIDE, ROADSIDE, TREE_BUDGETS, TRUNK_RADIUS, TreeLayer, TrunkCollision, boxDist, cardsFrom, coniferShare, quarterOf, countBelow, plantTrees, representative, treeDensity, treeGrowth, treeSpread, TREE_HEIGHT, visibleCount, type Box2, type TreeBudget, type Planted, type Species, type TreeEdits, type TreeSource, type TreeView } from './trees.ts';
 import { SMALL } from './tree-shaders.ts';
 
 /** A 200 m ground tile: forest in the west half, with a strip of water in it, open grass in the east. */
@@ -223,23 +223,60 @@ test('a cell with cards gets every single tree of the finer land cover, quarter 
   assert.equal(cells.cells.get('c'), planted);
 });
 
-test('a cell with cards stands on the finer terrain as soon as it is there, quarter by quarter', () => {
+test('the trees of a cell go up and down with the terrain that is loaded, without being planted again', () => {
   const { cells, at } = quartered();
-  for (const [i, terrain] of [0, 1, 9, 15, 2].entries()) {
-    at(i * 2000, 15, terrain);
+  at(0, 15);
+  const planted = cells.cells.get('c');
+  // (also when fine terrain leaves, and without the land cover it was planted from: no tree goes)
+  for (const [i, [fine, terrain]] of ([[15, 1], [15, 9], [2, 15], [2, 6], [0, 0]] as const).entries()) {
+    assert.equal(at(2000 + i * 100, fine, terrain), 15);
     const { broadleaf, conifer } = cells.cells.get('c')!.planted;
-    // (what is loaded no more keeps the heights that it had)
-    const fine = terrain === 2 ? 15 : terrain;
     let trees = 0;
-    for (const list of [broadleaf, conifer]) for (let k = 0; k < list.length; k += STRIDE, trees++) assert.equal(list[k + 1], fine & (1 << ((list[k]! >= 500 ? 1 : 0) + (list[k + 2]! >= 500 ? 2 : 0))) ? 501 : 500);
+    for (const list of [broadleaf, conifer]) for (let k = 0; k < list.length; k += STRIDE, trees++) assert.equal(list[k + 1], terrain & quarterOf({ minX: 0, maxX: 1000, minZ: 0, maxZ: 1000 }, list[k]!, list[k + 2]!) ? 501 : 500);
     assert.equal(trees, 8);
   }
+  assert.equal(cells.cells.get('c'), planted);
+});
+
+test('the meshes of a cell follow the terrain too, and can still be culled', () => {
+  const box = { minX: 0, maxX: 500, minZ: 0, maxZ: 500 };
+  const ground = { size: GROUND_SIZE, a: new Uint8Array(GROUND_SIZE ** 2 * 4), b: new Uint8Array(GROUND_SIZE ** 2 * 4), trees: new Uint16Array([20000, 30000, 40000, 50000]) };
+  const state = { height: 500, version: 0 };
+  const src: TreeSource = { cellsNear: () => [{ id: 'c', box, ground: [{ box, ground }], groundLevel: 5 }], heights: () => ({ at: () => state.height, level: state.height > 500 ? 5 : 4 }), version: () => state.version };
+  const layer = new TreeLayer();
+  const view = (now: number): TreeView => ({ eyes: [{ x: 250, z: 250, ahead: { x: 250, z: 250 } }], now });
+  layer.update(view(0), TREE_BUDGETS.high, src, Infinity);
+  Object.assign(state, { height: 700, version: 1 });
+  layer.update(view(2000), TREE_BUDGETS.high, src, Infinity);
+  Object.assign(state, { height: 400, version: 2 });
+  layer.update(view(4000), TREE_BUDGETS.high, src, Infinity);
+  const meshes = layer.root.children.filter((m): m is Mesh => m.name.startsWith('trees/'));
+  assert.ok(meshes.length > 0);
+  for (const mesh of meshes) {
+    const at = mesh.geometry.getAttribute('vtTree');
+    for (let i = 0; i < at.count; i++) assert.equal(at.getY(i), 400);
+    assert.ok(Math.abs(mesh.geometry.boundingSphere!.center.y - 400) < 30);
+  }
+  layer.dispose();
+});
+
+test('finer land cover in one quarter takes no tree from another one whose own has gone', () => {
+  const { cells, at } = quartered();
+  assert.equal(at(0, 1), 1);
+  assert.equal(at(2000, 8), 9);
+  const both = cells.cells.get('c');
+  assert.equal(at(4000, 9), 9);
+  assert.equal(cells.cells.get('c'), both, 'nothing new in it');
+  assert.equal(at(6000, 6), 15);
+  const { broadleaf, conifer } = cells.cells.get('c')!.planted;
+  assert.equal((broadleaf.length + conifer.length) / STRIDE, 8);
+  for (const list of [broadleaf, conifer]) for (let i = STRIDE; i < list.length; i += STRIDE) assert.ok(list[i + 5]! >= list[i - STRIDE + 5]!);
 });
 
 test('a cell with cards is planted again for another finer quarter, also when one goes as it comes', () => {
   const { at } = quartered();
   assert.equal(at(0, 1), 1);
-  assert.equal(at(2000, 8), 8);
+  assert.equal(at(2000, 8) & 8, 8);
 });
 
 test('finer quarters that come one after the other wait for the fade: the trees that one sees stay', () => {

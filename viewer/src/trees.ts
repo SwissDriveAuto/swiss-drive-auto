@@ -950,8 +950,10 @@ export interface TreeCell {
   rank: number;
   /** Quality of the inputs (the coarser of the terrain and land-cover levels): planted again when finer ones are loaded. */
   detail: number;
-  /** The ground it was planted from: only the finest land cover has every single tree, and on the finest terrain they stand as high as the 3D trees. */
+  /** The land cover it was planted from: only the finest has every single tree. */
   cover: Cover;
+  /** The terrain that its trees stand on: they go up or down with what is loaded, in every cell alike. */
+  terrain: Cover;
   meshes: Mesh[];
   /** When it started to fade in (ms, performance.now), and the rank below which its trees were already shown before (planted again with more ranks: only the new ones fade in). */
   born: number;
@@ -995,7 +997,7 @@ export interface CellRequest {
   ground: GroundPiece[] | undefined;
   /** Level of the coarsest land cover used. */
   groundLevel: number;
-  /** Which quarters have the finest land cover, a bit for each (none without). */
+  /** Which quarters have the finest land cover, a bit for each (`quarterOf`; none without). */
   fineQuarters?: number;
 }
 
@@ -1045,7 +1047,7 @@ export const FADE_MS = 700;
 /** The fade of a cell at time `now`: 0 → 1 over FADE_MS from its birth. */
 export const fadeAt = (born: number, now: number): number => Math.min(1, Math.max(0, (now - born) / FADE_MS));
 
-/** How fine the ground of a cell is: the level of the coarsest piece of land cover, and the quarters that have finer land cover (bits 0 to 3) and finer terrain (4 to 7). */
+/** How fine the land cover or the terrain of a cell is: the level of the coarsest piece, and the quarters that have the finest (bits, `quarterOf`). */
 interface Cover {
   level: number;
   fine: number;
@@ -1055,7 +1057,55 @@ interface Cover {
 const finerCover = (a: Cover, b: Cover): boolean => a.level > b.level || (a.fine & ~b.fine) !== 0;
 
 /** Whether two plantings of a cell come from the same terrain and land cover. */
-const sameInputs = (a: { detail: number; cover: Cover }, b: { detail: number; cover: Cover }): boolean => a.detail === b.detail && a.cover.level === b.cover.level && a.cover.fine === b.cover.fine;
+const sameInputs = (a: { detail: number; cover: Cover }, b: { detail: number; cover: Cover }): boolean => a.detail === b.detail && sameCover(a.cover, b.cover);
+const sameCover = (a: Cover, b: Cover): boolean => a.level === b.level && a.fine === b.fine;
+
+/** Which quarter of `box` holds (x, z): its bit. */
+export const quarterOf = (box: Box2, x: number, z: number): number => 1 << ((2 * x >= box.minX + box.maxX ? 1 : 0) + (2 * z >= box.minZ + box.maxZ ? 2 : 0));
+
+/** `fresh` with the trees of `old` in the quarters `lost`, whose fine land cover is loaded no more: of `fresh` only the ranks that `old` had not. */
+function withQuarters(fresh: Planted, old: TreeCell, lost: number, maxRank: number): Planted {
+  const merged = (s: Species): Float32Array => {
+    const lists = [old.planted[s], fresh[s]] as const;
+    const out = new Float32Array(lists[0].length + lists[1].length);
+    const at = [0, 0];
+    /** The next tree of a list that stays, from where it is. */
+    const next = (k: 0 | 1): number => {
+      const list = lists[k];
+      for (let i = at[k]!; i < list.length; i += STRIDE) {
+        const ofOld = list[i + 5]! < old.rank && (quarterOf(old.box, list[i]!, list[i + 2]!) & lost) !== 0;
+        if (ofOld === (k === 0) && list[i + 5]! < maxRank) return (at[k] = i);
+      }
+      return (at[k] = list.length);
+    };
+    let n = 0;
+    // (both are in the order of their ranks)
+    for (let a = next(0), b = next(1); a < lists[0].length || b < lists[1].length; n += STRIDE) {
+      const k = b >= lists[1].length || (a < lists[0].length && lists[0][a + 5]! <= lists[1][b + 5]!) ? 0 : 1;
+      for (let c = 0; c < STRIDE; c++) out[n + c] = lists[k][at[k]! + c]!;
+      at[k]! += STRIDE;
+      if (k === 0) a = next(0);
+      else b = next(1);
+    }
+    return out.slice(0, n);
+  };
+  return { broadleaf: merged('broadleaf'), conifer: merged('conifer') };
+}
+
+/** Puts the trees of a cell on the ground `at`, in portions; they stay where they are in plan. */
+function* settling(cell: TreeCell, at: (x: number, z: number) => number | undefined, done: () => void): Generator<undefined, undefined> {
+  const buffers = cell.meshes.map((m) => (m.geometry.getAttribute('vtTree') as InterleavedBufferAttribute).data);
+  const lists = new Set([...Object.values(cell.planted), ...buffers.map((b) => b.array as Float32Array)]);
+  let looked = 0;
+  for (const list of lists)
+    for (let i = 0; i < list.length; i += STRIDE) {
+      if (++looked % PORTION === 0) yield;
+      list[i + 1] = at(list[i]!, list[i + 2]!) ?? list[i + 1]!;
+    }
+  for (const b of buffers) b.needsUpdate = true;
+  for (const m of cell.meshes) m.geometry.boundingSphere!.copy(cellSphere(cell.box, [...lists], m.userData.grow as number));
+  done();
+}
 
 /** Whether a planted tree in `box` stands where `where` is true. */
 function treeWhere(planted: Planted, box: Box2 | undefined, where: (x: number, z: number) => boolean): boolean {
@@ -1102,7 +1152,7 @@ export class CellSet {
   /** Counts the plantings that came, went or were made again. */
   changes = 0;
   /** The cell that is being planted, over as many frames as it needs. */
-  private work: { id: string; box: Box2; rank: number; detail: number; cover: Cover; trees: Generator<undefined, Planted | undefined> } | undefined;
+  private work: { id: string; box: Box2; rank: number; detail: number; cover: Cover; terrain: Cover; trees: Generator<undefined, Planted | undefined> } | undefined;
 
   constructor(kind: 'leaf' | 'card', build: (cell: TreeCell) => Mesh[], draw: (cell: TreeCell, near: number) => void, stagger = 1) {
     this.kind = kind;
@@ -1150,21 +1200,27 @@ export class CellSet {
         const h = src.heights(c.box);
         if (!h) continue;
         const detail = Math.min(h.level, c.groundLevel);
-        const cover: Cover = { level: c.groundLevel, fine: (c.fineQuarters ?? 0) | ((h.fineQuarters ?? 0) << 4) };
+        const cover: Cover = { level: c.groundLevel, fine: c.fineQuarters ?? 0 };
+        const terrain: Cover = { level: h.level, fine: h.fineQuarters ?? 0 };
         const finer = !cell || detail > cell.detail || finerCover(cover, cell.cover);
-        if (!finer && !cell.stale && cell.rank >= want) continue;
+        const planted = !finer && !cell.stale && cell.rank >= want;
+        if (planted && sameCover(cell.terrain, terrain)) continue;
         if (spent >= budgetMs) {
           this.pending = true;
           break;
         }
         // from other inputs it crossfades: not before its last fade is over, or the planting that one still sees would go at once
-        if (cell && !cell.stale && !covered && now < cell.born + FADE_MS && !sameInputs(cell, { detail, cover })) {
+        if (cell && !planted && !cell.stale && !covered && now < cell.born + FADE_MS && !sameInputs(cell, { detail, cover })) {
           this.again = Math.min(this.again, cell.born + FADE_MS);
           continue;
         }
         const rank = bandTop(Math.max(want, finer ? 0 : cell.rank));
-        const trees = planting({ box: c.box, ground: c.ground, heightAt: h.at, maxRank: rank, ...(src.blocked ? { blocked: (x, z) => src.blocked!(x, z) } : {}), ...(edits ? { edits } : {}) });
-        this.work = { id: c.id, box: c.box, rank, detail, cover, trees };
+        const settled = () => {
+          cell!.terrain = terrain;
+          this.changes++;
+        };
+        const trees = planted ? settling(cell, h.at, settled) : planting({ box: c.box, ground: c.ground, heightAt: h.at, maxRank: rank, ...(src.blocked ? { blocked: (x, z) => src.blocked!(x, z) } : {}), ...(edits ? { edits } : {}) });
+        this.work = { id: c.id, box: c.box, rank, detail, cover, terrain, trees };
         if (!this.goOn(view, t0 + budgetMs)) {
           this.pending = true;
           break;
@@ -1207,7 +1263,19 @@ export class CellSet {
     this.work = undefined;
     if (!step.value) return true;
     const old = this.cells.get(work.id);
-    const fresh: TreeCell = { id: work.id, box: work.box, planted: step.value, rank: work.rank, detail: work.detail, cover: work.cover, meshes: [], born: covered ? now - FADE_MS : now, shownRank: 0, fade: new Float32Array([-2, 0]), fadeAttributes: [] };
+    let { cover, terrain } = work;
+    let planted = step.value;
+    // finer land cover came to one quarter after that of another one had gone: its single trees stay
+    const lost = old && !old.stale ? old.cover.fine & ~cover.fine : 0;
+    if (old && lost && cover.fine !== 15) {
+      planted = withQuarters(planted, old, lost, work.rank);
+      // (its new ranks are from coarse land cover: they are planted again with the fine one)
+      if (old.rank >= work.rank) cover = { ...cover, fine: cover.fine | lost };
+      // (and these trees stand on the terrain of their time: looked at again)
+      if (!sameCover(old.terrain, terrain)) terrain = { level: -1, fine: 0 };
+      this.pending = true;
+    }
+    const fresh: TreeCell = { id: work.id, box: work.box, planted, rank: work.rank, detail: work.detail, cover, terrain, meshes: [], born: covered ? now - FADE_MS : now, shownRank: 0, fade: new Float32Array([-2, 0]), fadeAttributes: [] };
     if (old) this.replace(old, fresh, now, covered);
     this.equip(fresh);
     this.cells.set(work.id, fresh);
@@ -1250,6 +1318,8 @@ export class CellSet {
 
   /** Builds the meshes of every cell again, at once (their shapes changed): the same trees, with their fades. */
   rebuild(): void {
+    // (what is in work may be putting trees into the meshes that go now)
+    this.giveUp();
     for (const cell of [...this.cells.values(), ...[...this.leaving.values()].map((l) => l.cell)]) {
       this.dispose(cell);
       this.equip(cell);
@@ -1717,7 +1787,7 @@ export class TreeLayer implements TrunkSource {
       mesh.name = `trees/${cell.id}/${s}`;
       mesh.receiveShadow = true;
       mesh.visible = false;
-      mesh.userData = { species: s };
+      mesh.userData = { species: s, grow: 1.4 };
       this.root.add(mesh);
       out.push(mesh);
     }

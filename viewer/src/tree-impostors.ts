@@ -599,7 +599,7 @@ export class ImpostorLayer {
     // (only the pictures of the near trees ask for shadows)
     mesh.receiveShadow = true;
     mesh.matrixAutoUpdate = false;
-    mesh.userData.list = list;
+    Object.assign(mesh.userData, { list, grow: 4 });
     this.root.add(mesh);
     return [mesh];
   }

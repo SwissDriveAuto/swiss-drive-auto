@@ -1,5 +1,5 @@
 /** How high the ground is where trees are planted (trees.ts), from the terrain that is loaded. */
-import type { Box2, TreeSource } from './trees.ts';
+import { quarterOf, type Box2, type TreeSource } from './trees.ts';
 
 interface Tile {
   id: string;
@@ -35,9 +35,9 @@ export function treeHeights(roots: readonly Tile[], box: Box2, heightsOf: (id: s
     }
     list = t.children;
   }
-  const quarters = list.flatMap((t, i) => {
+  const quarters = list.flatMap((t) => {
     const heights = within(t.box, box) ? heightsOf(t.id) : undefined;
-    return heights ? [{ bit: 1 << i, box: t.box, heights }] : [];
+    return heights ? [{ bit: quarterOf(box, (t.box.minX + t.box.maxX) / 2, (t.box.minZ + t.box.maxZ) / 2), box: t.box, heights }] : [];
   });
   // (without anything under the rest of it the cell waits)
   if (!whole && quarters.length < 4) return undefined;
