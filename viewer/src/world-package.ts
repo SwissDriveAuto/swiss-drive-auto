@@ -90,6 +90,7 @@ import { stripGlbImages } from './glb.ts';
 import { GroundLook, gridNormals, groundTextures, setPostHeights, type GroundTextures } from './ground-material.ts';
 import { Vines, VINES_BY_QUALITY, type VineSource, type VineTile } from './vines.ts';
 import { inSwitzerland } from './in-switzerland.ts';
+import { treeHeights } from './tree-heights.ts';
 import { ImpostorLayer } from './tree-impostors.ts';
 import { bareGround, Grass, GRASS_BY_QUALITY, type GrassGround, type GrassSource, PATCHES_KEPT } from './grass.ts';
 import type { ObstacleRules } from './obstacles.ts';
@@ -1054,7 +1055,6 @@ export class WorldStreamer implements Scenery {
     this.treeSource = {
       cellsNear: (x, z, r, kind) => this.treeCellsNear(x, z, r, kind),
       heights: (box) => this.heightsOver(box),
-      levelOver: (box) => this.heightsOver(box)?.level ?? -1,
       version: () => this.loadVersion,
       blocked: (x, z) => this.closedAt(x, z) || this.islandCleared(x, z),
       edits: () => (this.treesPlaced.length ? { removed: this.treeEdits?.removed ?? [], placed: [...(this.treeEdits?.placed ?? []), ...this.treesPlaced] } : this.treeEdits),
@@ -2583,25 +2583,12 @@ export class WorldStreamer implements Scenery {
     return out;
   }
 
-  /** The finest loaded terrain tile covering all of `box`: its heights and level (for planting trees). */
-  private heightsOver(box: Box2): { at: (x: number, z: number) => number | undefined; level: number } | undefined {
-    const cx = (box.minX + box.maxX) / 2;
-    const cz = (box.minZ + box.maxZ) / 2;
-    let best: Item | undefined;
-    let level = -1;
-    let list = this.tree.roots;
-    for (;;) {
-      const n = list.find((t) => t.box.minX <= box.minX + 1e-6 && t.box.maxX >= box.maxX - 1e-6 && t.box.minZ <= box.minZ + 1e-6 && t.box.maxZ >= box.maxZ - 1e-6 && cx >= t.box.minX && cx <= t.box.maxX && cz >= t.box.minZ && cz <= t.box.maxZ);
-      if (!n) break;
-      const it = this.items.get(`terrain:${n.id}`);
-      if (it?.state === 'ready' && it.heights) {
-        best = it;
-        level = n.level;
-      }
-      list = n.children;
-    }
-    const h = best?.heights;
-    return h && { at: (x, z) => h.at(x, z), level };
+  /** The finest loaded terrain over `box`, for planting trees. */
+  private heightsOver(box: Box2): ReturnType<TreeSource['heights']> {
+    return treeHeights(this.tree.roots, box, (id) => {
+      const it = this.items.get(`terrain:${id}`);
+      return it?.state === 'ready' ? it.heights : undefined;
+    });
   }
 
   // ---------------------------------------------------------------- per frame

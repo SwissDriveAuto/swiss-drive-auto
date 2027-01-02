@@ -122,6 +122,8 @@ export interface TreeBudget {
   radius: number;
   /** 3D trees within this distance of the camera, m. */
   solid: number;
+  /** From this share of `solid` to `solid` the cards and the 3D trees take turns (default `BAND`). */
+  band?: number;
   /** Trees closer than this cast shadows, m (0: none). */
   shadows: number;
   /** Cards (impostors) from the end of the 3D trees out to this distance, m (0: none). */
@@ -136,13 +138,18 @@ export const TREE_BUDGETS: Record<Quality, TreeBudget> = {
 };
 
 /** The cards begin here when they show the trees as they are close by (tree-pictures.ts), m. */
-export const PICTURED = 110;
+export const PICTURED = 120;
+/** … and take turns with the 3D trees over a longer way than the painted ones: both show the same tree. */
+const PICTURED_BAND = 0.6;
+const pictured = { solid: PICTURED, band: PICTURED_BAND };
+/** Nearer than this a budget has no cards, m. */
+export const cardsFrom = (b: TreeBudget): number => b.solid * (b.band ?? BAND);
 /** The budgets with such cards: fewer trees in 3D, and all of them out to where one is so small that nobody sees it come. */
 export const PICTURE_BUDGETS: Record<Quality, TreeBudget> = {
-  lowest: { ...TREE_BUDGETS.lowest, solid: PICTURED },
-  low: { ...TREE_BUDGETS.low, solid: PICTURED },
-  medium: { ...TREE_BUDGETS.medium, solid: PICTURED, full: 850, radius: 2400 },
-  high: { ...TREE_BUDGETS.high, solid: PICTURED, full: 1150, radius: 3500 },
+  lowest: { ...TREE_BUDGETS.lowest, ...pictured },
+  low: { ...TREE_BUDGETS.low, ...pictured },
+  medium: { ...TREE_BUDGETS.medium, ...pictured, full: 850, radius: 2400 },
+  high: { ...TREE_BUDGETS.high, ...pictured, full: 1150, radius: 3500 },
 };
 
 /** 3D trees are planted this far, m: also where cards show them, as far as they throw shadows. */
@@ -284,7 +291,7 @@ const smoothstep = (e0: number, e1: number, x: number): number => {
 function begun(d: number, b: TreeBudget): number {
   const dd = Math.max(d, 1);
   const near = (b.full / Math.min(dd, b.radius)) ** 2 * (EARLY + (1 - EARLY) * past(dd, b));
-  if (!b.impostors) return dd >= b.solid ? 0 : near * smoothstep(b.solid, b.solid * BAND, dd);
+  if (!b.impostors) return dd >= b.solid ? 0 : near * smoothstep(b.solid, cardsFrom(b), dd);
   const far = dd <= b.radius ? near : near * (b.radius / dd) ** IMPOSTOR_FALLOFF;
   return far * smoothstep(b.impostors, b.impostors * 0.8, dd);
 }
@@ -943,7 +950,7 @@ export interface TreeCell {
   rank: number;
   /** Quality of the inputs (the coarser of the terrain and land-cover levels): planted again when finer ones are loaded. */
   detail: number;
-  /** The land cover it was planted from: only the finest has every single tree, also where the terrain is no finer. */
+  /** The ground it was planted from: only the finest land cover has every single tree, and on the finest terrain they stand as high as the 3D trees. */
   cover: Cover;
   meshes: Mesh[];
   /** When it started to fade in (ms, performance.now), and the rank below which its trees were already shown before (planted again with more ranks: only the new ones fade in). */
@@ -996,10 +1003,8 @@ export interface CellRequest {
 export interface TreeSource {
   /** The cells within `radius` of (x, z): 500 m cells ('leaf') for the 3D trees, 1 km cells ('card') for the cards. */
   cellsNear(x: number, z: number, radius: number, kind: 'leaf' | 'card'): CellRequest[];
-  /** The finest loaded terrain covering all of `box`: its heights and level. */
-  heights(box: Box2): { at: (x: number, z: number) => number | undefined; level: number } | undefined;
-  /** Its level only (-1: none), cheaply. */
-  levelOver(box: Box2): number;
+  /** The finest loaded terrain over `box`: its heights, the level of the coarsest part, and which quarters are finer (as `CellRequest.fineQuarters`). */
+  heights(box: Box2): { at: (x: number, z: number) => number | undefined; level: number; fineQuarters?: number } | undefined;
   /** Changes whenever terrain or land cover is loaded or unloaded. */
   version(): number;
   blocked?(x: number, z: number): boolean;
@@ -1040,7 +1045,7 @@ export const FADE_MS = 700;
 /** The fade of a cell at time `now`: 0 → 1 over FADE_MS from its birth. */
 export const fadeAt = (born: number, now: number): number => Math.min(1, Math.max(0, (now - born) / FADE_MS));
 
-/** How fine the land cover of a cell is: the level of the coarsest piece, and the quarters that have the finest (bits). */
+/** How fine the ground of a cell is: the level of the coarsest piece of land cover, and the quarters that have finer land cover (bits 0 to 3) and finer terrain (4 to 7). */
 interface Cover {
   level: number;
   fine: number;
@@ -1141,17 +1146,17 @@ export class CellSet {
         // the rank needed soon, by the eye that needs the most: as if the camera were already a little closer
         const want = eyes.reduce((rank, e) => Math.max(rank, need(Math.max(0, dist(c.box, e) - soon), Math.max(farDist(c.box, e), farDist(c.box, e.ahead)) + soon)), 0);
         const cell = this.cells.get(c.id);
-        const cover: Cover = { level: c.groundLevel, fine: c.fineQuarters ?? 0 };
-        if (!(want > 0) || !c.ground || (cell && !cell.stale && cell.rank >= want && !finerCover(cover, cell.cover) && Math.min(c.groundLevel, src.levelOver(c.box)) <= cell.detail)) continue;
+        if (!(want > 0) || !c.ground) continue;
+        const h = src.heights(c.box);
+        if (!h) continue;
+        const detail = Math.min(h.level, c.groundLevel);
+        const cover: Cover = { level: c.groundLevel, fine: (c.fineQuarters ?? 0) | ((h.fineQuarters ?? 0) << 4) };
+        const finer = !cell || detail > cell.detail || finerCover(cover, cell.cover);
+        if (!finer && !cell.stale && cell.rank >= want) continue;
         if (spent >= budgetMs) {
           this.pending = true;
           break;
         }
-        const h = src.heights(c.box);
-        if (!h) continue;
-        const detail = Math.min(h.level, c.groundLevel);
-        const finer = !cell || detail > cell.detail || finerCover(cover, cell.cover);
-        if (!finer && !cell.stale && cell.rank >= want) continue;
         // from other inputs it crossfades: not before its last fade is over, or the planting that one still sees would go at once
         if (cell && !cell.stale && !covered && now < cell.born + FADE_MS && !sameInputs(cell, { detail, cover })) {
           this.again = Math.min(this.again, cell.born + FADE_MS);
@@ -1465,7 +1470,7 @@ export class TreeLayer implements TrunkSource {
   readonly root = new Group();
   /** The trees around the cameras (the cells draw the others). */
   private readonly near = new NearTrees<Species>(this.root, SPECIES);
-  readonly uniforms: TreeUniforms & NearUniforms = { ...this.near.uniforms, vtTreeEye: { value: new Vector3() }, vtTreeBudget: { value: new Vector4(300, 1200, 0, IMPOSTOR_FALLOFF) }, vtTreeSolidTo: { value: 1200 }, vtTreeShadow: { value: 300 }, vtTreeTime: { value: 0 }, vtTreeLow: { value: 1 } };
+  readonly uniforms: TreeUniforms & NearUniforms = { ...this.near.uniforms, vtTreeEye: { value: new Vector3() }, vtTreeBudget: { value: new Vector4(300, 1200, 0, IMPOSTOR_FALLOFF) }, vtTreeSolidTo: { value: 1200 }, vtTreeSolidFrom: { value: 1200 * BAND }, vtTreeShadow: { value: 300 }, vtTreeTime: { value: 0 }, vtTreeLow: { value: 1 } };
   private readonly leaf = { value: leafTexture() };
   private readonly twig = { value: twigTexture() };
   private plain = false;
@@ -1652,6 +1657,7 @@ export class TreeLayer implements TrunkSource {
     this.eyes = view.eyes;
     this.uniforms.vtTreeBudget.value.set(b.full, b.radius, b.impostors, IMPOSTOR_FALLOFF);
     this.uniforms.vtTreeSolidTo.value = b.solid;
+    this.uniforms.vtTreeSolidFrom.value = cardsFrom(b);
     this.uniforms.vtTreeShadow.value = Math.min(b.shadows, LOD_DISTANCE);
     this.uniforms.vtTreeTime.value = (view.worldNow ?? view.now) / 1000;
     const low = this.uniforms.vtTreeLow;

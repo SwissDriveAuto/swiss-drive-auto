@@ -230,6 +230,7 @@ export async function takeTreePictures(renderer: WebGLRenderer, leaves: DataText
     vtTreeEye: { value: new Vector3() },
     vtTreeBudget: { value: new Vector4(1e5, 1e6, 0, 1) },
     vtTreeSolidTo: { value: 1e6 },
+    vtTreeSolidFrom: { value: 1e6 },
     vtTreeShadow: { value: 0 },
     vtTreeTime: { value: 0 },
     vtTreeLow: { value: 0 },
