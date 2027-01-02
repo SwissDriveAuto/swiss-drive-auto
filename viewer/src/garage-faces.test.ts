@@ -1,4 +1,4 @@
-/** The faces of a garage: no two lie on each other (the graphics card cannot say which one is in front, so the picture flickers there), and none is missing at the edge of the ground. */
+/** The faces of a garage: no two lie on each other (the graphics card cannot say which one is in front, so the picture flickers there), none is missing at the edge of the ground, and none comes through a ceiling. */
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
@@ -6,7 +6,7 @@ import { Vector3 } from 'three';
 import type { ObjectGarage } from '../../tools/object/garage-format.ts';
 import type { ObjectPlace } from '../../tools/object/standard.ts';
 import { CASTELLO, EXAMPLE, HILL_HALLS, LEVELS, MARKET, TWO_HALLS, TWO_SIDES } from '../../tools/object/test-garages.ts';
-import { frameOf, insideRings, onCircle, openingsOf, type Garage, type RoundRamp } from './garage.ts';
+import { frameOf, insideRings, onCircle, openingsOf, STREET, type Garage, type RoundRamp } from './garage.ts';
 import { garageGeometry } from './garage-mesh.ts';
 import { garageOf } from './object-garage.ts';
 
@@ -162,4 +162,92 @@ test('no ceiling comes out of the flat part of a round ramp where the ground dip
     low = Math.min(low, ground(x, y));
   }
   assert.ok(low < -0.7, `${low}`);
+});
+
+/** A ground that goes up and down by some centimetres between the corners of everything. */
+const bumps = (x: number, y: number): number => 0.07 * Math.sin(2.3 * x + 0.7) * Math.cos(1.9 * y + 0.4) + 0.03 * Math.abs(Math.sin(1.1 * x - 1.7 * y));
+
+/** The places at the edges of the openings where the ground ends above or below all faces, so that one sees under it. */
+function gaps(g: Garage, groundAt: (x: number, y: number) => number): string[] {
+  const { all, frame } = triangles(g, groundAt);
+  const out: string[] = [];
+  for (const ring of openingsOf(g)) ring.forEach((a, i) => {
+    const c = ring[(i + 1) % ring.length]!;
+    const length = Math.hypot(c[0] - a[0], c[1] - a[1]);
+    // (the opening is on the left of its edges)
+    const [dx, dy] = [(c[0] - a[0]) / length, (c[1] - a[1]) / length];
+    for (let s = 0.02; s < length - 0.01; s += 0.05) {
+      const at = (left: number): Vector3 => {
+        const [x, z] = frame.toWorld(a[0] + dx * s - dy * left, a[1] + dy * s + dx * left);
+        return new Vector3(x, 0, z);
+      };
+      const [edge, inside] = [at(0), at(0.004)];
+      const ground = g.height + groundAt(a[0] + dx * s, a[1] + dy * s);
+      let off = Infinity;
+      for (const t of all) {
+        if (t.min.x > edge.x + 0.01 || t.max.x < edge.x - 0.01 || t.min.z > edge.z + 0.01 || t.max.z < edge.z - 0.01) continue;
+        const upright = Math.abs(t.normal.y) < 0.01;
+        if (upright && Math.abs(t.normal.dot(edge) - t.d) > 0.005) continue;
+        // where the vertical line at this place meets the face: for an upright one from where to where
+        const u = upright ? new Vector3(-t.normal.z, 0, t.normal.x) : undefined;
+        const heights: number[] = [];
+        if (u) t.corners.forEach((p, k) => {
+          const q = t.corners[(k + 1) % 3]!;
+          const [from, to, here] = [p.dot(u), q.dot(u), edge.dot(u)];
+          if (from > here !== to > here) heights.push(p.y + ((q.y - p.y) * (here - from)) / (to - from));
+        });
+        else if (insideRings([t.corners.map((p): Flat => [p.x, p.z])], inside.x, inside.z)) heights.push((t.d - t.normal.x * inside.x - t.normal.z * inside.z) / t.normal.y);
+        if (heights.length) off = Math.min(off, Math.max(0, Math.min(...heights) - ground, ground - Math.max(...heights)));
+      }
+      if (off > 0.006) out.push(`${(a[0] + dx * s).toFixed(2)}, ${(a[1] + dy * s).toFixed(2)}: ${off.toFixed(3)} m`);
+    }
+  });
+  return out;
+}
+
+const UNEVEN: readonly (readonly [string, Garage, (x: number, y: number) => number])[] = [
+  ...[TWO_HALLS, TWO_SIDES, CASTELLO].map((o, i) => [['a straight ramp and a stair', 'an open round ramp', 'a round ramp under a street, and two stairs'][i]!, garageOf('uneven', o.garage, o.place), falls] as const),
+  ['a round ramp open from 102.5 degrees', openRamp, falls],
+  ['a level way', garageOf('market', withWalls(MARKET).garage, MARKET.place), hill(20)],
+];
+for (const [name, garage, ground] of UNEVEN) for (const parapet of [garage.parapet || 1, 0]) test(`on uneven ground one sees nowhere under the edge of the ground: ${name}, ${parapet ? 'with' : 'without'} low walls`, () => {
+  const [g, uneven] = [{ ...garage, parapet }, (x: number, y: number): number => ground(x, y) + bumps(x, y)];
+  const out = gaps(g, uneven);
+  assert.equal(out.length, 0, `${out.length} places, such as\n${out.slice(0, 12).join('\n')}`);
+  assert.deepEqual(doubled(g, uneven), []);
+});
+
+test('the low walls around a stair do not come through the ceiling below, where the ground is lower than the garage says', () => {
+  for (const { garage, place } of [TWO_HALLS, CASTELLO]) {
+    const g = garageOf('low', garage, place);
+    const { all, frame } = triangles(g, () => -0.3);
+    for (const s of g.stairs!) {
+      const [x0, y0, x1, y1] = [s.at[0] - 0.3, s.at[1] - 0.3, s.at[0] + s.size[0] + 0.3, s.at[1] + s.size[1] + 0.3];
+      const through = all.filter((t) => {
+        if (t.min.y > g.height - STREET - 0.001 || t.max.y < g.height - STREET + 0.001) return false;
+        const middle = t.corners.reduce((sum, c) => sum.add(c), new Vector3()).divideScalar(3);
+        const [x, y] = frame.toLocal(middle.x, middle.z);
+        // (the steps are in the opening)
+        return x > x0 && x < x1 && y > y0 && y < y1 && !insideRings(openingsOf(g), x, y);
+      });
+      assert.deepEqual(through.map((t) => `${(t.min.y - g.height).toFixed(2)} at ${frame.toLocal(t.min.x, t.min.z).map((v) => v.toFixed(2))}`), []);
+    }
+  }
+});
+
+test('no sliver is open between the street and the floor of a round ramp, where the street cuts a step of the circle', () => {
+  const g = garageOf('castello', CASTELLO.garage, CASTELLO.place);
+  const { around, outside, top } = g.ramps[0] as RoundRamp;
+  const { all, frame } = triangles(g, falls);
+  const floors = all.filter((t) => Math.abs(t.normal.y) > 0.5 && t.min.y > g.height - 0.3).map((t) => t.corners.map((c) => frame.toLocal(c.x, c.z)));
+  const open: string[] = [];
+  let looked = 0;
+  for (let a = 140.05; a < top[1] - 8; a += 0.1) for (let r = outside - 0.03; r < outside + 0.01; r += 0.001) {
+    const p = onCircle(around, r, a) as Flat;
+    if (!insideRings(openingsOf(g), ...p)) continue;
+    looked++;
+    if (!floors.some((t) => insideRings([t], ...p))) open.push(`${a.toFixed(1)} degrees, ${r.toFixed(3)} m`);
+  }
+  assert.ok(looked > 1000);
+  assert.deepEqual(open, []);
 });
