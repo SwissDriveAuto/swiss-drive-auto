@@ -395,6 +395,7 @@ Choose places that you know. Compare with the real road or with an official map.
 | J98 | Open the game with `?garages=straight`, then with the garage of J93. Drive in from the street and out again, by day and at night, at high and at lowest quality. | The ramp is as dark as the road before it. Floors look like asphalt and walls like concrete. You see all lines and the low walls. |
 | J99 | Drop the zip of an object whose garage has a level way in ([the second example](make-an-object.md#an-underground-garage)). Drive in, turn around, and drive out slowly. | The edges of the door are calm, near and far. You see no gap beside the door. You see the car all the time, and the camera comes out through the door without a jump. |
 | J100 | Drive the car, the motorbike and the go-kart against the railing of a small bridge of a path, at a small and at a large angle. Then drive on, and back. | You stay on the bridge and slide along the railing. Nothing shakes or throws you, and you always get away. |
+| J101 | With the garage of J93 open, make a race whose start line is on its ramp. Load the game again, go far away, and start the race from the list. Do it on the split screen too. | The vehicle stands on the ramp, facing the right way, and does not drop. The start feels as quick as that of any other race. |
 
 A map built some time ago does not have the newest roads. Build its roads again first: [Rebuild some layers](../tools/blocks/README.md#rebuild-some-layers).
 

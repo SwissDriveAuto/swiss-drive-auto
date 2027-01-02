@@ -45,6 +45,8 @@ const IN_HOLE = 0.3;
 /** An opening comes or goes only when nobody is on it, up to this far beside it (a car is long) and over it, m. */
 const NEAR_HOLE = 3;
 const OVER_HOLE = 3;
+/** A vehicle at the start of a race waits at most this long for one garage, ms: the ground at its openings may never load. */
+const START_WAIT_MS = 10_000;
 /** Halls that a shader tests, for one garage with a level way in, and how far below a floor they count, m. */
 const MAX_HALLS = 4;
 const UNDER_FLOOR = 0.3;
@@ -108,6 +110,8 @@ interface Slot {
   doors: Door[];
   material: MeshBasicMaterial;
   built?: Built;
+  /** How long a vehicle at the start of a race has waited for it so far, and when it was last asked for, ms. */
+  waited?: { ms: number; at: number };
   age: number;
 }
 
@@ -153,6 +157,11 @@ const boundsOf = (points: readonly Vec2[]) => ({
 type Area = Pick<Slot['box'], 'minX' | 'maxX' | 'minZ' | 'maxZ'>;
 const meet = (a: Area, b: Area): boolean => a.minX < b.maxX && b.minX < a.maxX && a.minZ < b.maxZ && b.minZ < a.maxZ;
 const within = (b: { minX: number; maxX: number; minZ: number; maxZ: number }, x: number, z: number, by = 0): boolean => x >= b.minX - by && x <= b.maxX + by && z >= b.minZ - by && z <= b.maxZ + by;
+
+/** A place, and those beside it where the end of a vehicle can be, m. */
+const AROUND = [[0, 0], [NEAR_HOLE, 0], [-NEAR_HOLE, 0], [0, NEAR_HOLE], [0, -NEAR_HOLE]] as const;
+/** Whether (x, z) is in an opening or close to it. */
+const atOpening = (s: Slot, x: number, z: number): boolean => within(s.hole, x, z, NEAR_HOLE) && AROUND.some(([dx, dz]) => insideRings(s.openings, x + dx, z + dz));
 
 /** How far a place is before the plane of a door, m, and whether it is not beside the way (`more`: by at most so much). */
 const outOf = (d: Door, p: Vector3): number => (p.x - d.x) * d.ux + (p.z - d.z) * d.uz;
@@ -314,12 +323,23 @@ export class Garages implements Underground {
   private busy(s: Slot, inside: boolean): boolean {
     return (this.people?.() ?? []).some(({ x, y, z }) => {
       if (!within(s.box, x, z, NEAR_HOLE) || y < s.box.minY - 1) return false;
-      const near = [[0, 0], [NEAR_HOLE, 0], [-NEAR_HOLE, 0], [0, NEAR_HOLE], [0, -NEAR_HOLE]] as const;
-      const open = within(s.hole, x, z, NEAR_HOLE) && near.some(([dx, dz]) => insideRings(s.openings, x + dx, z + dz));
+      const open = atOpening(s, x, z);
       // (a level way in and its hall come where people stand on the ground, not under it, and they stand on its roof)
-      if (s.halls.length && y < s.garage.height + OVER_HOLE && (open || near.some(([dx, dz]) => this.roofOver(s, x + dx, z + dz) !== undefined))) return true;
+      if (s.halls.length && y < s.garage.height + OVER_HOLE && (open || AROUND.some(([dx, dz]) => this.roofOver(s, x + dx, z + dz) !== undefined))) return true;
       if (this.under(s, x, y, z)) return inside;
       return open && y < s.garage.height + OVER_HOLE;
+    });
+  }
+
+  /** Whether a vehicle at the start of a race at (x, z) must wait: the opening there is not built yet, because the ground around it still loads. Not for longer than START_WAIT_MS, each garage once; `now`, ms. */
+  awaited(x: number, z: number, now: number): boolean {
+    return this.slots.some((s) => {
+      if (!atOpening(s, x, z) || this.built(s)) return false;
+      const w = (s.waited ??= { ms: 0, at: now });
+      // (after a pause it goes on where it was)
+      w.ms += Math.min(now - w.at, 1000);
+      w.at = now;
+      return w.ms < START_WAIT_MS;
     });
   }
 
