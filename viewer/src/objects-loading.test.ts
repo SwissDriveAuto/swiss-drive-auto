@@ -352,7 +352,7 @@ test('in a race a vehicle waits for the finest ground under a short bridge of a 
   };
   const ground = (height: number) => new Uint8Array(gzipSync(encodeTerrain({ n: 2, skirt: 1, heights: new Float32Array(9).fill(height) }))).buffer as ArrayBuffer;
   const hold = (w: WorldStreamer) => !!w.network.pathHold(480.5, 450, 481.2, 10, 450, { yaw: 0, radius: 0.5, reach: 0.5 }, 1 / 60);
-  for (const [height, held] of [[9, false], [4, true], [undefined, true]] as const) {
+  for (const [height, held, slow] of [[9, false], [4, true], [undefined, true], [9, true, true]] as const) {
     let answer = () => {};
     const waits = new Promise<void>((r) => (answer = r));
     const { w, frames, race } = world(t, async () => bytes(OBJECTS), () => bytes(lines), {
@@ -369,6 +369,11 @@ test('in a race a vehicle waits for the finest ground under a short bridge of a 
     race('arcade');
     assert.equal(w.drivableAt(480, 470).ok, false, 'it is not known yet');
     assert.ok(hold(w));
+    if (slow) {
+      // (it waits no longer than for the street objects, and the answer stays)
+      await frames(11_000);
+      assert.equal(w.drivableAt(480, 470).ok, true);
+    }
     answer();
     await frames(1000);
     await frames(1000);

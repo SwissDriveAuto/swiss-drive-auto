@@ -125,7 +125,7 @@ import type { Bridge } from './bridge.ts';
 import type { PlacedCrossing } from './road-crossings.ts';
 import { RibbonDesign, updateRibbon } from './road-ribbon.ts';
 import { createRoadMaterials, prepareRoadMesh, showPathSides } from './road-material.ts';
-import { checkRoadLines, RoadNetwork, type Extent } from './roadnet.ts';
+import { checkRoadLines, RoadNetwork, type Extent, type GroundHeights } from './roadnet.ts';
 import { insideRing, islandPosts, Islands, type IslandPosts, type Ring } from './roundabouts.ts';
 import { checkRails, RailNet } from './rail-paths.ts';
 import { OverheadLines, type LineSource } from './overhead-lines.ts';
@@ -1573,8 +1573,9 @@ export class WorldStreamer implements Scenery {
     return this.sharedHeights(n, signal).then(from);
   }
 
-  /** The heights of the finest ground that can be drawn at some points, the same whatever is loaded (`RoadNetwork.finestGround`). Undefined when one of its tiles is not there or cannot be read. */
-  private readonly finestGround = (points: readonly (readonly [number, number])[]): number[] | undefined | Promise<number[] | undefined> => {
+  /** The heights of the finest ground that can be drawn at some points, the same whatever is loaded (`RoadNetwork.finestGround`). Undefined when one of its tiles is not there or cannot be read; `later` while road lines around the points are not loaded. */
+  private readonly finestGround = (points: readonly (readonly [number, number])[]): GroundHeights | Promise<GroundHeights> => {
+    if (this.lineTiles.some((t) => !this.network.hasTile(t.id) && !this.isLost(`lines:${t.id}`) && points.some(([x, z]) => boxDistanceXz(t.box, x, z) < 1))) return 'later';
     const nodes = points.map(([x, z]) => this.tree.loadableAt(x, z));
     const own = new Map<TileNode, HeightField>();
     const reads: Promise<void>[] = [];
@@ -1608,8 +1609,9 @@ export class WorldStreamer implements Scenery {
     }
     const mine = read;
     mine.users++;
+    let ended = (): void => undefined;
     try {
-      const heights = await Promise.race([mine.reading, new Promise<never>((_, stop) => signal.addEventListener('abort', () => stop(signal.reason as Error), { once: true }))]);
+      const heights = await Promise.race([mine.reading, new Promise<never>((_, stop) => signal.addEventListener('abort', (ended = () => stop(signal.reason as Error)), { once: true }))]);
       if (heights instanceof HeightField) mine.heights = heights;
       else {
         mine.refused = heights === 'refused';
@@ -1617,6 +1619,7 @@ export class WorldStreamer implements Scenery {
       }
       return mine;
     } finally {
+      signal.removeEventListener('abort', ended);
       if (!--mine.users && !mine.heights && mine.lostUntil === undefined) {
         mine.abort.abort();
         // (after a "Retry" there can be a new one)
@@ -3772,17 +3775,21 @@ export class WorldStreamer implements Scenery {
   }
 
   /** Where the bridges of paths were last asked whether they are low, per seat. */
-  private readonly lowPathsAsked: ({ x: number; z: number; changes: number } | undefined)[] = [];
+  private readonly lowPathsAsked: ({ x: number; z: number; changes: number; waits?: number } | undefined)[] = [];
 
-  /** Whether a vehicle at (x, z) waits for the ground under a short bridge of a path: its railings must not change while somebody is on it, and be the same for all racers. */
+  /** Whether a vehicle at (x, z) waits for the ground under a short bridge of a path: its railings must not change while somebody is on it, and be the same for all racers. Not for ever (`OBJECTS_WAIT_MS`): then the bridge holds. */
   private lowPathsAwaited(x: number, z: number, seat: number): boolean {
     const { network } = this;
     if (!network.lowPathsOpen) return false;
     const { near, ahead, again } = LOW_PATHS;
     const asked = this.lowPathsAsked[seat];
-    if (asked && asked.changes === network.changes && Math.hypot(x - asked.x, z - asked.z) < again) return false;
-    const awaited = network.lowPathsAwaited(x, z, near + again, ahead);
-    this.lowPathsAsked[seat] = awaited ? undefined : { x, z, changes: network.changes };
+    const same = asked && asked.changes === network.changes && Math.hypot(x - asked.x, z - asked.z) < again;
+    if (same && asked.waits === undefined) return false;
+    const now = performance.now();
+    const waits = network.lowPathsAwaited(x, z, near + again, same ? near + again : ahead) ? (asked?.waits ?? now) : undefined;
+    const awaited = waits !== undefined && now - waits < OBJECTS_WAIT_MS;
+    this.lowPathsAsked[seat] = { ...(same ? asked : { x, z, changes: network.changes }), waits: awaited ? waits : undefined };
+    if (waits !== undefined && !awaited) network.holdAwaited(x, z, near + again);
     return awaited;
   }
 

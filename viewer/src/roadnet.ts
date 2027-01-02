@@ -193,8 +193,8 @@ export function checkRoadLines(json: unknown): RoadLinesFile {
   return f as RoadLinesFile;
 }
 
-/** Heights of the ground at some points, m; undefined: they cannot be known. */
-type GroundHeights = readonly number[] | undefined;
+/** Heights of the ground at some points, m; undefined: they cannot be known; `later`: nor all the roads there, until the next tile comes. */
+export type GroundHeights = readonly number[] | 'later' | undefined;
 
 /** What one loaded road file (one tile of a world package) put into the network. */
 interface TileParts {
@@ -1115,7 +1115,7 @@ export class RoadNetwork {
 
   /** The bridges of paths that are short and low hold nobody, as in a race (path-rails.ts); they are drawn as ever. */
   lowPathsOpen = false;
-  /** The height of the finest ground of the map at each of the points, or undefined where it cannot be known; at once, or when it is read. Without it every bridge holds. */
+  /** The height of the finest ground of the map at each of the points, at once, or when it is read. Without it every bridge holds. */
   finestGround: ((points: readonly (readonly [x: number, z: number])[]) => GroundHeights | Promise<GroundHeights>) | undefined;
   /** Whether the bridge of a path is harmless: for good, while its ground is read, or the state of the roads (`changes`) in which a part of it was missing. */
   private readonly harmless = new WeakMap<Segment, boolean | 'reading' | number>();
@@ -1133,15 +1133,21 @@ export class RoadNetwork {
       return isLong || whole ? false : undefined;
     }
     const deck = pieces.flatMap((p) => this.deckPoints(p));
-    const judge = (ground: GroundHeights): boolean => {
-      const low = !!ground && isHarmless(deck.map(({ y }, i) => y - ground[i]!));
+    const isLow = (ground: readonly number[] | undefined) => !!ground && isHarmless(deck.map(({ y }, i) => y - ground[i]!));
+    const ground = this.finestGround(deck.map(({ x, z }) => [x, z] as const));
+    if (ground === 'later') {
+      say(this.changes);
+      return undefined;
+    }
+    if (!(ground instanceof Promise)) {
+      const low = isLow(ground);
       say(low);
       return low;
-    };
-    const ground = this.finestGround(deck.map(({ x, z }) => [x, z] as const));
-    if (!(ground instanceof Promise)) return judge(ground);
+    }
     say('reading');
-    ground.then(judge, () => say(false));
+    // (unless nobody waited for it any longer: `holdAwaited`)
+    const answer = (low: boolean) => void pieces.forEach((p) => this.harmless.get(p) === 'reading' && this.harmless.set(p, low));
+    ground.then((heights) => answer(heights !== 'later' && isLow(heights)), () => answer(false));
     return undefined;
   }
 
@@ -1150,8 +1156,12 @@ export class RoadNetwork {
     const pieces = [s];
     let length = 0;
     let whole = true;
+    const ends = ({ ax, az, bx, bz }: Segment) => [`${ax},${az}`, `${bx},${bz}`].sort().join(' ');
+    const counted = new Set<string>();
     for (const p of pieces) {
-      length += p.length;
+      // (one along the border of two tiles is in both)
+      if (!counted.has(ends(p))) length += p.length;
+      counted.add(ends(p));
       if (length > HOLDS_FROM) break;
       for (const [x, y, z, cap] of [[p.ax, p.ay, p.az, p.capA], [p.bx, p.by, p.bz, p.capB]] as const) {
         let met = !!cap;
@@ -1159,8 +1169,9 @@ export class RoadNetwork {
           if (o === p) return;
           for (const [ox, oy, oz] of [[o.ax, o.ay, o.az], [o.bx, o.by, o.bz]] as const) {
             if (Math.hypot(ox - x, oz - z) >= 0.03) continue;
+            if (Math.abs(oy - y) >= 0.3) continue;
             met = true;
-            if (o.carried && !o.tunnel && Math.abs(oy - y) < 0.3 && !pieces.includes(o)) pieces.push(o);
+            if (o.carried && !o.tunnel && !pieces.includes(o)) pieces.push(o);
           }
         });
         whole &&= met;
@@ -1186,6 +1197,13 @@ export class RoadNetwork {
       if (this.pathOwners.has(s) && this.harmlessPath(s) === undefined && this.harmless.get(s) === 'reading' && RoadNetwork.project(s, x, z).distance <= near) awaited = true;
     });
     return awaited;
+  }
+
+  /** The bridges of paths within `near` m of (x, z) whose ground is still being read hold, for good: nobody waits for it any longer. */
+  holdAwaited(x: number, z: number, near: number): void {
+    this.forEachNear(x, z, near, (s) => {
+      if (this.harmless.get(s) === 'reading') for (const p of this.wholeBridge(s).pieces) this.harmless.set(p, false);
+    });
   }
 
   /** The railings of the bridges of paths near (x, z), where a vehicle may stand on them or come from beside them, also from (ox, oz). */

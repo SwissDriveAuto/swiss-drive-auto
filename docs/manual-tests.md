@@ -207,7 +207,7 @@ A test starts with the default settings if it says nothing else. After a test, s
 | R17 | Settings, "Driving and sound": switch off "Show race starts". Drive past some starts. Then choose a race in the list on the map with the route button, drive there and start it. | Nothing on the way looks like a race. You find the start of your race easily, and after the race it is gone. |
 | R18 | Start the example host as in U7. Open the race list on the map, "Public races". Write the name of a town that a race passes, click the choices under the search, then choose a canton. Do it on a phone too. | You find the races at once. You understand why each one is in the list, and what the choices do. The list does not get crowded on the phone. |
 | R19 | In a race, hit a wall, the railing of a long narrow bridge and a tree, at an angle and straight ahead. Steer away each time. Do it with the car, the motorbike and the go-kart. | You never get stuck. You slide along or turn away at once, and the hit costs time without spoiling the race. |
-| R20 | Drive a race over a short, low bridge of a path and over a long or high one. Steer against the railing of each. | You drive off the low one at its side, and that does no harm. The other one holds you. Each bridge does what you expect from its look. |
+| R20 | Drive a race over a short, low bridge of a path and over a long or high one. Steer against the railing of each. | You drive off the low one at its side, and nothing pushes or turns you there. The other one holds you. Each bridge does what you expect from its look. |
 
 ## E: Race editor
 

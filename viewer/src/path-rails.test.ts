@@ -420,6 +420,12 @@ describe('the railings of the bridges of paths in a race', () => {
     assert.equal(holds(raceBridge([10], HOLDS_ABOVE + 0.01), 15), true);
   });
 
+  it('count a piece along the border of two tiles, which is in both, once', () => {
+    const roads = raceBridge([18], 1);
+    roads.addTile('beside', { lines: [line(1.2, [[0, 20], [0, 2]])] });
+    for (const z of [19, 11, 3]) assert.equal(holds(roads, z), false);
+  });
+
   it('count all arms of a fork, and end at a loop', () => {
     for (const [arm, held] of [[6, false], [12, true]] as const)
       for (const [x, z] of [[0, 15], [0, 5], [3, 10.5]] as const) {
@@ -458,6 +464,14 @@ describe('the railings of the bridges of paths in a race', () => {
     const unknown = raceBridge([10], 1);
     unknown.finestGround = () => undefined;
     assert.ok(holds(unknown, 15) && !unknown.lowPathsAwaited(0, 15, 50, 50), 'nobody waits for ground that is not there');
+
+    const late = raceBridge([10], 1);
+    late.finestGround = (points) => new Promise((r) => (answer = () => r(points.map(() => DECK - 1))));
+    assert.ok(late.lowPathsAwaited(0, 30, 30, 60));
+    late.holdAwaited(0, 30, 30);
+    answer([]);
+    await new Promise((r) => setImmediate(r));
+    assert.ok(holds(late, 15) && !late.lowPathsAwaited(0, 30, 30, 60), 'who waited too long meets a railing that stays');
 
     const parts = raceBridge([8, 8], 1, true);
     const second = { lines: [{ ...line(1.2, [[0, 12], [0, 4]]), caps: [false, false] as [boolean, boolean] }] };

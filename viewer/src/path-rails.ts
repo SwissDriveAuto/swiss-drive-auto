@@ -19,7 +19,7 @@
  *   all arms. So it is the same from everywhere.
  * - Its height is the greatest one of the deck, in the middle and at both edges, over the finest ground or water of the map
  *   there, whatever level of it is drawn or stood on.
- * - Until all pieces and the ground are known it holds. An answer stays as long as the pieces are loaded.
+ * - Until all pieces and the ground are known it holds, and for good when the ground cannot be read in time. An answer stays as long as the pieces are loaded.
  */
 import { RAIL_HEIGHT, type Push, type Rail } from './bridge.ts';
 
