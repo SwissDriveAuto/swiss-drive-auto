@@ -99,6 +99,7 @@ const CASES: readonly (readonly [string, Garage, (x: number, y: number) => numbe
   ...Object.entries({ MARKET, HILL_HALLS }).flatMap(([name, o]) => [20, 0.35, 0].map((slope) => [`${name} at a slope of ${slope}`, garageOf(name, withWalls(o).garage, o.place), hill(slope)] as const)),
   ['MARKET on a bent ground', garageOf('market', withWalls(MARKET).garage, MARKET.place), bent],
   ['a round ramp open from 102.5 degrees', openRamp, falls],
+  ['a round ramp under a street, where the ground dips', garageOf('uneven', CASTELLO.garage, CASTELLO.place), dip(1.2)],
   ...[0.6, 1, 1.4].map((deep) => [`CASTELLO with a dip of ${deep} m at its round ramp`, garageOf('dip', CASTELLO.garage, CASTELLO.place), dip(deep)] as const),
 ];
 
@@ -208,6 +209,7 @@ function gaps(g: Garage, groundAt: (x: number, y: number) => number): string[] {
 const UNEVEN: readonly (readonly [string, Garage, (x: number, y: number) => number])[] = [
   ...[TWO_HALLS, TWO_SIDES, CASTELLO].map((o, i) => [['a straight ramp and a stair', 'an open round ramp', 'a round ramp under a street, and two stairs'][i]!, garageOf('uneven', o.garage, o.place), falls] as const),
   ['a round ramp open from 102.5 degrees', openRamp, falls],
+  ['a round ramp under a street, where the ground dips', garageOf('uneven', CASTELLO.garage, CASTELLO.place), dip(1.2)],
   ['a level way', garageOf('market', withWalls(MARKET).garage, MARKET.place), hill(20)],
 ];
 for (const [name, garage, ground] of UNEVEN) for (const parapet of [garage.parapet || 1, 0]) test(`on uneven ground one sees nowhere under the edge of the ground: ${name}, ${parapet ? 'with' : 'without'} low walls`, () => {
