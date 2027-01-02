@@ -2,7 +2,9 @@
 
 The engine's public API is what `viewer/src/engine.ts` exports (the package's `./engine` entry) plus the stylesheets exported next to it; see [viewer/ENGINE.md](viewer/ENGINE.md). Versions follow the `version` in `package.json`. While it is 0.x, a minor version (0.1 → 0.2) may break hosts and a patch version (0.1.0 → 0.1.1) does not. Every breaking change is listed here with what a host has to change.
 
-## Unreleased
+## 0.6.0 — 2027-01-02
+
+Towns, streets, water and woods that look real, underground garages, vehicles on roofs, and a place or a link that one pastes to be there. Everything here is compared with 0.5.0.
 
 ### What a host must do
 
