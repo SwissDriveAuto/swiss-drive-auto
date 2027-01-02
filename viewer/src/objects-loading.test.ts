@@ -4,6 +4,7 @@ import { test, type TestContext } from 'node:test';
 import { gzipSync } from 'node:zlib';
 import { PerspectiveCamera, Scene, Vector3, type WebGLRenderer } from 'three';
 import { encodeGround } from '../../tools/map/world/ground-format.ts';
+import { encodeTerrain } from '../../tools/map/world/terrain-format.ts';
 import { OBJECT_KINDS } from '../../tools/map/world/objects-format.ts';
 import { TILE_FLAG_GROUND, type WorldManifest } from '../../tools/map/world/types.ts';
 import { Graphics } from './lighting.ts';
@@ -338,4 +339,49 @@ test('coverage tells the squares of the world as it was when asked, also after i
   w.extend({ ...w.manifest, area, grid: { ...w.manifest.grid, cols: 2 }, terrain: { ...w.manifest.terrain, tiles: [...w.manifest.terrain.tiles, [0, 1, 0, 0, 1, 0]] } } as WorldManifest);
   const now = w.coverage();
   assert.deepEqual([before(500, 500), before(1500, 500), now(1500, 500), now(2500, 500)], [true, false, true, false]);
+});
+
+test('in a race a vehicle waits for the finest ground under a short bridge of a path, which says whether its railings hold', async (t) => {
+  const path = (carried: boolean, z: number, to: number) => ({ kind: 'path', surface: 'path', width: 1.2, carried, caps: [false, false], points: [480, 10, z, 480, 10, to] });
+  const lines = { ...LINES, lines: [path(false, 490, 460), path(true, 460, 445), path(false, 445, 400)] };
+  const manifest = {
+    levels: [0, 1].map((level) => ({ level, size: 1000 / 2 ** level, metresPerPixel: 1, geometricError: 1, roadsFitted: true })),
+    grid: { ...MANIFEST.grid, levels: 2 },
+    // (the coarse ground is 1 m under the deck)
+    terrain: { files: 't/{level}/{x}_{y}.bin', tiles: [[0, 0, 0, 0, 10, 31], ...[[0, 0], [1, 0], [0, 1], [1, 1]].map(([x, y]) => [1, x, y, 0, 10, 0])] },
+  };
+  const ground = (height: number) => new Uint8Array(gzipSync(encodeTerrain({ n: 2, skirt: 1, heights: new Float32Array(9).fill(height) }))).buffer as ArrayBuffer;
+  const hold = (w: WorldStreamer) => !!w.network.pathHold(480.5, 450, 481.2, 10, 450, { yaw: 0, radius: 0.5, reach: 0.5 }, 1 / 60);
+  for (const [height, held, slow] of [[9, false], [4, true], [undefined, true], [9, true, true]] as const) {
+    let answer = () => {};
+    const waits = new Promise<void>((r) => (answer = r));
+    const { w, frames, race } = world(t, async () => bytes(OBJECTS), () => bytes(lines), {
+      manifest,
+      fetch: async (file) => {
+        if (!file.startsWith('t/')) return undefined;
+        if (file.startsWith('t/0')) return ground(9);
+        await waits;
+        return height === undefined ? undefined : ground(height);
+      },
+    });
+    await frames();
+    assert.equal(w.drivableAt(480, 470).ok, true, 'a free drive waits for nothing');
+    race('arcade');
+    assert.equal(w.drivableAt(480, 470).ok, false, 'it is not known yet');
+    assert.ok(hold(w));
+    if (slow) {
+      // (it waits no longer than for the street objects, and the answer stays)
+      await frames(11_000);
+      assert.equal(w.drivableAt(480, 470).ok, true);
+    }
+    answer();
+    await frames(1000);
+    await frames(1000);
+    assert.equal(w.drivableAt(480, 470).ok, true);
+    assert.equal(hold(w), held, `ground at ${height}`);
+    race('free');
+    assert.ok(hold(w), 'in a free drive it holds');
+    w.dispose();
+    t.mock.restoreAll();
+  }
 });

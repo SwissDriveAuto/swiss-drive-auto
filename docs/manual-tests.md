@@ -206,7 +206,8 @@ A test starts with the default settings if it says nothing else. After a test, s
 | R16 | Start the example host as in U7. Open the race list on the map, "Public races". Move the map with "This area" off, then on, and change to "My races" and back. | You see all public races first. You understand what the box does, and why each list has its own choice. The map does not jump when you do not expect it. |
 | R17 | Settings, "Driving and sound": switch off "Show race starts". Drive past some starts. Then choose a race in the list on the map with the route button, drive there and start it. | Nothing on the way looks like a race. You find the start of your race easily, and after the race it is gone. |
 | R18 | Start the example host as in U7. Open the race list on the map, "Public races". Write the name of a town that a race passes, click the choices under the search, then choose a canton. Do it on a phone too. | You find the races at once. You understand why each one is in the list, and what the choices do. The list does not get crowded on the phone. |
-| R19 | In a race, hit a wall, the railing of a narrow bridge and a tree, at an angle and straight ahead. Steer away each time. Do it with the car, the motorbike and the go-kart. | You never get stuck. You slide along or turn away at once, and the hit costs time without spoiling the race. |
+| R19 | In a race, hit a wall, the railing of a long narrow bridge and a tree, at an angle and straight ahead. Steer away each time. Do it with the car, the motorbike and the go-kart. | You never get stuck. You slide along or turn away at once, and the hit costs time without spoiling the race. |
+| R20 | Drive a race over a short, low bridge of a path and over a long or high one. Steer against the railing of each. | You drive off the low one at its side, and nothing pushes or turns you there. The other one holds you. Each bridge does what you expect from its look. |
 
 ## E: Race editor
 
@@ -393,7 +394,7 @@ Choose places that you know. Compare with the real road or with an official map.
 | J97 | Drive the go-kart along a footpath over two or three small bridges, slowly and fast. Then look at one from the side. | It looks like a footbridge: planks, a railing on both sides, clean ends at the banks. You feel no step, and nothing stops you at its ends. |
 | J98 | Open the game with `?garages=straight`, then with the garage of J93. Drive in from the street and out again, by day and at night, at high and at lowest quality. | The ramp is as dark as the road before it. Floors look like asphalt and walls like concrete. You see all lines and the low walls. |
 | J99 | Drop the zip of an object whose garage has a level way in ([the second example](make-an-object.md#an-underground-garage)). Drive in, turn around, and drive out slowly. | The edges of the door are calm, near and far. You see no gap beside the door. You see the car all the time, and the camera comes out through the door without a jump. |
-| J100 | Drive the car, the motorbike and the go-kart against the railing of a small bridge of a path, at a small and at a large angle. Then drive on, and back. | You stay on the bridge and slide along the railing. Nothing shakes or throws you, and you always get away. |
+| J100 | Drive the car, the motorbike and the go-kart against the railing of a small bridge of a path in a free drive, at a small and at a large angle. Then drive on, and back. | You stay on the bridge and slide along the railing. Nothing shakes or throws you, and you always get away. |
 
 A map built some time ago does not have the newest roads. Build its roads again first: [Rebuild some layers](../tools/blocks/README.md#rebuild-some-layers).
 

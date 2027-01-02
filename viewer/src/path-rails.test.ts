@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { RoadCentreline } from '../../tools/map/types.ts';
 import { Driving } from './drive.ts';
+import { HOLDS_ABOVE } from './path-rails.ts';
 import { RoadNetwork } from './roadnet.ts';
 import type { VehicleInput, VehicleKind } from './vehicle.ts';
 
@@ -369,4 +370,137 @@ describe('the railings of the bridges of paths', () => {
       assert.ok(d.vehicle.position.x > 1.05, `${kind}: ${d.vehicle.position.x}`);
     }
   });
+});
+
+describe('the railings of the bridges of paths in a race', () => {
+  /** A bridge of pieces from z = `from` down, with the path going on at both banks; one tile for each piece when `tiles`. The ground is `deep` m under its deck. */
+  function raceBridge(lengths: readonly number[], deep: number, tiles = false, from = 20): RoadNetwork {
+    const roads = new RoadNetwork();
+    roads.lowPathsOpen = true;
+    roads.finestGround = (points) => points.map(() => DECK - deep);
+    const lines = [land(1.2, [[0, 60], [0, from]])];
+    let z = from;
+    for (const l of lengths) lines.push(line(1.2, [[0, z], [0, (z -= l)]]));
+    lines.push(land(1.2, [[0, z], [0, -60]]));
+    if (!tiles) roads.addTile('all', { lines });
+    // (as the files of a map: an end at the border of a tile is no dead end)
+    else lines.forEach((l, i) => roads.addTile(`${i}`, { lines: [{ ...l, caps: [i === 0, i === lines.length - 1] }] }));
+    return roads;
+  }
+  const body = { yaw: 0, radius: 0.5, reach: 0.5 };
+  const holds = (roads: RoadNetwork, z: number) => !!roads.pathHold(0.5, z, 1.2, DECK, z, body, 1 / 60);
+
+  for (const kind of KINDS)
+    it(`the ${kind} leaves a short and low one at its side, as in a free drive without railings, and no other`, () => {
+      const drive = (roads: RoadNetwork, deep: number, race = true) => {
+        const d = driving(kind, roads, (_x, z) => (z < 20 && z > -60 ? DECK - deep : DECK), race);
+        start(d, 0, 14, 40, 40);
+        run(d, 1, full);
+        return d.vehicle;
+      };
+      const open = raceBridge([19], 2);
+      const none = raceBridge([19], 2);
+      none.lowPathsOpen = none.railsSolid = false;
+      const left = drive(open, 2);
+      assert.ok(left.position.x > 1.5, `${left.position.x}`);
+      assert.deepEqual(left.pose(), drive(none, 2).pose());
+      for (const [lengths, deep] of [[[19], 4], [[37], 2]] as const) assert.ok(Math.abs(drive(raceBridge(lengths, deep), deep).position.x) < 1.06, `${lengths} m long, ${deep} m high`);
+      const free = raceBridge([19], 2);
+      free.lowPathsOpen = false;
+      assert.ok(Math.abs(drive(free, 2, false).position.x) < 1.06, 'in a free drive');
+    });
+
+  it('measure the whole bridge: all pieces, in every tile, from everywhere', () => {
+    for (const tiles of [false, true])
+      for (const [lengths, held] of [[[24.9], false], [[25], true], [[12, 12], false], [[15, 15], true], [[2, 2, 2, 20], true], [[20, 2, 2, 2], true]] as const) {
+        const end = 20 - lengths.reduce((sum, l) => sum + l, 0);
+        for (const z of [19, (20 + end) / 2 + 0.1, end + 1]) assert.equal(holds(raceBridge(lengths, 2, tiles), z), held, `${lengths} at ${z}, ${tiles}`);
+      }
+    assert.equal(holds(raceBridge([10], HOLDS_ABOVE), 15), false);
+    assert.equal(holds(raceBridge([10], HOLDS_ABOVE + 0.01), 15), true);
+  });
+
+  it('count a piece along the border of two tiles, which is in both, once', () => {
+    const roads = raceBridge([18], 1);
+    roads.addTile('beside', { lines: [line(1.2, [[0, 20], [0, 2]])] });
+    for (const z of [19, 11, 3]) assert.equal(holds(roads, z), false);
+  });
+
+  it('count all arms of a fork, and end at a loop', () => {
+    for (const [arm, held] of [[6, false], [12, true]] as const)
+      for (const [x, z] of [[0, 15], [0, 5], [3, 10.5]] as const) {
+        const roads = new RoadNetwork([line(1.2, [[0, 18], [0, 10]]), line(1.2, [[0, 10], [0, 10 - arm]]), line(1.2, [[0, 10], [arm, 10]])]);
+        roads.lowPathsOpen = true;
+        roads.finestGround = (points) => points.map(() => DECK - 1);
+        assert.equal(roads.pathDeckAt(x, DECK, z) !== undefined, held, `arms of ${arm} m, at ${x}, ${z}`);
+      }
+    const ring = new RoadNetwork([line(1.2, [[0, 0], [5, 0], [5, 5]]), line(1.2, [[5, 5], [0, 5], [0, 0]])]);
+    ring.lowPathsOpen = true;
+    ring.finestGround = (points) => points.map(() => DECK - 1);
+    assert.equal(ring.pathDeckAt(2, DECK, 0), undefined);
+  });
+
+  it('judge the whole bridge by its highest place, also at one edge', () => {
+    for (const high of [(x: number, z: number) => x === 0 && z < 2.1 && z > 0.9, (x: number) => x > 0.9]) {
+      const roads = raceBridge([19], 1);
+      roads.finestGround = (points) => points.map(([x, z]) => (high(x, z) ? DECK - 5 : DECK - 1));
+      assert.ok(holds(roads, 18) && holds(roads, 10));
+    }
+  });
+
+  it('hold until the ground and the next tile are known, and never change their answer after that', async () => {
+    const roads = raceBridge([10], 1);
+    let answer: (heights: number[]) => void = () => undefined;
+    let asked = 0;
+    roads.finestGround = (points) => (asked++, new Promise((r) => (answer = () => r(points.map(() => DECK - 1)))));
+    assert.ok(holds(roads, 15));
+    assert.ok(roads.lowPathsAwaited(0, 30, 30, 60), 'who comes waits');
+    assert.ok(!roads.lowPathsAwaited(0, 50, 20, 60), 'but not far away');
+    answer([]);
+    await new Promise((r) => setImmediate(r));
+    assert.ok(!holds(roads, 15) && !roads.lowPathsAwaited(0, 30, 30, 60));
+    assert.equal(asked, 1);
+
+    const unknown = raceBridge([10], 1);
+    unknown.finestGround = () => undefined;
+    assert.ok(holds(unknown, 15) && !unknown.lowPathsAwaited(0, 15, 50, 50), 'nobody waits for ground that is not there');
+
+    const late = raceBridge([10], 1);
+    late.finestGround = (points) => new Promise((r) => (answer = () => r(points.map(() => DECK - 1))));
+    assert.ok(late.lowPathsAwaited(0, 30, 30, 60));
+    late.holdAwaited(0, 30, 30);
+    answer([]);
+    await new Promise((r) => setImmediate(r));
+    assert.ok(holds(late, 15) && !late.lowPathsAwaited(0, 30, 30, 60), 'who waited too long meets a railing that stays');
+
+    const parts = raceBridge([8, 8], 1, true);
+    const second = { lines: [{ ...line(1.2, [[0, 12], [0, 4]]), caps: [false, false] as [boolean, boolean] }] };
+    parts.removeTile('2');
+    assert.ok(holds(parts, 15), 'its second part is missing');
+    parts.addTile('2', second);
+    assert.ok(!holds(parts, 15) && !holds(parts, 6));
+    parts.removeTile('2');
+    assert.ok(!holds(parts, 15), 'as before, for who is on it');
+  });
+
+  for (const kind of KINDS)
+    it(`throw the ${kind} nowhere when a race begins or ends on the bridge`, () => {
+      for (const race of [false, true])
+        for (const x of [0, 0.5, 0.9]) {
+          const roads = raceBridge([19], 2);
+          roads.lowPathsOpen = race;
+          const d = driving(kind, roads, (_x, z) => (Math.abs(z - 10.5) < 9.5 ? DECK - 2 : DECK));
+          start(d, x, 15, 0, 10);
+          run(d, 0.2, { ...full, throttle: 0 });
+          const v = d.vehicle;
+          let last = { ...v.pose() };
+          d.onStep = () => {
+            const now = v.pose();
+            assert.ok(Math.hypot(now.x - last.x, now.z - last.z) < 0.15 && now.y - last.y < 0.1 && Math.abs(now.yaw - last.yaw) < 0.1, `${x} m beside the middle: ${JSON.stringify([last, now])}`);
+            last = { ...now };
+          };
+          roads.lowPathsOpen = !race;
+          run(d, 1, { ...full, throttle: 0 });
+        }
+    });
 });
