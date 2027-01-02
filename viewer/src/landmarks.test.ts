@@ -1326,7 +1326,7 @@ test('a dropped file of a building takes the place of what stands there, and any
     assert.deepEqual([plain(), all()], [PLAIN, ['old-house']], kind);
   }
   // one that names its buildings takes those, and nothing else under it
-  w.landmarks!.setOwn([dropped('landmark', 600, 600, [TOWER, HALL].map(replaced))]);
+  w.landmarks!.setOwn([dropped('landmark', 600, 600, [TOWER, HALL].map(replaced) as never)]);
   await until(() => ownDrawn(w));
   await frames(1);
   assert.deepEqual([plain(), all()], [SWAPPED, ['old-house', 'own-new']]);
