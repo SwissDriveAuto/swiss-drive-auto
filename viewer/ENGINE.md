@@ -96,7 +96,7 @@ dialog.showModal();
 - It works at any time, also before `handle.ready`, for example from a `LoadingScreen` of your own whose `done()` keeps a card open: the plugin context has it from `setup` on.
 - The mouse on your screen is yours: the engine releases the pointer lock and takes the focus from its own controls, but its buttons stay clickable where your screen does not cover them. A modal `<dialog>` (`showModal()`) covers everything and keeps Tab inside it. Call `holdInput` before you focus something of your own inside the game's container.
 
-The engine listens to the `paste` event of the document while the player plays (Ctrl+V teleports to copied coordinates or to a place, [README.md](README.md#map-and-routes)). It leaves alone a paste into a field of your page or while an element outside the game's container has the focus, one while you hold the input, and one whose `preventDefault()` was called before it reaches the document.
+The engine listens to the `paste` event of the document while the player plays (Ctrl+V teleports to copied coordinates or to a place, [README.md](README.md#map-and-routes)). It leaves alone a paste into a field of your page or while an element outside the game's container has the focus, one while you hold the input, and one whose `preventDefault()` was called before it reaches the document. A plugin can take a pasted text first, for links of your own: the slot [`paste`](#slots).
 
 [`examples/custom-host/main.ts`](../examples/custom-host/main.ts) shows a card like this.
 
@@ -443,6 +443,7 @@ if (key) hint.textContent = `${key} opens the map`;
 | `race.startPanel` | `{ render(race: RaceRef): Node \| undefined }` | Extra content at the bottom of the start panel near a race start, rendered when the panel is drawn for a race; the plugin updates its node itself (for example when a leaderboard arrives). |
 | `race.finished` | `{ render(result: RaceFinishedEvent): Node \| undefined }` | A box in the lower middle after a finish, until the next run starts or the run ends (aborted, out of the vehicle). Return undefined for nothing; an element removed later (nothing to say after all) leaves no empty box. |
 | `pause.picture` | `{ render(picture: PausePictureTools): Node \| undefined }` | Beside "Save" in the box for pictures of the pause, for example a button that shares the picture (below, "Pictures of the pause"). `render` is called each time the box opens. Return undefined for nothing. |
+| `paste` | `{ take({ text, current }): boolean }` | A text that the player pasted, while they play or into the search of the map, before the engine reads it as coordinates or a place. For a link of your own. See "A pasted text" below. |
 | `hud.corner` | `{ element: HTMLElement }` | A line in the top-left corner under the location box (each in a `panel small` box). For "Signed in as …". |
 
 `PluginPage` is `{ id, title, content: HTMLElement, onShow?() }`: the engine moves `content` in while the page is open and never clears it; `onShow` is called each time it comes into view (its tab chosen, or the list opened again on it). A races tab may have any `id`, even one of the engine's own tabs. A races tab with `races()` (`TabRace[]`, read each time the list is drawn; call `ctx.races.refreshList()` when they change) gets the table of "My races": the search, the box "This area" (off until the player ticks it, remembered for each tab while the game is open; with it on the list has only the races that start on the part of the map on screen, so always return all races), the time and kind filters, pages, the start flags of the page on the map and a box on a click on a race's name, with `content` under the table (for a status line). A `TabRace` is `{ doc, owner?, places?, board?, start(), goToStart(), buttons? }`: kind, laps, gates, ramps, the start, the route to it and the estimate come from `doc`; Start calls `start()`, the teleport icon `goToStart()`; `buttons` show in the race's box; `owner` is named in the box. A tab race whose `doc` has no start has no Start: what its disabled buttons say (`title`, else `label`) then shows under its name and in the box, so give a button there only as disabled when it says why. This is so only for a tab's `buttons`: a disabled button of `races.raceActions` on the player's own race says why its own action is off and shows nowhere else. `board` (`BoardClass[]`: `{ class, players, best?, holder?, median?, mine? }`, times in seconds) fills Best (the best per class, `holder` in the tooltip) and My best (`mine`), and the time column shows the median of the class most players drove, or the estimate while nobody has. When the list opens it shows "My races" while the player has races of their own, else the first tab of the bar. `PluginButton` is `{ label, title?, icon?, disabled?, place?, onClick() }`, drawn with the engine's button style; with `icon` (a name of the engine's icons: `link`, `publish`, `unpublish`, `start`, `route`, `teleport`, `edit`, `duplicate`, `delete`, `clear`, `board`, `centre`, `history`; or an `<svg>` string of the plugin's own, scripts and event attributes removed) it is a small icon button among the actions, with `title` (else `label`) as its tooltip and accessible name. `place` (`both` or `box`) is still accepted and has no effect: both values show the button in the race's box only (on an earlier version `both`, the default, also put it in the row). `RaceRef` is `{ id, name, race }` (`race`: a copy of the saved `RaceDoc`, undefined while only a draft exists).
@@ -505,6 +506,27 @@ The short line for such a page, for example in its footer: `footer.append(credit
 **A host's own table.** `raceTable(items, { time?, plays?, board? })` builds the races list's table (the same columns, icons and phone layout; inside the races panel, for a `races.tabs` page) from `RaceTableItem`s `{ row, stats?, board?, open?(), buttons? }` (`row` from `raceRow` or `boardRow`). With `time: 'host'` the time column shows the host's typical time (`stats.typical`) and its tooltip the player's own typical time when the player drove the race; the default `own` is the engine list's. `plays` adds the Plays column, `board` the Best column.
 
 Slots draw again when entries are added or removed. Content takes the engine's CSS where it sits (buttons inside the settings and map panels look like theirs); a plugin brings its own CSS for anything else.
+
+### A pasted text
+
+```ts
+ctx.slot('paste', {
+  take({ text, current }) {
+    const id = idOfMyLink(text);
+    if (!id) return false; // not ours: coordinates, a place or nothing, as without the plugin
+    void readRace(id).then(async (race) => {
+      if (!current()) return; // the player did something else meanwhile
+      if (!(await ctx.races.addShared(race)) && current()) await ctx.races.start(race.id);
+    });
+    return true;
+  },
+});
+```
+
+- `take` answers at once. With `true` the engine does nothing with the text, and it does not land in the search field. The plugin says itself what it cannot do (`ctx.note`). The entries are asked in the order they were added, until one takes the text; one that throws takes none, and the console names the failure without the error, which can hold the text.
+- `current()` says whether the paste still counts. Ask it after every wait, before you move the player. It is false once they pasted again, were teleported, opened something (or closed the map into which they pasted), wrote in the search or chose a point on the map, got on or off a train, or are in another attempt of a race. On the split screen, where a race or a teleport of yours can move both, it is also false while the other one has their map, a question or the box of their vehicle open, or is on the way of a teleport, and stays false afterwards. This ends harmless pastes too.
+- It is asked only when the engine would read the text itself: not for a text of more than 1000 characters, nor for a paste into a field of your page, under a dialog or in an editor in the 3D view. During a race it is asked, on the split screen too, where the engine's own paste does nothing then: `ctx.playing()` and the event `splitScreenChanged` tell.
+- The clipboard may hold something private: do not store, log or show the text, and send only what you need of it. Check where a link leads before you use it.
 
 ## Shared races and the course corridor
 

@@ -74,6 +74,8 @@ export interface GameMapHost {
   /** Whether there is a map at (x, z). */
   hasMap(x: number, z: number): boolean;
   mapAt(x: number, z: number): MapAt;
+  /** A text was pasted into the search of the map (map-screen.ts `MapScreenHost.paste`). */
+  paste(text: string, same: () => boolean): boolean;
   /** On the split screen: says something in the part of `seat`; false when there is one picture. */
   sayTo(seat: Seat, text: string): boolean;
   /** Whether `seat` has the map of their part open, or is held by a teleport of their own. */
@@ -206,6 +208,7 @@ export function makeGameMap(host: GameMapHost) {
       label: labelOf,
       teleport: jumps.to,
       racing: () => !!game.races?.racing,
+      paste: host.paste,
       mapAt,
       held: () => !!jumps.teleporter?.holding,
       mapButtons: () =>

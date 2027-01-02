@@ -80,6 +80,8 @@ export interface GameFrameHost {
   playersDialog: RaceDialogs['playersDialog'];
   prefs: GameSettings;
   jumps: GameTeleport;
+  /** A pasted text that a plugin still reads may not count any more (game-paste.ts). */
+  watchPaste(): void;
   houseArea: ReturnType<typeof makeGameHouse>;
   objectArea: ReturnType<typeof makeGameObjects>;
   vehicleArea: Pick<ReturnType<typeof makeGameVehicles>, 'updateDriving' | 'updateTrains' | 'updateTrainHelp' | 'updateRide'>;
@@ -368,6 +370,7 @@ export function makeGameFrame(host: GameFrameHost) {
     const still = pause.frame(before, dt, held || bench.running || renderer.xr.isPresenting || !!game.nav?.mapOpen, asked || confirmDialog.isOpen);
     const worldTime = pause.time(time);
     const taken = padHeld || dialogOpen || settingsPage.isOpen || menu.isOpen || still || held || !!game.nav?.mapOpen;
+    host.watchPaste();
     splitMaps.update(performance.now(), taken);
     shareScreen();
     split.display.update(parts, seats, split.racers.map((r) => r.name), splitFly.flight);

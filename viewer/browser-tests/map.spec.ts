@@ -121,6 +121,41 @@ test.describe('map', () => {
     expect(await at(), 'the player has not moved').toEqual(before);
   });
 
+  test('a plugin takes a pasted text, in the game and in the search of the map; the rest goes on as before', async ({ game, context }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    await game.open({ x: 0, y: -60 });
+    await game.vt((vt) => {
+      const w = window as unknown as { pasted: { text: string; current(): boolean }[]; acted: string[] };
+      w.pasted = [];
+      w.acted = [];
+      const take = (p: { text: string; current(): boolean }) => {
+        if (!p.text.startsWith('mine:')) return false;
+        w.pasted.push(p);
+        if (p.text === 'mine:2') setTimeout(() => p.current() && w.acted.push(p.text), 500);
+        return true;
+      };
+      vt.plugins.slots.add('paste', { take });
+    });
+    const pasted = () => game.page.evaluate(() => (window as unknown as { pasted: { text: string; current(): boolean }[] }).pasted.map((p) => [p.text, p.current()]));
+    const paste = async (what: string) => {
+      await game.page.evaluate((copied) => navigator.clipboard.writeText(copied), what);
+      await game.press('ControlOrMeta+KeyV');
+    };
+    await paste('mine:1');
+    await expect.poll(pasted).toEqual([['mine:1', true]]);
+    await game.openMap();
+    expect(await pasted(), 'the map was opened').toEqual([['mine:1', false]]);
+    await search(game).focus();
+    await paste('mine:2');
+    await expect.poll(pasted).toEqual([['mine:1', false], ['mine:2', true]]);
+    await expect(search(game), 'the plugin has the text').toHaveValue('');
+    await expect.poll(() => game.page.evaluate(() => (window as unknown as { acted: string[] }).acted), { message: 'the plugin can act on it half a second later' }).toEqual(['mine:2']);
+    await paste('ostwei');
+    await expect(search(game)).toHaveValue('ostwei');
+    await expect(results(game).first()).toContainText('Ostweiler');
+    expect((await pasted()).at(-1), 'something else was searched').toEqual(['mine:2', false]);
+  });
+
   test('"Copy" gives a text that the search reads back to the same place', async ({ game, context }) => {
     await context.grantPermissions(['clipboard-read', 'clipboard-write']);
     await game.open();
