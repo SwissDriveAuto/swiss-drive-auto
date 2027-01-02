@@ -24,7 +24,10 @@ export interface TreeUniforms {
   /** How the trees thin out with distance (`TreeBudget`): full, radius, card radius (0: none), falloff. */
   vtTreeBudget: { value: Vector4 };
   /** The 3D trees end here and the cards begin, m (`TreeBudget.solid`). */
+  /** The 3D trees end here, m. */
   vtTreeSolidTo: { value: number };
+  /** Nearer than this there are no cards any more, m. */
+  vtTreeSolidFrom: { value: number };
   /** Trees cast shadows within this distance, fading out over its last fifth, m. */
   vtTreeShadow: { value: number };
   /** Seconds, for the wind. */
@@ -40,10 +43,11 @@ export const DENSITY_GLSL = /* glsl */ `
 uniform vec3 vtTreeEye;
 uniform vec4 vtTreeBudget;
 uniform float vtTreeSolidTo;
+uniform float vtTreeSolidFrom;
 uniform float vtTreeLow;
 float vtTreeShare(float d) {
   float near = pow(vtTreeBudget.x / min(d, vtTreeBudget.y), 2.0);
-  if (vtTreeBudget.z <= 0.0) return near * (1.0 - smoothstep(vtTreeSolidTo * ${BAND.toFixed(2)}, vtTreeSolidTo, d));
+  if (vtTreeBudget.z <= 0.0) return near * (1.0 - smoothstep(vtTreeSolidFrom, vtTreeSolidTo, d));
   float far = d <= vtTreeBudget.y ? near : near * pow(vtTreeBudget.y / d, vtTreeBudget.w);
   return far * (1.0 - smoothstep(vtTreeBudget.z * 0.8, vtTreeBudget.z, d));
 }
@@ -61,10 +65,10 @@ float vtTreeScale(float d) {
 }
 // how much of a 3D tree is there, and of its card: one of them is always whole (BAND)
 float vtTreeSolid(float d) {
-  return vtTreeBudget.z > 0.0 ? 1.0 - smoothstep(vtTreeSolidTo * ${((1 + BAND) / 2).toFixed(4)}, vtTreeSolidTo, d) : 1.0;
+  return vtTreeBudget.z > 0.0 ? 1.0 - smoothstep(0.5 * (vtTreeSolidFrom + vtTreeSolidTo), vtTreeSolidTo, d) : 1.0;
 }
 float vtTreeCard(float d) {
-  return smoothstep(vtTreeSolidTo * ${BAND.toFixed(2)}, vtTreeSolidTo * ${((1 + BAND) / 2).toFixed(4)}, d);
+  return smoothstep(vtTreeSolidFrom, 0.5 * (vtTreeSolidFrom + vtTreeSolidTo), d);
 }
 // the tree's own variation of size and colour, from its turn
 vec3 vtTreeAxes(float r) {

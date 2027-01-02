@@ -12,7 +12,7 @@ import { Box3, BufferGeometry, DynamicDrawUsage, Group, InstancedBufferGeometry,
 import { LastEyes, type Eye } from './eyes.ts';
 import { still } from './still.ts';
 
-/** Trees nearer than this have twigs and leaves (medium and high), m. */
+/** Trees nearer than this have twigs and leaves (medium and high), m; where cards take over soon after, all that one sees have them: one change of shape is enough. */
 export const TWIG_DISTANCE = 80;
 /** Trees farther than this are drawn by their cells, in the simplest shape, m. */
 export const LOD_DISTANCE = 300;
@@ -203,10 +203,10 @@ export class NearTrees<S extends string> {
     this.last.take(eyes);
     const { vtTreeNear, vtTreeLods } = this.uniforms;
     vtTreeNear.value.forEach((v, i) => (eyes[i] ? v.set(eyes[i].x, 0, eyes[i].z) : v.set(1e9, 0, 1e9)));
-    const twigs = o.plain ? 0 : TWIG_DISTANCE;
+    const seen = (o.seen ?? LOD_DISTANCE) + STEP;
+    const twigs = o.plain ? 0 : seen + LOD_BAND[0] < LOD_DISTANCE ? Math.max(TWIG_DISTANCE, seen + LOD_BAND[0]) : TWIG_DISTANCE;
     vtTreeLods.value.set(twigs, LOD_DISTANCE);
     this.fading = false;
-    const seen = (o.seen ?? LOD_DISTANCE) + STEP;
     /** Those that nobody sees are gathered for their shadows only. */
     const reach = o.shadows ? LOD_DISTANCE : Math.min(seen, LOD_DISTANCE);
     const all = [...stands()].filter((c) => eyes.some((e) => boxDistance(c.box, e) < reach));
