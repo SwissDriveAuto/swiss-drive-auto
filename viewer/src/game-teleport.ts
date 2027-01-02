@@ -336,6 +336,10 @@ export function makeGameTeleport({ options, game, renderer, rig, desktop, hud, w
       return jumpWait.keepsPicture && jumpWait.current === plain ? plain : undefined;
     },
     hasScreen,
+    /** How many teleports took the player along so far. */
+    get count() {
+      return lastTaken;
+    },
     cover,
     /** `cover` holds everybody: nothing may drive. */
     get covering() {

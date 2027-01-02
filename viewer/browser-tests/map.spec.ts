@@ -121,6 +121,33 @@ test.describe('map', () => {
     expect(await at(), 'the player has not moved').toEqual(before);
   });
 
+  test('a plugin takes a pasted text, in the game and in the search of the map; the rest goes on as before', async ({ game, context }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    await game.open({ x: 0, y: -60 });
+    await game.vt((vt) => {
+      const w = window as unknown as { pasted: { text: string; current(): boolean }[] };
+      w.pasted = [];
+      vt.plugins.slots.add('paste', { take: (p: { text: string; current(): boolean }) => p.text.startsWith('mine:') && w.pasted.push(p) > 0 });
+    });
+    const pasted = () => game.page.evaluate(() => (window as unknown as { pasted: { text: string; current(): boolean }[] }).pasted.map((p) => [p.text, p.current()]));
+    const paste = async (what: string) => {
+      await game.page.evaluate((copied) => navigator.clipboard.writeText(copied), what);
+      await game.press('ControlOrMeta+KeyV');
+    };
+    await paste('mine:1');
+    await expect.poll(pasted).toEqual([['mine:1', true]]);
+    await game.openMap();
+    expect(await pasted(), 'the map was opened').toEqual([['mine:1', false]]);
+    await search(game).focus();
+    await paste('mine:2');
+    await expect.poll(pasted).toEqual([['mine:1', false], ['mine:2', true]]);
+    await expect(search(game), 'the plugin has the text').toHaveValue('');
+    await paste('ostwei');
+    await expect(search(game)).toHaveValue('ostwei');
+    await expect(results(game).first()).toContainText('Ostweiler');
+    expect((await pasted()).at(-1), 'something else was searched').toEqual(['mine:2', false]);
+  });
+
   test('"Copy" gives a text that the search reads back to the same place', async ({ game, context }) => {
     await context.grantPermissions(['clipboard-read', 'clipboard-write']);
     await game.open();

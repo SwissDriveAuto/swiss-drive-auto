@@ -7,6 +7,7 @@ import { PLACE_KINDS, PLACES_FORMAT, type Place } from '../../tools/map/world/na
 import { makeGamePaste, type GamePasteHost } from './game-paste.ts';
 import { t } from './locale.ts';
 import { checkPlaces, PlaceIndex } from './places.ts';
+import { PluginHost, type PastedText } from './plugins.ts';
 import type { Arrival } from './teleport.ts';
 
 const k = (kind: (typeof PLACE_KINDS)[number]) => PLACE_KINDS.indexOf(kind);
@@ -21,7 +22,9 @@ const country: Place[] = [['Fernwald', k('town'), 90_000, 0, 5]];
 function setup({ seats = 1, late = false, pads = false }: { seats?: number; late?: boolean; pads?: boolean } = {}) {
   const index = new PlaceIndex(checkPlaces({ format: PLACES_FORMAT, version: 1, places }), undefined, { file: checkPlaces({ format: PLACES_FORMAT, version: 1, places: country }), reaches: () => false });
   const log: unknown[] = [];
-  const state = { free: true, busy: false, run: undefined as object | undefined, ride: undefined as object | undefined, disposed: false };
+  const state = { free: true, busy: false, run: undefined as object | undefined, ride: undefined as object | undefined, disposed: false, teleports: 0, mapCovered: false };
+  const errors: string[] = [];
+  const plugins = new PluginHost((message) => errors.push(message));
   let wait = (): void => undefined;
   const read = late ? new Promise<void>((done) => (wait = done)) : Promise.resolve();
   // (on the split screen the first one plays with a gamepad)
@@ -30,7 +33,7 @@ function setup({ seats = 1, late = false, pads = false }: { seats?: number; late
   const inGame = {};
   const page = Object.assign(new EventTarget(), { body, activeElement: body as object | null });
   const gone = new AbortController();
-  makeGamePaste({
+  const { onMap } = makeGamePaste({
     page,
     container: { contains: (el: object) => el === inGame },
     game: {
@@ -47,6 +50,9 @@ function setup({ seats = 1, late = false, pads = false }: { seats?: number; late
     allPlaces: () => read.then(() => index),
     free: () => state.free,
     busy: () => state.busy,
+    coversMap: () => state.mapCovered,
+    teleports: () => state.teleports,
+    plugins,
     teleport: (seat: (typeof people)[number], x: number, z: number, label: string, arrival?: Arrival) => log.push(['go', people.indexOf(seat), Math.round(x), Math.round(z), label, arrival]),
     say: (_: unknown, text: string) => log.push(text),
     unsay: () => undefined,
@@ -60,7 +66,7 @@ function setup({ seats = 1, late = false, pads = false }: { seats?: number; late
     await new Promise((r) => setTimeout(r));
     return { taken: e.defaultPrevented, did: [...log] };
   };
-  return { paste, state, people, log, wait: () => wait(), gone, page, inGame };
+  return { paste, state, people, log, wait: () => wait(), gone, page, inGame, plugins, errors, onMap };
 }
 
 test('coordinates of the map, a link and latitude with longitude teleport there, also to an area that is not loaded', async () => {
@@ -182,4 +188,84 @@ test('on the split screen it takes the one who plays with the keyboard, and open
 test('on the split screen with two gamepads a paste is nobody\'s; one player with a gamepad still has it', async () => {
   assert.deepEqual(await setup({ seats: 2, pads: true }).paste('Örlau'), { taken: false, did: [] });
   assert.equal((await setup({ pads: true }).paste('Örlau')).did.length, 1);
+});
+
+/** A game with a plugin that takes what starts with "mine:"; `got`: all that it was asked about. */
+function withPlugin(opts?: Parameters<typeof setup>[0]) {
+  const g = setup(opts);
+  const got: PastedText[] = [];
+  g.plugins.slots.add('paste', { take: (p) => (got.push(p), p.text.startsWith('mine:')) });
+  return { ...g, got };
+}
+
+test('a plugin gets a pasted text first; what it takes does nothing else, the rest is as without it', async () => {
+  const { paste, got } = withPlugin();
+  assert.deepEqual(await paste(' mine:2600120,1200340\n'), { taken: true, did: [] });
+  assert.equal(got[0]!.text, 'mine:2600120,1200340');
+  assert.deepEqual((await paste('2600120,1200340')).did, [['go', 0, 120, -340, '', {}]]);
+  assert.deepEqual((await paste('Örlau')).did, [['go', 0, 3000, 0, 'Örlau', { aim: 'ground' }]]);
+  assert.deepEqual((await paste('mine\nnot')).did, [t('map.paste.nothing')]);
+  assert.equal(got.length, 4);
+  await paste('mine:'.repeat(300));
+  await paste('mine:a', { tagName: 'INPUT' });
+  assert.equal(got.length, 4, 'no long text, and none for a field of the page');
+});
+
+test('of several plugins the first that takes a text has it, and one that throws takes none', async () => {
+  const g = setup();
+  const asked: string[] = [];
+  g.plugins.slots.add('paste', { take: () => { throw new Error('broken'); } });
+  g.plugins.slots.add('paste', { take: () => (asked.push('second'), true) });
+  g.plugins.slots.add('paste', { take: () => (asked.push('third'), true) });
+  assert.deepEqual(await g.paste('Örlau'), { taken: true, did: [] });
+  assert.deepEqual([asked, g.errors], [['second'], ['a paste entry failed']]);
+});
+
+test('a plugin learns that its paste does not count any more', async () => {
+  type G = ReturnType<typeof withPlugin>;
+  const changes: [string, (g: G) => unknown][] = [
+    ['a newer paste', (g) => g.paste('Örlau')],
+    ['a text pasted into the map', (g) => g.onMap('Örlau', () => true)],
+    ['a teleport', (g) => g.state.teleports++],
+    ['something opened', (g) => (g.state.free = false)],
+    ['a question', (g) => (g.state.busy = true)],
+    ['another run', (g) => (g.state.run = {})],
+    ['a train', (g) => (g.state.ride = {})],
+    ['the focus elsewhere', (g) => (g.page.activeElement = {})],
+    ['the end of the game', (g) => (g.state.disposed = true)],
+  ];
+  for (const [what, change] of changes) {
+    const g = withPlugin();
+    await g.paste('mine:1');
+    assert.equal(g.got[0]!.current(), true, what);
+    await change(g);
+    assert.equal(g.got[0]!.current(), false, what);
+  }
+});
+
+test('a teleport while the places are read ends the paste of a name', async () => {
+  const g = setup({ late: true });
+  await g.paste('Örlau');
+  g.state.teleports++;
+  g.log.length = 0;
+  g.wait();
+  await new Promise((r) => setTimeout(r));
+  assert.deepEqual(g.log, []);
+});
+
+test('a text pasted into the search of the map goes to the plugins only, until the map changes', () => {
+  const g = withPlugin();
+  g.state.free = false; // (the map covers the game)
+  let same = true;
+  assert.equal(g.onMap('Örlau', () => same), false, 'the search has it');
+  assert.equal(g.onMap(' mine:1 ', () => same), true);
+  assert.equal(g.got.at(-1)!.text, 'mine:1');
+  assert.equal(g.got.at(-1)!.current(), true);
+  same = false;
+  assert.equal(g.got.at(-1)!.current(), false);
+  same = true;
+  g.state.mapCovered = true;
+  assert.equal(g.got.at(-1)!.current(), false);
+  assert.equal(g.onMap('mine:2', () => same), false, 'a page is over the map');
+  assert.deepEqual(g.log, []);
 });

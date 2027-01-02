@@ -317,6 +317,18 @@ export interface PluginAction {
   run(): void;
 }
 
+/** A text that the player pasted into the game or into the search of the map (the slot `paste`). */
+export interface PastedText {
+  /** As it was copied, without the space around it; at most 1000 characters. It may be private: never store, log or show it. */
+  readonly text: string;
+  /**
+   * Whether the paste still counts. Ask after every wait, before you move the player: false once they pasted again, were
+   * teleported, have something open that was not, closed the map or wrote in its search, got on or off a train, or are in another
+   * attempt of a race.
+   */
+  current(): boolean;
+}
+
 /** What each slot takes. */
 export interface SlotSpecs {
   /**
@@ -367,12 +379,18 @@ export interface SlotSpecs {
    * called each time the box opens; `take` makes the picture. Undefined: none.
    */
   'pause.picture': { render(picture: PausePictureTools): Node | undefined };
+  /**
+   * A text that the player pasted, before the engine reads it as coordinates or a place: for links of the host's own.
+   * `take` answers at once whether the text is the host's; then the engine does nothing with it, and the host goes on (and
+   * says with `note` what it cannot do). Each entry is asked, in the order they were added, until one takes it.
+   */
+  paste: { take(paste: PastedText): boolean };
   /** A short status line in the top-left corner, under the location box (class `panel small`). */
   'hud.corner': { element: HTMLElement };
 }
 
 export type SlotName = keyof SlotSpecs;
-export const SLOT_NAMES: readonly SlotName[] = ['beforeStart', 'settings.sections', 'menu.pages', 'menu.actions', 'races.tabs', 'races.raceActions', 'races.board', 'races.stats', 'races.leaderboard', 'race.startPanel', 'race.finished', 'pause.picture', 'hud.corner'];
+export const SLOT_NAMES: readonly SlotName[] = ['beforeStart', 'settings.sections', 'menu.pages', 'menu.actions', 'races.tabs', 'races.raceActions', 'races.board', 'races.stats', 'races.leaderboard', 'race.startPanel', 'race.finished', 'pause.picture', 'paste', 'hud.corner'];
 
 /** The registered contents of every slot, in registration order. */
 export class SlotRegistry {

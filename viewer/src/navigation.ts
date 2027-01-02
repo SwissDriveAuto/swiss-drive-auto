@@ -76,6 +76,8 @@ export interface NavigationHost {
   teleport?(x: number, z: number, label: string, arrival?: Arrival): void;
   /** Whether a race is being driven (a teleport ends it). */
   racing?(): boolean;
+  /** A text was pasted into the search of the map (map-screen.ts `MapScreenHost.paste`). */
+  paste?(text: string, same: () => boolean): boolean;
   /** The world's map at (x, z): there, not open yet (`far`), or none. */
   mapAt?(x: number, z: number): MapAt;
   /** Whether a teleport holds the player over its point until the world there is loaded (not arrived yet). */
@@ -220,6 +222,7 @@ export class Navigation {
         clearDestination: () => this.clearDestination(),
         ...(this.host.teleport ? { teleport: this.host.teleport } : {}),
         ...(this.host.racing ? { racing: this.host.racing } : {}),
+        ...(this.host.paste ? { paste: this.host.paste } : {}),
         ...(this.host.mapAt ? { mapAt: this.host.mapAt } : {}),
         ...(this.host.teleportBinding ? { teleportBinding: this.host.teleportBinding } : {}),
         ...(this.host.mapButtons ? { mapButtons: this.host.mapButtons } : {}),

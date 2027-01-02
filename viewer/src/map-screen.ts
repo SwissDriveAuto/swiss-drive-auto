@@ -55,6 +55,8 @@ export interface MapScreenHost {
   racing?(): boolean;
   /** The world's map at (x, z), for a pasted position (absent: taken as there). */
   mapAt?(x: number, z: number): MapAt;
+  /** A text was pasted into the search: true when a plugin of the host took it. `same`: the map is open as it was, and nothing was searched or chosen. */
+  paste?(text: string, same: () => boolean): boolean;
   /** The teleport's binding: its keys (`KeyboardEvent.code`), its pad button and both as text. */
   teleportBinding?(): { keys: readonly string[]; pad: number | undefined; text: string };
   /** The pad buttons that open the map: they close it too, besides B and View. */
@@ -203,6 +205,8 @@ export class MapScreen {
   private readonly ctx: CanvasRenderingContext2D;
   private painter: MapPainter;
   private readonly search: HTMLInputElement;
+  /** Counts what the player does with the search and the map: a pasted text that a plugin still reads is then old. */
+  private steps = 0;
   private readonly results: HTMLUListElement;
   private readonly status: HTMLElement;
   private readonly here: HTMLElement;
@@ -343,6 +347,7 @@ export class MapScreen {
   close(): void {
     if (!this.open) return;
     this.open = false;
+    this.steps++;
     this.root.hidden = true;
     this.editMenu.close();
     this.search.blur();
@@ -570,6 +575,7 @@ export class MapScreen {
 
   /** Sets the destination at a point: named by the address there once the address tiles are loaded (else after a place within 40 pixels, else "Point on the map"); `arrival`: how a teleport arrives there. */
   pick(x: number, z: number, arrival?: Arrival): void {
+    this.steps++;
     const label = nameOf(this.host.places(), x, z, this.view.mpp);
     this.host.setDestination(x, z, label, { point: label }, arrival);
     this.dirty = true;
@@ -577,6 +583,7 @@ export class MapScreen {
 
   /** Sets the destination at a search result; a far one (an area not loaded yet: no map or route there) is teleported to at once. */
   private choose(hit: SearchHit): void {
+    this.steps++;
     // a block may have joined since the position was typed
     if (hit.kind === 'position') hit = this.positionHit(this.search.value) ?? hit;
     const name = placeName(hit);
@@ -769,7 +776,15 @@ export class MapScreen {
       },
       { passive: false },
     );
-    this.search.addEventListener('input', () => this.find());
+    this.search.addEventListener('input', () => {
+      this.steps++;
+      this.find();
+    });
+    this.search.addEventListener('paste', (e) => {
+      const steps = ++this.steps;
+      const same = (): boolean => this.open && steps === this.steps && !inputHeld(this.root);
+      if (this.host.paste?.(e.clipboardData?.getData('text/plain') ?? '', same)) e.preventDefault();
+    });
     this.search.addEventListener('keydown', (e) => {
       e.stopPropagation();
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {

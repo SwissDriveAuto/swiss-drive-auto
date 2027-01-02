@@ -59,6 +59,7 @@ export type {
   SlotName,
   PluginPage,
   PluginAction,
+  PastedText,
   PluginButton,
   RaceRef,
   PluginRaces,
