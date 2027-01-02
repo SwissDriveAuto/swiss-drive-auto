@@ -840,18 +840,20 @@ function stairs(b: Builder, g: Garage, s: Stair, at: (depth: number) => number, 
   b.sheet([[x0, oy1], [ox1, oy1], [ox1, y1], [x0, y1]], [], () => lid, false, COLOURS.ceiling, KIND.boards, lit);
   const day: Light = { sky: 0.7, lamp: 0 };
   const corners: Vec2[] = [[ox0, oy0], [ox1, oy0], [ox1, oy1], [ox0, oy1]];
+  // (the room below goes up to the lid: only above that is an edge open)
+  const overLid = (x: number, y: number): number => Math.max(lid, ground(x, y));
   corners.forEach((p, i) => {
     const q = corners[(i + 1) % 4]!;
     if (i === 0) {
       // the way in: the first step is level, as high as the ground in its middle
-      const step = ground((ox0 + ox1) / 2, oy0);
-      seam(b, p, q, ground, { low: () => step, high: () => step }, COLOURS.step, day);
+      const step = overLid((ox0 + ox1) / 2, oy0);
+      seam(b, p, q, overLid, { low: () => step, high: () => step }, COLOURS.step, day);
       return;
     }
     const top: Vec2 = [ground(...p), ground(...q)];
     b.wall(p, q, lid, top, COLOURS.concrete, day);
     parapet(b, p, q, g.parapet, ground, undefined, undefined, undefined, lid);
-    seam(b, p, q, ground, closedBy([lid, lid], top, g.parapet), COLOURS.concrete, day);
+    seam(b, p, q, overLid, closedBy([lid, lid], top, g.parapet), COLOURS.concrete, day);
   });
 }
 

@@ -237,6 +237,16 @@ test('the low walls around a stair do not come through the ceiling below, where 
   }
 });
 
+test('the edges of a stair do not lie on the walls of its room, where the ground is lower than the lid of that', () => {
+  const g = garageOf('low', CASTELLO.garage, CASTELLO.place);
+  const [{ at, size }] = g.stairs as [NonNullable<Garage['stairs']>[number]];
+  const near = doubled(g, (x, y) => -0.5 + 0.1 * (x - at[0] - 1) + 0.05 * (y - at[1] - 2)).filter((line) => {
+    const [x, y] = line.split(/, | at /).map(Number) as [number, number];
+    return x > at[0] - 0.5 && x < at[0] + size[0] + 0.5 && y > at[1] - 0.5 && y < at[1] + size[1] + 0.5;
+  });
+  assert.deepEqual(near, []);
+});
+
 test('no sliver is open between the street and the floor of a round ramp, where the street cuts a step of the circle', () => {
   const g = garageOf('castello', CASTELLO.garage, CASTELLO.place);
   const { around, outside, top } = g.ramps[0] as RoundRamp;
