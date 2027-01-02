@@ -2591,18 +2591,21 @@ export class WorldStreamer implements Scenery {
           continue;
         }
         const pieces: GroundPiece[] = [];
-        for (const c of t.children) {
+        let fineQuarters = 0;
+        for (const [i, c] of t.children.entries()) {
           const g = this.readyGround(c.id);
-          if (g) pieces.push({ box: c.box, ground: g });
+          if (!g) continue;
+          pieces.push({ box: c.box, ground: g });
+          fineQuarters |= 1 << i;
         }
         let groundLevel = leaf;
         if (pieces.length < 4) {
           let a: TileNode | undefined = t;
           while (a && !this.readyGround(a.id)) a = a.parent;
-          if (a) pieces.push({ box: a.box, ground: this.readyGround(a.id)! });
           groundLevel = a?.level ?? -1;
+          if (a) pieces.push({ box: a.box, ground: this.readyGround(a.id)! });
         }
-        out.push({ id: t.id, box: t.box, ground: groundLevel >= 0 ? pieces : undefined, groundLevel });
+        out.push({ id: t.id, box: t.box, ground: groundLevel >= 0 ? pieces : undefined, groundLevel, fineQuarters });
       }
     };
     visit(this.tree.roots);

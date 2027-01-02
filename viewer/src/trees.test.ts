@@ -187,6 +187,66 @@ test('a large cell is planted over several frames, and has the same trees as one
   assert.equal(cells.cells.get('c')!.rank, 1);
 });
 
+/** A cell of cards with coarse land cover without single trees, and finer quarters (bits) with two each. */
+function quartered() {
+  const bare = (): GroundTile => ({ size: GROUND_SIZE, a: new Uint8Array(GROUND_SIZE ** 2 * 4), b: new Uint8Array(GROUND_SIZE ** 2 * 4), trees: new Uint16Array() });
+  const box = { minX: 0, maxX: 1000, minZ: 0, maxZ: 1000 };
+  const quarter = (i: number) => ({ box: { minX: (i % 2) * 500, maxX: (i % 2) * 500 + 500, minZ: i < 2 ? 0 : 500, maxZ: i < 2 ? 500 : 1000 }, ground: { ...bare(), trees: new Uint16Array([20000, 30000, 40000, 50000]) } });
+  const state = { fine: 0, version: 0 };
+  const src: TreeSource = {
+    cellsNear: () => [{ id: 'c', box, ground: [...[0, 1, 2, 3].filter((i) => state.fine & (1 << i)).map(quarter), ...(state.fine < 15 ? [{ box, ground: bare() }] : [])], groundLevel: state.fine < 15 ? 4 : 5, fineQuarters: state.fine }],
+    heights: () => ({ at: () => 500, level: 4 }),
+    levelOver: () => 4,
+    version: () => state.version,
+  };
+  const cells = new CellSet('card', () => [], () => {});
+  /** Loads these quarters, and gives the quarters that have trees then. */
+  const at = (now: number, fine: number) => {
+    if (fine !== state.fine) state.version++;
+    state.fine = fine;
+    // (all ranks from the start, as far away as the land cover is still coarse)
+    cells.update({ eyes: [{ x: 500, z: 500, ahead: { x: 500, z: 500 } }], now }, 1000, () => 1, src, Infinity);
+    const { broadleaf, conifer } = cells.cells.get('c')!.planted;
+    let have = 0;
+    for (const list of [broadleaf, conifer]) for (let i = 0; i < list.length; i += STRIDE) have |= 1 << ((list[i]! >= 500 ? 1 : 0) + (list[i + 2]! >= 500 ? 2 : 0));
+    return have;
+  };
+  return { cells, at };
+}
+
+test('a cell with cards gets every single tree of the finer land cover, quarter by quarter, also where the terrain is no finer', () => {
+  const { cells, at } = quartered();
+  for (const [i, fine] of [0, 1, 3, 7, 15].entries()) assert.equal(at(i * 2000, fine), fine);
+  // (what is loaded no more stays planted)
+  const planted = cells.cells.get('c');
+  for (const [i, fine] of [7, 0, 15, 2].entries()) assert.equal(at(10000 + i * 2000, fine), 15);
+  assert.equal(cells.cells.get('c'), planted);
+});
+
+test('a cell with cards is planted again for another finer quarter, also when one goes as it comes', () => {
+  const { at } = quartered();
+  assert.equal(at(0, 1), 1);
+  assert.equal(at(2000, 8), 8);
+});
+
+test('finer quarters that come one after the other wait for the fade: the trees that one sees stay', () => {
+  const { cells, at } = quartered();
+  at(0, 0);
+  const seen = cells.cells.get('c')!;
+  assert.equal(at(2000, 1), 1);
+  const { changes } = cells;
+  for (const [now, fine] of [[2070, 3], [2140, 7], [2300, 15], [2600, 15]] as const) {
+    assert.equal(at(now, fine), 1);
+    assert.equal(cells.leaving.get('c')!.cell, seen);
+    assert.ok(cells.planting);
+  }
+  assert.equal(cells.changes, changes);
+  // (then all of them at once, without anything else that changes)
+  assert.equal(at(2000 + FADE_MS, 15), 15);
+  assert.equal(at(5000, 15), 15);
+  assert.ok(!cells.planting);
+});
+
 test('the trees of a cell are in the order of their ranks as they are stored', () => {
   const ground = tile();
   const box = { minX: 0, maxX: 1000, minZ: 0, maxZ: 1000 };
