@@ -7,7 +7,7 @@
  * An entry has the fields of `object.json` (docs/make-an-object.md) and is checked by the same rules. What is solid is
  * in the entry, never in the model, so it is there before the model is, and the same for everybody.
  */
-import { isNamedMeasure, KINDS, realityToShow, LICENCES, LV95, type CollisionShape, type ObjectFile, type ObjectPlace, type ObjectReality } from '../../tools/object/standard.ts';
+import { isNamedMeasure, KINDS, realityToShow, LICENCES, LV95, type CollisionShape, type ModelKind, type ObjectFile, type ObjectPlace, type ObjectReality } from '../../tools/object/standard.ts';
 import { openContentCache, type ContentCache } from './content-cache.ts';
 import type { Eye } from './eyes.ts';
 import { messageOf, patiently } from './model-folder.ts';
@@ -37,6 +37,9 @@ export interface PluginObject extends ExtraObject {
   /** While it is drawn, the plain buildings of the map that it stands on are not (they stay solid), and an extra object of the host that is a building (`landmark`, `structure`) and mostly under it is gone, as with `insteadOf`. Not for one with `place.replaces`, which names its buildings. */
   hidesBuildings?: boolean;
 }
+
+/** The kinds that are buildings: one that hides the buildings under it hides extra objects of these too, and no bench, fountain or garden. */
+export const BUILDING_KINDS: ReadonlySet<ModelKind> = new Set<ModelKind>(['landmark', 'structure']);
 
 /** A part of the map in LV95, m. */
 export type ObjectArea = RaceBox;
