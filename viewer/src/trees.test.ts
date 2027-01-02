@@ -4,7 +4,7 @@ import { GROUND_SIZE, type GroundTile } from '../../tools/map/world/ground-forma
 import { impostorAtlas } from './tree-impostors.ts';
 import { clearanceField, type ClearLine } from '../../tools/map/world/ground.ts';
 import { Vector3, type InstancedBufferGeometry, type Mesh } from 'three';
-import { BAND, CLEARANCE_MARGIN, DENSITY_GLSL, IMPOSTOR_FALLOFF, PICTURE_BUDGETS, CROWN_RADIUS, FADE_MS, STRIDE, ROADSIDE, TREE_BUDGETS, TRUNK_RADIUS, TreeLayer, TrunkCollision, boxDist, coniferShare, countBelow, plantTrees, representative, treeDensity, treeGrowth, treeSpread, TREE_HEIGHT, visibleCount, type Box2, type TreeBudget, type Planted, type Species, type TreeEdits, type TreeSource, type TreeView } from './trees.ts';
+import { CellSet, BAND, CLEARANCE_MARGIN, DENSITY_GLSL, IMPOSTOR_FALLOFF, PICTURE_BUDGETS, CROWN_RADIUS, FADE_MS, STRIDE, ROADSIDE, TREE_BUDGETS, TRUNK_RADIUS, TreeLayer, TrunkCollision, boxDist, coniferShare, countBelow, plantTrees, representative, treeDensity, treeGrowth, treeSpread, TREE_HEIGHT, visibleCount, type Box2, type TreeBudget, type Planted, type Species, type TreeEdits, type TreeSource, type TreeView } from './trees.ts';
 import { SMALL } from './tree-shaders.ts';
 
 /** A 200 m ground tile: forest in the west half, with a strip of water in it, open grass in the east. */
@@ -145,6 +145,31 @@ test('the shaders let a tree grow as treeGrowth says, and it is drawn exactly wh
         assert.equal(treeGrowth(d, r, b) > 0, r < treeDensity(d, b), `${d} m, rank ${r}`);
       }
   }
+});
+
+test('a large cell is planted over several frames, and has the same trees as one planted at once', () => {
+  const ground = tile();
+  const box = { minX: 0, maxX: 1000, minZ: 0, maxZ: 1000 };
+  const src: TreeSource = { cellsNear: () => [{ id: 'c', box, ground: [{ box, ground }], groundLevel: 5 }], heights: () => ({ at: () => 500, level: 5 }), levelOver: () => 5, version: () => 0 };
+  const view: TreeView = { eyes: [{ x: 500, z: 500, ahead: { x: 500, z: 500 } }], now: 0 };
+  const cells = new CellSet('card', () => [], () => {});
+  const frames = () => {
+    let n = 0;
+    for (; !cells.cells.has('c') || cells.planting; n++) {
+      assert.ok(n < 1000);
+      cells.update(view, 1000, () => 1, src, 1e-6);
+    }
+    return n;
+  };
+  assert.ok(frames() > 20);
+  assert.deepEqual(cells.cells.get('c')!.planted, plantTrees({ box, ground: [{ box, ground }], heightAt: () => 500, maxRank: 1 }));
+  // what is planted from old rules is given up
+  cells.clear();
+  cells.update(view, 1000, () => 1, src, 1e-6);
+  const rules = { ...src, blocked: () => true };
+  cells.replant();
+  for (let n = 0; n < 1000; n++) cells.update(view, 1000, () => 1, rules, 1e-6);
+  assert.equal(cells.cells.get('c')!.planted.broadleaf.length, 0);
 });
 
 test('a tree that comes is small: under 14 pixels high on a screen with 1080 rows', () => {
@@ -338,34 +363,34 @@ test('the 3D trees: a new cell fades in, more ranks fade in alone, finer inputs 
   const level = { ground: 4 };
   const src = oneCell(level);
   // far away (1100 m): only the low ranks are planted
-  layer.update(view(-1100, 100, 0), b, src);
+  layer.update(view(-1100, 100, 0), b, src, Infinity);
   const cells = (layer as unknown as { cells: { cells: Map<string, { rank: number; fade: Float32Array; meshes: unknown[] }>; leaving: Map<string, { cell: { fade: Float32Array } }> } }).cells;
   const c0 = cells.cells.get('c')!;
   assert.ok(c0.rank < 1);
   assert.equal(c0.fade[0], 0, 'fades in from nothing');
-  layer.update(view(-1100, 100, FADE_MS / 2), b, src);
+  layer.update(view(-1100, 100, FADE_MS / 2), b, src, Infinity);
   assert.ok(Math.abs(c0.fade[0]! - 0.5) < 1e-6);
-  layer.update(view(-1100, 100, FADE_MS), b, src);
+  layer.update(view(-1100, 100, FADE_MS), b, src, Infinity);
   assert.equal(c0.fade[0], 1);
   // close: planted again with all ranks; the old ones stay shown, the new ones fade in
-  layer.update(view(50, 100, 2000), b, src);
+  layer.update(view(50, 100, 2000), b, src, Infinity);
   const c1 = cells.cells.get('c')!;
   assert.notEqual(c1, c0);
   assert.equal(c1.rank, 1);
   assert.deepEqual([...c1.fade], [0, c0.rank]);
   assert.equal(cells.leaving.size, 0);
-  layer.update(view(50, 100, 2000 + FADE_MS), b, src);
+  layer.update(view(50, 100, 2000 + FADE_MS), b, src, Infinity);
   assert.deepEqual([...c1.fade], [1, 0]);
   // finer land cover: planted again, the old planting fades out as the new one fades in
   level.ground = 5;
-  layer.update(view(50, 100, 5000), b, src);
+  layer.update(view(50, 100, 5000), b, src, Infinity);
   const c2 = cells.cells.get('c')!;
   assert.notEqual(c2, c1);
   assert.equal(c2.fade[0], 0);
   assert.equal(cells.leaving.get('c')!.cell, c1);
-  layer.update(view(50, 100, 5000 + FADE_MS * 0.25), b, src);
+  layer.update(view(50, 100, 5000 + FADE_MS * 0.25), b, src, Infinity);
   assert.ok(Math.abs(c1.fade[0]! + 0.75) < 1e-6, 'leaving: negative fade');
-  layer.update(view(50, 100, 5000 + FADE_MS), b, src);
+  layer.update(view(50, 100, 5000 + FADE_MS), b, src, Infinity);
   assert.equal(cells.leaving.size, 0);
   assert.equal(c1.meshes.length, 0, 'disposed');
   // trunks: the drawn trees near a point
@@ -385,20 +410,20 @@ test('the lower trees beside a road grow to their full size for a race, and no t
     return out;
   };
   const low = () => layer.uniforms.vtTreeLow.value;
-  layer.update(view(100, 100, 0), b, src);
-  layer.update(view(100, 100, FADE_MS), b, src);
+  layer.update(view(100, 100, 0), b, src, Infinity);
+  layer.update(view(100, 100, FADE_MS), b, src, Infinity);
   assert.equal(low(), 1, 'a free drive');
   const free = trunks();
   assert.ok(free.length > 400);
   layer.lowRoadside = false;
-  layer.update(view(100, 100, FADE_MS * 1.5), b, src);
+  layer.update(view(100, 100, FADE_MS * 1.5), b, src, Infinity);
   assert.ok(Math.abs(low() - 0.5) < 1e-6, 'on the way');
   assert.deepEqual(trunks(), free);
-  layer.update(view(100, 100, FADE_MS * 2), b, src);
+  layer.update(view(100, 100, FADE_MS * 2), b, src, Infinity);
   assert.equal(low(), 0, 'a race');
   assert.deepEqual(trunks(), free);
   layer.lowRoadside = true;
-  layer.update({ ...view(100, 100, FADE_MS * 2 + 1), covered: true }, b, src);
+  layer.update({ ...view(100, 100, FADE_MS * 2 + 1), covered: true }, b, src, Infinity);
   assert.equal(low(), 1, 'at once behind a loading screen');
   layer.dispose();
 });
@@ -463,7 +488,7 @@ test('a tree is picked by a ray, and a removal at its trunk plants it away', () 
   const b = TREE_BUDGETS.high;
   let edits: TreeEdits = { removed: [], placed: [] };
   const src: TreeSource = { ...oneCell({ ground: 4 }), edits: () => edits };
-  layer.update(view(50, 100, 0), b, src);
+  layer.update(view(50, 100, 0), b, src, Infinity);
   // straight down onto the forest: the tallest crown over the point
   const down = new Vector3(0, -1, 0);
   const from = new Vector3(40, 600, 100);
@@ -476,7 +501,7 @@ test('a tree is picked by a ray, and a removal at its trunk plants it away', () 
   // removed: planted again without it, the ray finds another tree or none
   edits = { removed: [{ x: hit.x, z: hit.z, r: 0.75 }], placed: [] };
   layer.replant();
-  layer.update(view(50, 100, 10), b, src);
+  layer.update(view(50, 100, 10), b, src, Infinity);
   const again = layer.pickTree(from, down, 1000);
   assert.ok(!again || again.x !== hit.x || again.z !== hit.z);
   let trunks = 0;
@@ -495,15 +520,15 @@ test('a tree placed by hand is a picture only: no trunk to drive into, and the t
     layer.trunksNear(100, 100, 1000, (...t) => out.push(t.join(' ')));
     return out.sort();
   };
-  layer.update(view(50, 100, 0), b, src);
+  layer.update(view(50, 100, 0), b, src, Infinity);
   const [before, count] = [trunks(), layer.count];
   assert.ok(before.length > 100);
   // on open grass, the first with a place that its list cannot hold exactly; and one in the wood
   const placed = [{ x: 150.123456789, z: 150.1, species: 'broadleaf' as const }, { x: 170, z: 120, species: 'conifer' as const, scale: 2 }, { x: 40, z: 60, species: 'conifer' as const }];
   edits = { removed: [], placed };
   layer.replant();
-  layer.update({ ...view(50, 100, FADE_MS + 1), covered: true }, b, src);
-  layer.update({ ...view(50, 100, 2 * FADE_MS + 2), covered: true }, b, src);
+  layer.update({ ...view(50, 100, FADE_MS + 1), covered: true }, b, src, Infinity);
+  layer.update({ ...view(50, 100, 2 * FADE_MS + 2), covered: true }, b, src, Infinity);
   assert.equal(layer.count, count + 3, 'they are drawn');
   assert.deepEqual(trunks(), before, 'the trunks of the map, and no other');
   const collision = new TrunkCollision(layer, () => true);

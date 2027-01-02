@@ -580,7 +580,9 @@ export class ImpostorLayer {
     let j = 0;
     for (let k = 0; k < n; k++) {
       const fromA = j >= c.length || (i < a.length && a[i + 5]! <= c[j + 5]!);
-      list.set((fromA ? a : c).subarray(fromA ? i : j, (fromA ? i : j) + STRIDE), k * STRIDE);
+      const from = fromA ? a : c;
+      const at = fromA ? i : j;
+      for (let s = 0; s < STRIDE; s++) list[k * STRIDE + s] = from[at + s]!;
       if (fromA) i += STRIDE;
       else {
         list[k * STRIDE + 3] = -list[k * STRIDE + 3]!;

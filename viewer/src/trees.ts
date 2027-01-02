@@ -337,6 +337,18 @@ function rankOf(k: number, bx: number, bz: number, gx: number, gz: number): numb
 
 /** Plants the trees of one square; undefined when the terrain under it is not loaded. */
 export function plantTrees(o: PlantOptions): Planted | undefined {
+  const work = planting(o);
+  for (;;) {
+    const { done, value } = work.next();
+    if (done) return value;
+  }
+}
+
+/** A planting pauses after looking at this many places (about 0.2 ms). */
+const PORTION = 256;
+
+/** The same in portions, so that a large cell does not hold up a frame. */
+function* planting(o: PlantOptions): Generator<undefined, Planted | undefined> {
   const { box } = o;
   const g = o.spacing ?? TREE_SPACING;
   const maxRank = o.maxRank ?? 1;
@@ -380,8 +392,10 @@ export function plantTrees(o: PlantOptions): Planted | undefined {
   const bx1 = Math.floor(Math.floor(box.maxX / g) / step);
   const bz0 = Math.floor(Math.floor(box.minZ / g) / step);
   const bz1 = Math.floor(Math.floor(box.maxZ / g) / step);
+  let looked = 0;
   for (let bz = bz0; bz <= bz1; bz++)
     for (let bx = bx0; bx <= bx1; bx++) {
+      if (++looked % PORTION === 0) yield;
       const [gx, gz] = representative(k0, bx, bz);
       const x = (gx + 0.1 + 0.8 * hash(gx, gz, 101)) * g;
       const z = (gz + 0.1 + 0.8 * hash(gx, gz, 102)) * g;
@@ -427,16 +441,26 @@ export function plantTrees(o: PlantOptions): Planted | undefined {
     if (add(t.x, t.z, 300, rank, 1, undefined, t) === false) return undefined;
     byHand.add(footOf(t.x, t.z));
   }
-  return { broadleaf: sortByRank(lists.broadleaf), conifer: sortByRank(lists.conifer), ...(byHand.size ? { byHand } : {}) };
+  const sorted = {} as Record<Species, Float32Array>;
+  for (const s of SPECIES) {
+    yield;
+    sorted[s] = sortByRank(lists[s]);
+  }
+  yield;
+  return { ...sorted, ...(byHand.size ? { byHand } : {}) };
 }
 
 function sortByRank(list: number[]): Float32Array {
   const count = list.length / STRIDE;
-  const order = Array.from({ length: count }, (_, i) => i).sort((p, q) => list[p * STRIDE + 5]! - list[q * STRIDE + 5]!);
+  // the rank and the place in the list in one number: plain numbers are sorted much faster
+  const order = new Float64Array(count);
+  for (let i = 0; i < count; i++) order[i] = Math.floor(list[i * STRIDE + 5]! * 2 ** 32) * 2 ** 20 + i;
+  order.sort();
   const arr = new Float32Array(list.length);
-  order.forEach((src, dst) => {
+  for (let dst = 0; dst < count; dst++) {
+    const src = order[dst]! % 2 ** 20;
     for (let k = 0; k < STRIDE; k++) arr[dst * STRIDE + k] = list[src * STRIDE + k]!;
-  });
+  }
   return arr;
 }
 
@@ -1048,6 +1072,8 @@ export class CellSet {
   private readonly mark: number;
   /** Counts the plantings that came, went or were made again. */
   changes = 0;
+  /** The cell that is being planted, over as many frames as it needs. */
+  private work: { id: string; box: Box2; rank: number; detail: number; trees: Generator<undefined, Planted | undefined> } | undefined;
 
   constructor(kind: 'leaf' | 'card', build: (cell: TreeCell) => Mesh[], draw: (cell: TreeCell, near: number) => void, stagger = 1) {
     this.kind = kind;
@@ -1061,9 +1087,12 @@ export class CellSet {
   update(view: TreeView, radius: number, need: (near: number, far: number) => number, src: TreeSource, budgetMs: number): number {
     const t0 = performance.now();
     const { eyes, now, covered } = view;
-    let spent = 0;
+    // (nothing else is looked up before the cell in work stands)
+    const working = !!this.work;
+    const busy = !this.goOn(view, t0 + budgetMs);
+    let spent = working ? performance.now() - t0 : 0;
     const version = src.version();
-    const refreshed = this.pending || version !== this.lastVersion || radius !== this.lastRadius || this.last.moved(eyes, REFRESH_DISTANCE);
+    const refreshed = !busy && (this.pending || version !== this.lastVersion || radius !== this.lastRadius || this.last.moved(eyes, REFRESH_DISTANCE));
     if (refreshed) {
       this.last.take(eyes);
       this.lastVersion = version;
@@ -1094,13 +1123,11 @@ export class CellSet {
         const detail = Math.min(h.level, c.groundLevel);
         if (cell && !cell.stale && cell.rank >= want && detail <= cell.detail) continue;
         const rank = bandTop(Math.max(want, cell && detail <= cell.detail ? cell.rank : 0));
-        const p = plantTrees({ box: c.box, ground: c.ground, heightAt: h.at, maxRank: rank, ...(src.blocked ? { blocked: (x, z) => src.blocked!(x, z) } : {}), ...(edits ? { edits } : {}) });
-        if (p) {
-          const fresh: TreeCell = { id: c.id, box: c.box, planted: p, rank, detail, meshes: [], born: covered ? now - FADE_MS : now, shownRank: 0, fade: new Float32Array([-2, 0]), fadeAttributes: [] };
-          if (cell) this.replace(cell, fresh, now, covered);
-          this.equip(fresh);
-          this.cells.set(c.id, fresh);
-          this.setFade(fresh, now);
+        const trees = planting({ box: c.box, ground: c.ground, heightAt: h.at, maxRank: rank, ...(src.blocked ? { blocked: (x, z) => src.blocked!(x, z) } : {}), ...(edits ? { edits } : {}) });
+        this.work = { id: c.id, box: c.box, rank, detail, trees };
+        if (!this.goOn(view, t0 + budgetMs)) {
+          this.pending = true;
+          break;
         }
         spent = performance.now() - t0;
       }
@@ -1120,6 +1147,26 @@ export class CellSet {
     }
     for (const l of this.leaving.values()) this.draw(l.cell, this.nearestNeed(l.cell.box, eyes, need));
     return spent;
+  }
+
+  /** Plants the cell in work until `end` (performance.now); false when it is not ready by then. */
+  private goOn({ now, covered }: TreeView, end: number): boolean {
+    const { work } = this;
+    if (!work) return true;
+    let step = work.trees.next();
+    while (!step.done) {
+      if (performance.now() >= end) return false;
+      step = work.trees.next();
+    }
+    this.work = undefined;
+    if (!step.value) return true;
+    const old = this.cells.get(work.id);
+    const fresh: TreeCell = { id: work.id, box: work.box, planted: step.value, rank: work.rank, detail: work.detail, meshes: [], born: covered ? now - FADE_MS : now, shownRank: 0, fade: new Float32Array([-2, 0]), fadeAttributes: [] };
+    if (old) this.replace(old, fresh, now, covered);
+    this.equip(fresh);
+    this.cells.set(work.id, fresh);
+    this.setFade(fresh, now);
+    return true;
   }
 
   /** The distance of a cell from the nearest eye that needs it, m: the shaders thin what is drawn for each view by its own. */
@@ -1203,6 +1250,9 @@ export class CellSet {
 
   /** Plants the cells over `box` (all without) again at the next update; with `where`, only those with a tree in the box where it is true. */
   replant(box?: Box2, where?: (x: number, z: number) => boolean): void {
+    // (what is in work started from the old rules)
+    if (this.work) this.pending = true;
+    this.work = undefined;
     for (const c of this.cells.values()) {
       if (box && (c.box.maxX < box.minX || c.box.minX > box.maxX || c.box.maxZ < box.minZ || c.box.minZ > box.maxZ)) continue;
       if (where && !c.stale && !treeWhere(c.planted, box, where)) continue;
@@ -1234,6 +1284,7 @@ export class CellSet {
   }
 
   clear(): void {
+    this.work = undefined;
     for (const id of [...this.cells.keys()]) this.drop(id);
     for (const l of this.leaving.values()) this.dispose(l.cell);
     this.leaving.clear();
