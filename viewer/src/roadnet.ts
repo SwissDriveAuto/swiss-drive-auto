@@ -1202,7 +1202,7 @@ export class RoadNetwork {
   /** The bridges of paths within `near` m of (x, z) whose ground is still being read hold, for good: nobody waits for it any longer. */
   holdAwaited(x: number, z: number, near: number): void {
     this.forEachNear(x, z, near, (s) => {
-      if (this.harmless.get(s) === 'reading') for (const p of this.wholeBridge(s).pieces) this.harmless.set(p, false);
+      if (this.harmless.get(s) === 'reading' && RoadNetwork.project(s, x, z).distance <= near) for (const p of this.wholeBridge(s).pieces) this.harmless.set(p, false);
     });
   }
 
