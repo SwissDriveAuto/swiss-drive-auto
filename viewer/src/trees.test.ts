@@ -201,11 +201,11 @@ function quartered() {
   };
   const cells = new CellSet('card', () => [], () => {});
   /** Loads these quarters, and gives the quarters that have trees then. */
-  const at = (now: number, fine: number, terrain = 0) => {
+  const at = (now: number, fine: number, terrain = 0, rank = 1) => {
     if (fine !== state.fine || terrain !== state.terrain) state.version++;
     Object.assign(state, { fine, terrain });
     // (all ranks from the start, as far away as the land cover is still coarse)
-    cells.update({ eyes: [{ x: 500, z: 500, ahead: { x: 500, z: 500 } }], now }, 1000, () => 1, src, Infinity);
+    cells.update({ eyes: [{ x: 500, z: 500, ahead: { x: 500, z: 500 } }], now }, 1000, () => rank, src, Infinity);
     const { broadleaf, conifer } = cells.cells.get('c')!.planted;
     let have = 0;
     for (const list of [broadleaf, conifer]) for (let i = 0; i < list.length; i += STRIDE) have |= 1 << ((list[i]! >= 500 ? 1 : 0) + (list[i + 2]! >= 500 ? 2 : 0));
@@ -236,6 +236,78 @@ test('the trees of a cell go up and down with the terrain that is loaded, withou
     assert.equal(trees, 8);
   }
   assert.equal(cells.cells.get('c'), planted);
+});
+
+test('the single trees of a quarter stay also while more ranks come, until its own land cover is back', () => {
+  const { cells, at } = quartered();
+  // (single trees have the lowest ranks: all of them are there from the start)
+  assert.equal(at(0, 1, 0, 0.25), 1);
+  assert.equal(at(2000, 2, 0, 1), 3);
+  assert.equal(at(4000, 4, 0, 1), 7);
+  const before = cells.cells.get('c');
+  assert.equal(at(6000, 1, 0, 1), 7);
+  assert.notEqual(cells.cells.get('c'), before, 'planted again with all ranks');
+});
+
+/** A layer with a dense wood in one cell, on ground whose height and level the test sets. */
+function woodOn() {
+  const box = { minX: 0, maxX: 500, minZ: 0, maxZ: 500 };
+  const a = new Uint8Array(GROUND_SIZE ** 2 * 4);
+  for (let i = 0; i < a.length; i += 4) a[i] = 255;
+  const tile = { size: GROUND_SIZE, a, b: new Uint8Array(GROUND_SIZE ** 2 * 4), trees: new Uint16Array() };
+  const state = { height: 500, level: 5, version: 0 };
+  const src: TreeSource = { cellsNear: () => [{ id: 'c', box, ground: [{ box, ground: tile }], groundLevel: 5 }], heights: () => ({ at: () => state.height, level: state.level }), version: () => state.version };
+  const layer = new TreeLayer();
+  return {
+    layer,
+    update: (now: number, budget = Infinity) => layer.update({ eyes: [{ x: 250, z: 250, ahead: { x: 250, z: 250 } }], now }, TREE_BUDGETS.high, src, budget),
+    ground: (height: number, level: number) => Object.assign(state, { height, level, version: state.version + 1 }),
+    /** The heights at which its trunks stop a vehicle. */
+    feet() {
+      const set = new Set<number>();
+      layer.trunksNear(250, 250, 60, (_x, _z, y0) => set.add(Math.round(y0 + 0.3)));
+      return [...set];
+    },
+    /** The heights at which its trees are drawn. */
+    drawn: () => [...new Set(layer.root.children.filter((m): m is Mesh => m.name.startsWith('trees/')).flatMap((m) => Array.from({ length: m.geometry.getAttribute('vtTree').count }, (_, i) => m.geometry.getAttribute('vtTree').getY(i))))],
+  };
+}
+
+test('a trunk stops a vehicle where its tree stands, when fine terrain goes and when it comes', () => {
+  const wood = woodOn();
+  wood.update(0);
+  assert.deepEqual(wood.feet(), [500]);
+  wood.ground(480, 4);
+  wood.update(1000);
+  assert.deepEqual(wood.feet(), [480]);
+  wood.ground(500, 5);
+  wood.update(1100);
+  assert.deepEqual(wood.feet(), [500]);
+  wood.layer.dispose();
+  // at once also in a cell that still fades in, and is planted again only after that
+  const late = woodOn();
+  late.ground(480, 4);
+  late.update(0);
+  assert.deepEqual(late.feet(), [480]);
+  late.ground(500, 5);
+  late.update(100);
+  assert.deepEqual(late.feet(), [500]);
+  late.layer.dispose();
+});
+
+test('trees that were on their way to another height when their meshes were made again get there', () => {
+  const wood = woodOn();
+  wood.update(0);
+  wood.ground(480, 4);
+  // (one portion only)
+  wood.update(1000, 1e-6);
+  assert.equal(new Set(wood.drawn()).size, 2);
+  wood.layer.setBare(true);
+  wood.ground(500, 5);
+  for (let i = 0; i < 3; i++) wood.update(2000 + i * 1000);
+  assert.deepEqual(wood.drawn(), [500]);
+  assert.deepEqual(wood.feet(), [500]);
+  wood.layer.dispose();
 });
 
 test('the meshes of a cell follow the terrain too, and can still be culled', () => {

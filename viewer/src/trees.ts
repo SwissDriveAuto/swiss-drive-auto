@@ -952,7 +952,9 @@ export interface TreeCell {
   detail: number;
   /** The land cover it was planted from: only the finest has every single tree. */
   cover: Cover;
-  /** The terrain that its trees stand on: they go up or down with what is loaded, in every cell alike. */
+  /** Quarters that still have the single trees of fine land cover, but not in all ranks: planted again when it is loaded. */
+  kept: number;
+  /** The terrain that its trees stand on: they go up or down with what is loaded, in every cell alike. Another object each time that the heights change. */
   terrain: Cover;
   meshes: Mesh[];
   /** When it started to fade in (ms, performance.now), and the rank below which its trees were already shown before (planted again with more ranks: only the new ones fade in). */
@@ -1089,13 +1091,18 @@ function withQuarters(fresh: Planted, old: TreeCell, lost: number, maxRank: numb
     }
     return out.slice(0, n);
   };
-  return { broadleaf: merged('broadleaf'), conifer: merged('conifer') };
+  return { ...fresh, broadleaf: merged('broadleaf'), conifer: merged('conifer') };
 }
+
+/** The heights of a cell that is only partly settled. */
+const unsettled = (): Cover => ({ level: -1, fine: 0 });
 
 /** Puts the trees of a cell on the ground `at`, in portions; they stay where they are in plan. */
 function* settling(cell: TreeCell, at: (x: number, z: number) => number | undefined, done: () => void): Generator<undefined, undefined> {
+  // (given up half way, it is done again)
+  cell.terrain = unsettled();
   const buffers = cell.meshes.map((m) => (m.geometry.getAttribute('vtTree') as InterleavedBufferAttribute).data);
-  const lists = new Set([...Object.values(cell.planted), ...buffers.map((b) => b.array as Float32Array)]);
+  const lists = new Set([...SPECIES.map((s) => cell.planted[s]), ...buffers.map((b) => b.array as Float32Array)]);
   let looked = 0;
   for (const list of lists)
     for (let i = 0; i < list.length; i += STRIDE) {
@@ -1204,22 +1211,20 @@ export class CellSet {
         const terrain: Cover = { level: h.level, fine: h.fineQuarters ?? 0 };
         const finer = !cell || detail > cell.detail || finerCover(cover, cell.cover);
         const planted = !finer && !cell.stale && cell.rank >= want;
-        if (planted && sameCover(cell.terrain, terrain)) continue;
+        // from other inputs it crossfades: not before its last fade is over, or the planting that one still sees would go at once
+        const waits = !!cell && !planted && !cell.stale && !covered && now < cell.born + FADE_MS && !sameInputs(cell, { detail, cover });
+        if (waits) this.again = Math.min(this.again, cell.born + FADE_MS);
+        if ((planted || waits) && sameCover(cell.terrain, terrain)) continue;
         if (spent >= budgetMs) {
           this.pending = true;
           break;
-        }
-        // from other inputs it crossfades: not before its last fade is over, or the planting that one still sees would go at once
-        if (cell && !planted && !cell.stale && !covered && now < cell.born + FADE_MS && !sameInputs(cell, { detail, cover })) {
-          this.again = Math.min(this.again, cell.born + FADE_MS);
-          continue;
         }
         const rank = bandTop(Math.max(want, finer ? 0 : cell.rank));
         const settled = () => {
           cell!.terrain = terrain;
           this.changes++;
         };
-        const trees = planted ? settling(cell, h.at, settled) : planting({ box: c.box, ground: c.ground, heightAt: h.at, maxRank: rank, ...(src.blocked ? { blocked: (x, z) => src.blocked!(x, z) } : {}), ...(edits ? { edits } : {}) });
+        const trees = planted || waits ? settling(cell, h.at, settled) : planting({ box: c.box, ground: c.ground, heightAt: h.at, maxRank: rank, ...(src.blocked ? { blocked: (x, z) => src.blocked!(x, z) } : {}), ...(edits ? { edits } : {}) });
         this.work = { id: c.id, box: c.box, rank, detail, cover, terrain, trees };
         if (!this.goOn(view, t0 + budgetMs)) {
           this.pending = true;
@@ -1266,16 +1271,18 @@ export class CellSet {
     let { cover, terrain } = work;
     let planted = step.value;
     // finer land cover came to one quarter after that of another one had gone: its single trees stay
-    const lost = old && !old.stale ? old.cover.fine & ~cover.fine : 0;
+    const lost = old && !old.stale ? (old.cover.fine | old.kept) & ~cover.fine : 0;
+    let kept = 0;
     if (old && lost && cover.fine !== 15) {
       planted = withQuarters(planted, old, lost, work.rank);
       // (its new ranks are from coarse land cover: they are planted again with the fine one)
-      if (old.rank >= work.rank) cover = { ...cover, fine: cover.fine | lost };
+      if (old.rank >= work.rank) cover = { ...cover, fine: cover.fine | (lost & old.cover.fine) };
+      kept = lost & ~cover.fine;
       // (and these trees stand on the terrain of their time: looked at again)
-      if (!sameCover(old.terrain, terrain)) terrain = { level: -1, fine: 0 };
+      if (!sameCover(old.terrain, terrain)) terrain = unsettled();
       this.pending = true;
     }
-    const fresh: TreeCell = { id: work.id, box: work.box, planted, rank: work.rank, detail: work.detail, cover, terrain, meshes: [], born: covered ? now - FADE_MS : now, shownRank: 0, fade: new Float32Array([-2, 0]), fadeAttributes: [] };
+    const fresh: TreeCell = { id: work.id, box: work.box, planted, rank: work.rank, detail: work.detail, cover, kept, terrain, meshes: [], born: covered ? now - FADE_MS : now, shownRank: 0, fade: new Float32Array([-2, 0]), fadeAttributes: [] };
     if (old) this.replace(old, fresh, now, covered);
     this.equip(fresh);
     this.cells.set(work.id, fresh);
@@ -1639,7 +1646,8 @@ export class TreeLayer implements TrunkSource {
     return this.cells.bytes + this.near.bytes;
   }
 
-  private readonly trunks = new WeakMap<TreeCell, TrunkHash>();
+  /** By the heights that they were made with (`TreeCell.terrain`). */
+  private readonly trunks = new WeakMap<TreeCell['terrain'], TrunkHash>();
   /** The cameras of the last update. */
   private eyes: readonly Eye[] = [];
 
@@ -1649,8 +1657,8 @@ export class TreeLayer implements TrunkSource {
     for (const cell of this.cells.cells.values()) {
       const b = cell.box;
       if (b.minX > x + reach || b.maxX < x - reach || b.minZ > z + reach || b.maxZ < z - reach) continue;
-      let h = this.trunks.get(cell);
-      if (!h) this.trunks.set(cell, (h = new TrunkHash(cell.planted)));
+      let h = this.trunks.get(cell.terrain);
+      if (!h) this.trunks.set(cell.terrain, (h = new TrunkHash(cell.planted)));
       const d = h.data;
       h.near(x, z, reach, (k) => {
         if (d[k + 5]! >= treeDensity(nearestEye(this.eyes, d[k]!, d[k + 1]!), this.budget)) return;
