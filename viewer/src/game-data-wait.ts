@@ -28,7 +28,8 @@ export function makeGameDataWait({ options, container, game, signal, jumps }: Ga
   const waited = new WeakSet<Seat>();
 
   /**
-   * Says of each vehicle whether it must wait (`Seat.dataHold`): the terrain or the roads under it are not loaded yet.
+   * Says of each vehicle whether it must wait (`Seat.dataHold`): the terrain or the roads under it are not loaded yet,
+   * or at the start of a race the ramp of a garage there is not built yet (garages.ts `awaited`).
    * It then stands still where it is (never falls through the ground) while the others drive on, and after a moment a
    * panel says why (data-wait.ts; failed files are tried again by themselves). The panel is about the first one that
    * waits, else about the first seat.
@@ -41,6 +42,7 @@ export function makeGameDataWait({ options, container, game, signal, jumps }: Ga
       const seat = seats[i]!;
       const v = active && seat.driving?.active && worldPkg ? seat.driving.vehicle.position : undefined;
       const state = v && worldPkg!.drivableAt(v.x, v.z, i);
+      if (state?.ok && game.races?.onLine(seat.driving!) && worldPkg!.garages?.awaited(v!.x, v!.y, v!.z, now)) state.ok = false;
       seat.dataHold = !!state && !state.ok;
       if (jumps(seat)) {
         waited.add(seat);

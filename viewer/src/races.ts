@@ -1306,6 +1306,11 @@ export class Races {
     for (const a of this.running) if (a.run.state === 'running') a.paused = true;
   }
 
+  /** Whether this vehicle stands at the start of a race and its clock does not run yet. */
+  onLine(d: Driving): boolean {
+    return this.running.some((a) => a.driving === d && a.run.state === 'armed');
+  }
+
   /** The map data that the vehicle waited for is loaded: still on the line, it is cleared again of what stands there, as when all was loaded before. */
   dataReady(): void {
     const a = this.active;

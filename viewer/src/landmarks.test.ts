@@ -18,6 +18,7 @@ import { encodeGhost, GhostRecorder } from './ghost.ts';
 import { agrees, BUDGET, LANDMARK_AHEAD, landmarkFolder, type LandmarkEntry, type LandmarkSource } from './landmark-layer.ts';
 import { LoadError } from './load-failure.ts';
 import { LIST_TIMES } from './model-folder.ts';
+import { entryOf } from './try-object.ts';
 import { matchReplaced } from './landmarks.ts';
 import { Graphics } from './lighting.ts';
 import type { WorldView } from './stream-view.ts';
@@ -1299,6 +1300,37 @@ test('an own object hides the plain buildings that it stands on, wherever it goe
 
 /** A building of the host at (600, 600) on free ground, 4 m wide from north to south and 2 m long. */
 const house = (more: Partial<ExtraObject> = {}): ExtraObject => extra({ id: 'old-house', kind: 'landmark', collision: [{ shape: 'box', at: [0, 0], width: 4, length: 2, height: 6 }], ...more });
+
+/** What "Try an object" shows of a dropped file of this kind at (x, z); its model is 4 by 2 m. */
+function dropped(kind: ExtraObject['kind'], x: number, z: number, replaces?: ExtraObject['place']['replaces']): PluginObject {
+  const checked = checkPluginObject(entryOf({ id: 'own-new', kind, name: 'Dropped', size: { width: 4, length: 2, height: 6 }, sources: [], place: { ...placed(x, z), ...(replaces ? { height: 20, replaces } : {}) }, sha256: hash(GLB), glb: new ArrayBuffer(0), added: '' }, 'https://example.org/well.glb'));
+  return typeof checked === 'string' ? assert.fail(checked) : checked;
+}
+
+test('a dropped file of a building takes the place of what stands there, and any other object does not', async (t) => {
+  web(t);
+  const { w, frames, until, plain } = world(t, { extraObjects: [house()], ownObjects: true, ground: 20 });
+  const all = () => w.landmarks!.extrasShown(500, 500, true).map((o) => o.id).sort();
+  await until(() => plain()[0] === WHOLE && all().length === 1);
+  for (const [kind, building] of [['landmark', true], ['structure', true], ['bench', false], ['garden', false], ['other', false]] as const) {
+    // over a plain building of the map, then over a building object
+    w.landmarks!.setOwn([dropped(kind, 470, 450)]);
+    await until(() => ownDrawn(w));
+    await frames(1);
+    assert.deepEqual([plain(), all()], [building ? [WHOLE, 0, WHOLE] : PLAIN, ['old-house', 'own-new']], kind);
+    w.landmarks!.setOwn([dropped(kind, 600, 600)]);
+    await frames(2);
+    assert.deepEqual([plain(), all()], [PLAIN, building ? ['own-new'] : ['old-house', 'own-new']], kind);
+    w.landmarks!.setOwn([]);
+    await frames(2);
+    assert.deepEqual([plain(), all()], [PLAIN, ['old-house']], kind);
+  }
+  // one that names its buildings takes those, and nothing else under it
+  w.landmarks!.setOwn([dropped('landmark', 600, 600, [TOWER, HALL].map(replaced) as never)]);
+  await until(() => ownDrawn(w));
+  await frames(1);
+  assert.deepEqual([plain(), all()], [SWAPPED, ['old-house', 'own-new']]);
+});
 
 test('an own object that hides buildings also takes the place of an extra object that is a building under it', async (t) => {
   web(t);
